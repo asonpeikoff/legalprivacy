@@ -1046,20 +1046,46 @@ class TorManager:
             raise RuntimeError(f"No published checksum for {fname}; refusing to install")
         self.log.info("tor", f"Downloading {fname} (Tor Browser release {ver})…")
         dest = tor_dir() / fname
+        dl_url = f"{DIST_BASE}{ver}/{fname}"
         h = hashlib.sha256()
-        req = urllib.request.Request(f"{DIST_BASE}{ver}/{fname}", headers={"User-Agent": "legalPrivacy-installer"})
-        with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as out:   # nosec
-            total = int(r.headers.get("Content-Length") or 0)
-            got = 0
-            while True:
-                chunk = r.read(65536)
-                if not chunk:
-                    break
-                out.write(chunk)
-                h.update(chunk)
-                got += len(chunk)
-                if total:
-                    self.install_progress = 0.05 + 0.85 * got / total
+        got = 0
+        total = 0
+        attempt = 0
+        while True:
+            headers = {"User-Agent": "legalPrivacy-installer"}
+            if got:
+                headers["Range"] = f"bytes={got}-"
+            req = urllib.request.Request(dl_url, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:   # nosec - fixed https host
+                    if got and r.status != 206:
+                        # server ignored our Range request; start over
+                        got = 0
+                        h = hashlib.sha256()
+                        dest.unlink(missing_ok=True)
+                    if not total:
+                        cl = int(r.headers.get("Content-Length") or 0)
+                        total = cl + got if (got and r.status == 206) else cl
+                    mode = "ab" if got else "wb"
+                    with open(dest, mode) as out:
+                        while True:
+                            chunk = r.read(65536)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            h.update(chunk)
+                            got += len(chunk)
+                            if total:
+                                self.install_progress = 0.05 + 0.85 * got / total
+                break
+            except (OSError, TimeoutError) as exc:
+                attempt += 1
+                if attempt >= 6:
+                    raise RuntimeError(f"Download of {fname} kept failing ({exc}); "
+                                        f"got {got} of {total or 'unknown'} bytes") from exc
+                self.log.warn("tor", f"Download interrupted ({exc}); resuming from {got} bytes "
+                                      f"(attempt {attempt}/5)…")
+                time.sleep(min(2 ** attempt, 30))
         if h.hexdigest() != want:
             dest.unlink(missing_ok=True)
             raise RuntimeError("Checksum mismatch — download discarded (expected "
