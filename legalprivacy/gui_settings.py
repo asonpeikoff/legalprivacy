@@ -77,7 +77,7 @@ class SettingsTab(Tab):
     # ── DNS ────────────────────────────────────────────────────────────────
     def build_dns(self) -> None:
         c = self.card("dns", "DNS lookups", "web")
-        c.note("In Activity and the Live Log each lookup shows the site looked up and which resolver answered.")
+        c.note("In Requests and the App log each lookup shows the site looked up and which resolver answered.")
         self.f_check(c, "dns_encrypted", "Encrypt the DNS lookups (DNS over TLS)",
                      "Recommended (maximum DNS security). Lookups to the secure resolvers go over TLS on port 853 with the "
                      "resolver's certificate checked, never in plain text; a resolver that cannot do that is swapped for one "
@@ -87,7 +87,7 @@ class SettingsTab(Tab):
             ("system", "Your normal DNS", "Whatever your router, ISP, VPN or system already uses, so the noise lands exactly "
                                           "where your real lookups do."),
             ("secure", "Secure resolvers only", "Only the resolvers listed below."),
-            ("mix", "Mix (recommended)", "Switch between the two in random 10-60 minute blocks.")])
+            ("mix", "Mix", "Recommended, the default: switch between the two in random 10-60 minute blocks.")])
         r = c.row()
         c.lbl(r, "In mix mode, spend").pack(side="left")
         self.f_spin(r, "dns_share", 0, 100, 5, 5).pack(side="left", padx=6)
@@ -309,11 +309,11 @@ class SettingsTab(Tab):
         self.f_radios(c, "spray_level", [("low", "Spray: low", "about 25 lookups a second"),
                                          ("medium", "Spray: medium", "about 120 lookups a second"),
                                          ("high", "Spray: high", "about 400 lookups a second")])
-        self.f_check(c, "geoban", "Stay away from Virginia and government addresses",
-                     "Recommended. Noise never visits a site, and Tor never uses a relay, whose address is in a US Department of "
-                     "Defense block or that a geolocation database places in Virginia; free proxies there are dropped too. "
-                     "Geolocation is a best guess, so this is broad rather than exact. Virginia list: IP Geolocation by DB-IP "
-                     "(db-ip.com), CC BY 4.0.")
+        self.f_check(c, "geoban", "Avoid government addresses, and Virginia Tor relays",
+                     "Recommended. Noise never visits a site, and free proxies and load tests never use an address, in a US "
+                     "Department of Defense block; Tor never uses a relay in a Defense block or one that a geolocation database "
+                     "places in Virginia (Virginia applies to Tor relays only). Geolocation is a best guess, so the Virginia "
+                     "part is broad rather than exact. Virginia list: IP Geolocation by DB-IP (db-ip.com), CC BY 4.0.")
         self.f_check(c, "keep_alive", "Keep it running",
                      "Recommended. If the noise stops on its own, pauses itself or gets stuck, it is started or woken again "
                      "within about a minute, so it can run for weeks untouched. A pause you press yourself is never undone, "
@@ -534,7 +534,7 @@ class SettingsTab(Tab):
 
     # ── accounts ───────────────────────────────────────────────────────────
     def build_accounts(self) -> None:
-        c = self.card("accounts", "Accounts (optional, off by default)", "proof",
+        c = self.card("accounts", "Accounts", "proof",
                       help="Lets the noise browser browse while signed in to your own Google and Microsoft accounts, so the "
                            "noise looks like a logged-in person. You sign in yourself, in a normal browser window; "
                            "legalPrivacy never sees, stores or types your password or a code. Signed-in visits only load and "
@@ -632,7 +632,7 @@ class SettingsTab(Tab):
                      "downloads it, checks its SHA-256 against the digest GitHub publishes for that file, swaps it in (the old one "
                      "is kept as .previous) and restarts on it. The Tor the app runs is kept current the same way (signature "
                      "checked). Off for pip and git copies, which keep the update notice.")
-        self.f_check(c, "clear_logs_on_restart", "Each time noise starts, clear old Live Log and Activity entries",
+        self.f_check(c, "clear_logs_on_restart", "Each time noise starts, clear old App log and Requests entries",
                      "Recommended. They are kept in memory only and always cleared when legalPrivacy quits.")
         r = c.row()
         c.lbl(r, "Clear entries older than").pack(side="left")
@@ -686,7 +686,7 @@ class SettingsTab(Tab):
 
     def panic(self, level: str) -> None:
         what = {"soft": "Stop the noise now?",
-                "medium": "Stop the noise, clear the live log and delete the noise browser's cookies and any signed-in "
+                "medium": "Stop the noise, clear the app log and delete the noise browser's cookies and any signed-in "
                           "account sessions?",
                 "hard": "Stop the noise and Tor, and delete everything legalPrivacy recorded (Proof data, cookies, logs)? "
                         "Your settings stay."}[level]

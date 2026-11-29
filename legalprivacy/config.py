@@ -90,14 +90,15 @@ class TransportConfig:
     onion_seeds: list[str] = field(default_factory=list)   # extra seeds; empty = built-ins
     onion_follow_offsite: bool = True
     bridges: list[str] = field(default_factory=list)       # bridge lines for censored networks
-    bridge_mode: str = "off"          # off | obfs4 | snowflake | meek (built into the Tor bundle) | custom (yours)
+    bridge_mode: str = "obfs4"        # off | obfs4 | snowflake | meek (built into the Tor bundle) | custom (yours); obfs4 by default
     bridge_auto: bool = True          # if Tor can't connect directly, try the built-in bridges by itself
     dns_port: int = 0                 # Tor DNS (optional): 0 = off, else the preferred local UDP port for Tor's DNSPort
     dns_lan: bool = False             # share Tor DNS on one private network address (off; loopback only by default)
     dns_lan_addr: str = ""            # which of this computer's private addresses, when dns_lan is on
     exclude_nodes: list[str] = field(default_factory=lambda: ["{us}"])   # relays (fingerprints) or countries Tor avoids
     share_browser: bool = True        # Tor Browser (opened from this app) uses this app's Tor, so your own browsing and the noise share one Tor
-    anon_os: str = "auto"             # auto: on Whonix / Qubes-Whonix use the Whonix-Gateway's Tor (never Tor over Tor) | off
+    anon_os: str = "off"              # off (default) | auto: on Whonix / Qubes-Whonix use the Whonix-Gateway's Tor. Off because a
+                                      # qube behind sys-whonix already reaches the internet through the gateway's Tor
 
     def validate(self, name: str) -> None:
         if self.browser not in ("auto", "on", "off"):
@@ -167,22 +168,29 @@ class RelayConfig:
                          dir_port=self.dir_port, private=self.private)
 
 
+# From OpenNIC's own server list (servers.opennic.org) and the operators' pages, checked Nov 2026: OpenNIC Tier-2 servers that
+# pass OpenNIC's tests, keep no logs, do not filter, validate DNSSEC, and speak DNSCrypt, DNS over HTTPS and DNS over TLS.
+# Their DNS-over-TLS names are in engines.DOT_HOSTS, so encrypted lookups can use them (and check their certificates).
 RECOMMENDED_RESOLVERS = [
     {"ip": "80.152.203.134", "name": "OpenNIC ns2.de", "role": "primary", "enabled": True,
-     "note": "OpenNIC, Germany (admin keke); anonymized logs"},
-    {"ip": "193.31.24.55", "name": "OpenNIC ns3.de", "role": "primary", "enabled": True,
-     "note": "OpenNIC, Germany (admin Koby, sponsored by n4x2.com)"},
+     "note": "OpenNIC, Germany, run by keke. No logs, DNSSEC, DNSCrypt, DoH, DoT"},
     {"ip": "80.153.146.105", "name": "OpenNIC ns4.de", "role": "primary", "enabled": True,
-     "note": "OpenNIC, Germany"},
+     "note": "OpenNIC, Germany, run by keke. No logs, DNSSEC, DNSCrypt, DoH, DoT"},
+    {"ip": "217.91.179.72", "name": "OpenNIC ns27.de", "role": "primary", "enabled": True,
+     "note": "OpenNIC, Germany, run by keke. No logs, DNSSEC, DNSCrypt, DoH, DoT"},
+    {"ip": "15.204.135.28", "name": "OpenNIC ns3.va.us", "role": "primary", "enabled": True,
+     "note": "OpenNIC, US, run by Sorcerous Machine. No logs, no filtering, DNSSEC, DNSCrypt, DoH, DoT"},
     {"ip": "9.9.9.9", "name": "Quad9", "role": "fallback", "enabled": True,
      "note": "Used only if the primaries are down or slow. Blocks malware domains, DNSSEC"},
 ]
+# The list before Nov 2026 (ns3.de offers no DNSCrypt); a saved copy of it is moved to the list above once.
+OLD_RECOMMENDED_IPS = ["80.152.203.134", "193.31.24.55", "80.153.146.105", "9.9.9.9"]
 
 
 @dataclass
 class DnsConfig:
     """Which resolver the DNS noise uses. See legalprivacy/dnsplan.py."""
-    mode: str = "secure"          # secure (default: only the resolver table) | mix (blocks on your normal DNS + the table) | system
+    mode: str = "mix"             # mix (default: blocks on your normal DNS, system_share of the time, + the table) | secure | system
     encrypted: bool = True        # DNS over TLS (port 853, certificate checked, never plain text) to the secure resolvers
     resolvers: list[dict] = field(default_factory=lambda: [dict(r) for r in RECOMMENDED_RESOLVERS])
     slow_ms: int = 250            # a primary slower than this counts as "not working fast"
@@ -263,7 +271,7 @@ class ExtrasConfig:
     file_transfers: bool = True   # now and then download a real file (photo, video, zip...) and throw it away, or upload random bytes
     duck_chat: bool = True        # made-up chats on duck.ai, often (accepts duck.ai's terms for you; switch it off here if you do not want that)
     duck_images: bool = True      # in some of those chats, attach a made-up picture through the page's own file button and ask about it
-    geoban: bool = True           # never visit, route through or keep anything at an address in Virginia or a government range
+    geoban: bool = True           # avoid government address ranges everywhere, and Virginia Tor relays
     multi_tab: bool = True        # now and then open a link in a second tab, read the first, then glance at it
     long_sessions: bool = True    # now and then stay on one page a long time, or leave it open for hours and come back
     interest_salt: str = ""       # random, set on first use: keeps your themes yours
@@ -411,7 +419,7 @@ class Profile:
     })
     transports: dict[str, TransportConfig] = field(default_factory=lambda: {
         "clearnet": TransportConfig(),
-        "tor": TransportConfig(enabled=False, socks=DEFAULT_TOR_SOCKS, control=DEFAULT_TOR_CONTROL),
+        "tor": TransportConfig(enabled=True, socks=DEFAULT_TOR_SOCKS, control=DEFAULT_TOR_CONTROL),    # on by default: the app's own Tor, built-in obfs4 bridges
     })
     relay: RelayConfig = field(default_factory=RelayConfig)
     daily_max_failures: int = 30        # no longer used: failures never pause or stop the noise (kept so old settings files still load)

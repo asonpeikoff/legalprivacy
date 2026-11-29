@@ -1,7 +1,7 @@
 from pathlib import Path
 import pytest
 
-from legalprivacy.config import ConfigError
+from legalprivacy.config import ConfigError, Profile
 from legalprivacy.controller import Controller
 
 
@@ -77,7 +77,7 @@ def test_default_avoid_list_is_the_us_and_there_is_no_governmental_name_filter()
 def test_dns_defaults_lean_on_normal_dns_and_do_more_lookups():
     from legalprivacy.config import Profile
     p = Profile(name="d")
-    assert p.dns.mode == "secure" and p.dns.encrypted and p.dns.system_share == 0.85
+    assert p.dns.mode == "mix" and p.dns.encrypted and p.dns.system_share == 0.85
     assert p.engines["dns"].budget_per_day > p.engines["search"].budget_per_day
 
 
@@ -142,7 +142,7 @@ def test_health_strongly_recommends_bridges_and_tor_dns_with_one_click_fixes(tmp
     from legalprivacy.controller import Controller
     monkeypatch.setenv("HOME", str(tmp_path))
     c = Controller(str(tmp_path / "p.yaml"))
-    c.apply_config({"transports": {"tor": {"enabled": True}}})
+    c.apply_config({"transports": {"tor": {"enabled": True, "bridge_mode": "off"}}})      # the old defaults
     by = {x["name"]: x for x in c.doctor()}
     br, dn = by["Tor bridges"], by["Tor DNS (ordinary sites)"]
     assert br["status"] == "warn" and "Strongly recommended" in br["detail"] and br["fix"]["config"]["transports"]["tor"]["bridge_mode"] == "obfs4"
@@ -193,3 +193,34 @@ def test_health_offers_to_restore_the_recommended_behaviour_switches_and_nothing
     c.profile.extras.persona = "Data scientist"           # a persona choice is not a behaviour switch
     row = next(r for r in c.doctor() if r["name"] == "Recommended settings")
     assert row["status"] == "warn" and row["fix"]["config"] == {"extras": {"multi_tab": True}}
+
+
+def test_old_defaults_move_to_tor_on_with_obfs4_once():
+    from legalprivacy.controller import move_old_defaults_v5
+    p = Profile(name="old")
+    tor = p.transports["tor"]
+    tor.enabled, tor.bridge_mode = False, "off"
+    assert move_old_defaults_v5(p) == ["Tor: on", "Tor bridges: built-in obfs4"]
+    assert tor.enabled is True and tor.bridge_mode == "obfs4"
+    tor.bridge_mode = "snowflake"                       # a bridge you chose is left alone
+    assert move_old_defaults_v5(p) == [] and tor.bridge_mode == "snowflake"
+
+
+def test_dns_on_the_old_secure_only_default_moves_to_mix_once():
+    from legalprivacy.config import Profile
+    from legalprivacy.controller import move_old_defaults_v6
+    p = Profile(name="d")
+    p.dns.mode = "secure"
+    assert move_old_defaults_v6(p) == ["DNS: mix, 85% on your normal DNS"] and p.dns.mode == "mix"
+    p.dns.mode = "system"                                        # a choice someone made stays
+    assert move_old_defaults_v6(p) == [] and p.dns.mode == "system"
+
+
+def test_the_start_script_stops_a_running_copy_before_starting_a_fresh_one():
+    import pathlib
+    sh = (pathlib.Path(__file__).resolve().parent.parent / "start-legalprivacy.sh").read_text()
+    body = sh.split('if [ "$(uname -s)" = "Linux" ]; then', 1)[1]
+    assert body.index("stop_running") < body.index("setsid nohup")          # stop first, then start
+    fg = sh.split("--foreground)", 1)[1].split(";;", 1)[0]
+    assert fg.index("stop_running") < fg.index("exec ")
+    assert "killall -9 legalprivacy" in sh.split("stop_running() {", 1)[1].split("\n}", 1)[0]
