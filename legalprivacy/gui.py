@@ -280,8 +280,8 @@ def build_app_class():
             else:
                 self.logo_lbl.grid_configure(padx=(0, 20))
             self.b_start = self.btn(hd, "Start", "play", "primary", self.do_start, "Start the noise  (F5)")
-            self.b_pause = self.btn(hd, "Pause", "pause", "secondary", self.do_pause, "Pause or resume the noise  (F6)")
-            self.b_stop = self.btn(hd, "Stop", "stop", "secondary", self.do_stop, "Stop the noise  (F7)")
+            self.b_pause = self.btn(hd, "Pause", "pause", "secondary", self.do_pause, "Pause for 3 seconds (it carries on by itself), or resume now  (F6)")
+            self.b_stop = self.btn(hd, "Stop", "stop", "secondary", self.do_stop, "Stop for 3 seconds: it carries on by itself; quit the app to end the noise  (F7)")
             for i, b in enumerate((self.b_start, self.b_pause, self.b_stop)):
                 b.grid(row=0, column=2 + i, padx=(0, 6))
             lf = ttk.Frame(hd, style="Header.TFrame")
@@ -294,6 +294,12 @@ def build_app_class():
             self.tor_chip = ttk.Label(lf, text="Tor: off", style="Pilloff.TLabel")
             self.tor_chip.pack(side="left", padx=(14, 0))
             T.tip(self.tor_chip, "Whether Tor (used only for .onion noise) is connected")
+            # the alarm: shown, flashing red with a beep, only while the noise is down when it should be running
+            self.alarm_lbl = tk.Label(hd, text="", fg="#ffffff", bg="#c62828", font=self.fonts["bold"], padx=12, pady=6,
+                                      anchor="w", justify="left")
+            self.alarm_lbl.grid(row=1, column=0, columnspan=8, sticky="ew", pady=(8, 0))
+            self.alarm_lbl.grid_remove()
+            self._alarm_on, self._alarm_phase = False, 0
             ttk.Separator(r, orient="horizontal").grid(row=0, column=0, sticky="sew")
 
             self.nb = ttk.Notebook(r)
@@ -497,9 +503,37 @@ def build_app_class():
             ttxt, ttone = L.tor_chip(st.get("tor"), bool((st.get("profile") or {}).get("transports", {}).get("tor", {}).get("enabled")))
             self.tor_chip.configure(text=ttxt, style="Pill" + {"ok": "tor"}.get(ttone, ttone) + ".TLabel")
             self._paint_settings_chip()
+            self._show_alarm(st.get("alarm"))
             for t in self.tabs:
                 t.update_state(st)
             self._resync()
+
+        # -- the alarm (keepalive.py says when): a flashing red bar, a beep every two seconds, a flashing title
+        def _show_alarm(self, alarm: dict | None) -> None:
+            if alarm:
+                self.alarm_lbl.configure(text=L.alarm_text(alarm))
+                if not self._alarm_on:
+                    self._alarm_on = True
+                    self.alarm_lbl.grid()
+                    self._alarm_blink()
+            elif self._alarm_on:
+                self._alarm_on = False
+                self.alarm_lbl.grid_remove()
+                self.root.title(TITLE)
+
+        def _alarm_blink(self) -> None:
+            if not self._alarm_on or self.closing:
+                return
+            self._alarm_phase += 1
+            on = self._alarm_phase % 2 == 0
+            self.alarm_lbl.configure(bg="#c62828" if on else "#7f0000")
+            self.root.title(("⚠ NOISE STOPPED · " if on else "") + TITLE)
+            if self._alarm_phase % 4 == 0:
+                try:
+                    self.root.bell()
+                except tk.TclError:
+                    pass
+            self.root.after(500, self._alarm_blink)
 
         def _paint_light(self) -> None:
             kind = getattr(self, "_light_kind", "stopped")
@@ -576,13 +610,14 @@ def build_app_class():
             if str(self.b_pause.cget("state")) == "disabled":
                 return
             paused = bool(self.state.get("paused"))
-            self.work(lambda: self.ctl.pause(not paused), done=lambda _r: self.poll_now())
+            self.work(lambda: self.ctl.user_pause(not paused), done=lambda _r: self.poll_now())
 
         def do_stop(self) -> None:
             if str(self.b_stop.cget("state")) == "disabled":
                 return
             self.b_stop.state(["disabled"])
-            self.work(self.ctl.stop, done=lambda _r: self.poll_now(), error=lambda e: self.error("Stop", e))
+            self.work(self.ctl.user_stop, done=lambda r: (self.flash(r["note"]), self.poll_now()),
+                      error=lambda e: self.error("Stop", e))
 
         # -- menu actions
         def open_web(self) -> None:
@@ -620,7 +655,7 @@ def build_app_class():
                 self.web.quit_event.set()
 
             def stop():
-                self.ctl.stop(stop_tor=True)
+                self.ctl.stop(stop_tor=True, quitting=True)
             self.work(stop, done=lambda _r: self._destroy(), error=lambda _e: self._destroy())
             self.root.after(20000, self._destroy)               # never hang on exit
 
@@ -690,7 +725,7 @@ def main(profile_path: str | None = None, port: int | None = None) -> int:
         root.mainloop()
     finally:
         try:
-            ctl.stop(stop_tor=True)
+            ctl.stop(stop_tor=True, quitting=True)
         except Exception:
             pass
         if lock:

@@ -22,7 +22,7 @@ def show_wizard(app) -> None:
     ttk.Label(body, text="Welcome to legalPrivacy", style="H1.TLabel").pack(anchor="w")
     ttk.Label(body, text="Three quick questions. Everything can be changed later, and everything already has a "
                          "recommended setting.", style="Muted.TLabel", wraplength=460, justify="left").pack(anchor="w", pady=(2, 12))
-    level, mode, tor, auto = tk.IntVar(value=5), tk.StringVar(value="random"), tk.StringVar(value="off"), tk.BooleanVar(value=False)
+    level, mode, tor, auto = tk.IntVar(value=5), tk.StringVar(value="random"), tk.StringVar(value="off"), tk.BooleanVar(value=True)
 
     c = Card(body, app, "1. How much background noise?")
     c.pack(fill="x", pady=(0, 8))
@@ -34,10 +34,10 @@ def show_wizard(app) -> None:
     c.pack(fill="x", pady=(0, 8))
     c.radio(tor, "off", "No (recommended)", "You can turn it on later in the Tor tab.")
     c.radio(tor, "onion", "Yes", "legalPrivacy runs its own private Tor and visits real .onion sites.")
-    c = Card(body, app, "3. Start automatically?")
+    c = Card(body, app, "3. It runs whenever legalPrivacy is open")
     c.pack(fill="x", pady=(0, 12))
-    c.radio(auto, False, "No, I will press Start")
-    c.radio(auto, True, "Yes, whenever I open legalPrivacy")
+    c.note("It starts by itself and comes back by itself if anything stops it. Stop and Pause last 3 seconds; "
+           "Quit ends the noise.")
 
     def done(start: bool):
         answers = {"rate_mode": mode.get(), "level": level.get(), "tor": tor.get(), "autostart": bool(auto.get())}

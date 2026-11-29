@@ -47,15 +47,10 @@ class _Log:
 
 
 class _Ctl:
-    def __init__(self, runner, keep=True):
-        self.runner, self.log, self.wanted_running = runner, _Log(), True
-        self._alive, self.started, self.restarted = True, 0, 0
-
-        class P:
-            pass
-        self.profile = P()
-        self.profile.extras = P()
-        self.profile.extras.keep_alive = keep
+    def __init__(self, runner):
+        self.runner, self.log, self.wanted_running, self.resume_at = runner, _Log(), True, 0.0
+        self._alive, self.started, self.restarted, self.fail_start = True, 0, 0, None
+        self.tor = None
 
     @property
     def running(self):
@@ -63,39 +58,81 @@ class _Ctl:
 
     def start(self, reason=""):
         self.started += 1
+        if self.fail_start:
+            raise RuntimeError(self.fail_start)
         self._alive = True
 
     def restart_for_keepalive(self):
         self.restarted += 1
 
 
-def test_it_wakes_a_run_that_paused_itself_but_not_one_you_paused():
+def test_it_wakes_a_run_that_paused_itself_and_ends_your_pause_after_three_seconds():
     r = _runner({})
-    ka = KeepAlive(_Ctl(r))
+    now = [1000.0]
+    ctl = _Ctl(r)
+    ka = KeepAlive(ctl, clock=lambda: now[0])
     r.paused = "failures"
     assert ka.tick() == "woke" and r.paused is False
-    r.paused = True                           # the person pressed Pause
+    r.paused, ctl.resume_at = True, now[0] + 3     # the person pressed Pause
     assert ka.tick() is None and r.paused is True
+    now[0] += 4
+    assert ka.tick() == "resumed" and r.paused is False
 
 
 def test_your_own_daily_data_limit_is_respected():
     r = _runner({"daily_data_mb": 0.002})
     r.bytes_today = 10_000_000
     r.paused = "failures"
-    assert KeepAlive(_Ctl(r)).tick() is None and r.paused == "failures"
+    ka = KeepAlive(_Ctl(r))
+    assert ka.tick() is None and r.paused == "failures" and ka.alarm() is None
 
 
-def test_it_restarts_a_run_that_stopped_on_its_own_but_not_a_crash_loop():
+def test_a_crashing_run_is_started_again_for_ever_waiting_longer_each_time():
     r = _runner({})
     ctl = _Ctl(r)
-    ka = KeepAlive(ctl)
-    for _ in range(10):
+    now = [0.0]
+    ka = KeepAlive(ctl, clock=lambda: now[0])
+    starts = []
+    for step in range(2 * 3600):                 # two hours, one tick a second, crashing after every start
         ctl._alive = False
+        before = ctl.started
         ka.tick()
-    assert ctl.started == 6                   # at most six an hour
-    ctl.wanted_running = False                # you pressed Stop: it stays stopped
-    ctl._alive, ctl.started = False, 0
-    assert ka.tick() is None and ctl.started == 0
+        if ctl.started > before:
+            starts.append(now[0])
+        now[0] += 1
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    assert len(starts) > 20                       # never gives up (the old watchdog stopped after six an hour)
+    assert gaps[:4] == [5, 10, 20, 40] and max(gaps) == 300
+
+
+def test_a_start_that_fails_is_tried_again_and_only_quitting_ends_it():
+    r = _runner({})
+    ctl = _Ctl(r)
+    now = [0.0]
+    ka = KeepAlive(ctl, clock=lambda: now[0])
+    ctl._alive, ctl.fail_start = False, "Tor is still starting"
+    assert ka.tick() is None and ctl.started == 1 and ctl.wanted_running
+    assert any("Trying again in 5 seconds" in m for m in ctl.log.lines)
+    now[0] += 20
+    alarm = ka.alarm()
+    assert alarm and "not running" in alarm["reason"]       # the red bar and the whine
+    ctl.fail_start = None
+    assert ka.tick() == "restarted" and ctl.running
+    now[0] += 5
+    assert ka.tick() is None and ka.alarm() is None         # back: the alarm stops
+    ctl.wanted_running, ctl._alive = False, False           # the app is quitting
+    assert ka.tick() is None and ctl.started == 2
+
+
+def test_your_stop_lasts_three_seconds():
+    r = _runner({})
+    ctl = _Ctl(r)
+    now = [0.0]
+    ka = KeepAlive(ctl, clock=lambda: now[0])
+    ctl._alive, ctl.resume_at = False, 3.0
+    assert ka.tick() is None and ctl.started == 0 and ka.alarm() is None
+    now[0] = 3.5
+    assert ka.tick() == "restarted" and ctl.started == 1 and ctl.resume_at == 0.0
 
 
 def test_a_stuck_loop_is_restarted_but_not_right_after_the_computer_wakes():
@@ -113,13 +150,49 @@ def test_a_stuck_loop_is_restarted_but_not_right_after_the_computer_wakes():
     assert ka.tick() == "unstuck"
 
 
-def test_switching_it_off_leaves_everything_alone():
+def test_a_run_that_has_gone_quiet_while_some_is_due_is_restarted():
     r = _runner({})
-    ctl = _Ctl(r, keep=False)
+    r.plan_hour(12)
+    r.started_at = time.time() - 3 * 3600
+    for ln in r.lanes:
+        ln.last_hit_ts = time.time() - 45 * 60       # nothing sent for 45 minutes, plenty of this hour's plan left
+    r.last_beat = time.time()
+    ctl = _Ctl(r)
     ka = KeepAlive(ctl)
-    r.paused = "failures"
+    assert ka.tick() == "unstuck" and any("Nothing has been sent for 45 minutes" in m for m in ctl.log.lines)
+    for ln in r.lanes:
+        ln.last_hit_ts = time.time()
+    ka2 = KeepAlive(ctl)
+    assert ka2.tick() is None
+
+
+def test_the_old_keep_it_running_switch_no_longer_turns_it_off():
+    r = _runner({"keep_alive": False})
+    ctl = _Ctl(r)
     ctl._alive = False
-    assert ka.tick() is None and r.paused == "failures" and ctl.started == 0
+    assert KeepAlive(ctl).tick() == "restarted"
+
+
+def test_tor_that_went_down_is_started_again():
+    r = _runner({})
+    r.lanes = list(r.lanes) + [_TorLane()]
+    r.last_beat = time.time()
+    ctl = _Ctl(r)
+
+    class _Tm:
+        state, error, starts = "error", "Tor exited", 0
+
+        def start(self):
+            self.starts += 1
+    ctl.tor = _Tm()
+    now = [0.0]
+    ka = KeepAlive(ctl, clock=lambda: now[0])
+    assert ka.tick() == "tor" and ctl.tor.starts == 1
+    now[0] += 10
+    ka.tick()
+    assert ctl.tor.starts == 1                    # waits at least a minute between tries
+    now[0] += 60
+    assert ka.tick() == "tor" and ctl.tor.starts == 2
 
 
 class _Budget:
@@ -138,6 +211,7 @@ def test_tor_that_is_connected_but_not_working_gets_fresh_circuits_then_a_restar
     r.hour_target = 5.0
     r.onion_streak = 3                                            # visits are being tried and failing
     r.last_onion_ok = r.started_at = time.time() - 3600   # it has run for an hour and nothing worked
+    r.hit_log.append({"ts": time.time() + 3600})                 # failed visits are still being sent
     ctl = _Ctl(r)
     levels = []
     ctl._tor_trouble = levels.append
@@ -154,3 +228,53 @@ def test_tor_that_is_connected_but_not_working_gets_fresh_circuits_then_a_restar
     now[0] += FAIL + 60
     r.last_beat = time.time()
     assert ka.tick() is None and ka._tor_nudges == 0
+
+
+def _controller(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    from legalprivacy.controller import Controller
+    c = Controller(str(tmp_path / "config.yaml"))
+    c.apply_config({"transports": {"clearnet": {"enabled": True, "browser": "off"}}})
+    return c
+
+
+def test_stop_is_a_three_second_break_and_only_quitting_ends_the_noise(tmp_path, monkeypatch):
+    c = _controller(tmp_path, monkeypatch)
+    c.start()
+    try:
+        note = c.user_stop()["note"]
+        assert "3 seconds" in note and not c.running and c.wanted_running
+        assert c.state()["resume_in"] > 0
+        deadline = time.time() + 8
+        while not c.running and time.time() < deadline:
+            time.sleep(0.1)
+        assert c.running                                   # it came back by itself
+        c.user_pause(True)
+        assert c.runner.paused is True
+        deadline = time.time() + 8
+        while c.runner.paused and time.time() < deadline:
+            time.sleep(0.1)
+        assert c.runner.paused is False                    # the pause ended by itself too
+    finally:
+        c.stop(quitting=True)
+    assert not c.running and not c.wanted_running
+
+
+def test_a_restart_whose_start_fails_is_never_mistaken_for_an_end(tmp_path, monkeypatch):
+    """Tonight's stop: a stuck-run restart stopped the noise, the start half failed, and the watchdog took it for your Stop."""
+    c = _controller(tmp_path, monkeypatch)
+    c.start()
+    try:
+        def boom(reason=""):
+            raise RuntimeError("The previous run is still shutting down")
+        monkeypatch.setattr(c, "start", boom)
+        try:
+            c.restart_for_keepalive()
+        except RuntimeError:
+            pass
+        assert not c.running and c.wanted_running         # still wanted: the watchdog brings it back
+        monkeypatch.undo()
+        monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+        assert c._keepalive.tick() == "restarted" and c.running
+    finally:
+        c.stop(quitting=True)

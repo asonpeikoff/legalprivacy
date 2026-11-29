@@ -342,6 +342,7 @@ body.loading .big,body.loading .kpi b{display:block;width:min(100%,5ch);color:tr
 /* dashboard: banner, quick controls, compact stats, info buttons */
 .banner{display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:var(--r-md,10px);font-weight:600;font-size:15px;margin-bottom:10px;border:1px solid var(--line);background:var(--raise)}
 .banner .bi{font-size:18px}
+#alarmBar{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:12px;padding:10px 16px;background:#c62828;color:#fff;font-weight:700;font-size:15px;animation:alarmFlash 1s steps(1) infinite}#alarmBar[hidden]{display:none}#alarmBar button{margin-left:auto;background:#fff;color:#7f0000;border:0;font-weight:700}@keyframes alarmFlash{50%{background:#7f0000}}body.alarming{box-shadow:inset 0 0 0 6px #c62828;animation:alarmEdge 1s steps(1) infinite}@keyframes alarmEdge{50%{box-shadow:inset 0 0 0 6px transparent}}@media (prefers-reduced-motion:reduce){#alarmBar,body.alarming{animation:none}}
 .banner.ok{background:color-mix(in srgb,var(--acc) 14%,var(--panel));border-color:var(--acc)}
 .banner.warn{background:color-mix(in srgb,var(--warn) 16%,var(--panel));border-color:var(--warn)}
 .banner small{font-weight:400;color:var(--mute);margin-left:auto;font-size:12px}
@@ -397,10 +398,11 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
   <span class="sp"></span>
   <button id="bTheme" type="button" aria-label="Switch colour theme" title="Switch between light and dark"><svg class="ic sm" aria-hidden="true"><use href="#i-moon"/></svg></button>
   <button id="bStart" class="pri"><svg class="ic sm" aria-hidden="true"><use href="#i-play"/></svg>Start</button>
-  <button id="bPause">⏸ Pause</button>
-  <button id="bStop" class="dng"><svg class="ic sm" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
+  <button id="bPause" title="Pause for 3 seconds: it carries on by itself (Resume carries on at once)">⏸ Pause</button>
+  <button id="bStop" class="dng" title="Stop for 3 seconds: it starts again by itself. Only Quit ends the noise."><svg class="ic sm" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
   <button id="bQuit" title="Stop everything and close legalPrivacy"><svg class="ic sm" aria-hidden="true"><use href="#i-power"/></svg>Quit</button>
 </header>
+<div id="alarmBar" role="alert" hidden><span aria-hidden="true">⚠</span><span id="alarmTx"></span><button id="alarmMute" type="button" title="Silence the sound for this time (the red bar stays until the noise is back)">Silence sound</button></div>
 <div id="shell">
 <nav id="nav">
 <div class="ng" data-g="Monitor"><div class="gh" role="button" tabindex="0" aria-expanded="true">Monitor<span class="gc" aria-hidden="true">▾</span></div><div class="gb">
@@ -618,7 +620,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
 <section id="t-set" class="tab">
   <div class="card"><h3>Logo</h3><div class="row"><label class="small" for="logoPick">Header logo</label><select id="logoPick"><option value="">Red, white and blue (default)</option><option value="01-pop-type">Pop colours</option><option value="04-painted">Painted</option><option value="07-terminal">Terminal</option><option value="02-pop-shadow">Pop, shadowed</option></select></div><label class="chk"><input type="checkbox" id="logoFollow"><span>Change the logo as I change tabs</span></label></div>
   <div class="card"><h3>Setup questions</h3>
-    <div class="row"><span class="small mute">The questions from first-time setup (how much noise, Tor, start automatically). Your current answers are filled in.</span><span class="sp"></span><button id="sSetup">Review setup questions…</button></div>
+    <div class="row"><span class="small mute">The questions from first-time setup (how much noise, Tor). Your current answers are filled in.</span><span class="sp"></span><button id="sSetup">Review setup questions…</button></div>
   </div>
   <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-set"/></svg>Amount of noise</h3>
     <div><b>How much</b> <span class="small mute">— the average amount. It applies however random you make it.</span></div>
@@ -709,7 +711,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <label class="chk"><input type="checkbox" id="eSpray"><span><b>Spray and Pray</b> <span class="mute">(off until you switch it on) — everything else stays the same; this adds one more layer: bursts of fast DNS lookups (names only, no page is loaded) for hundreds to thousands of different domains a minute, mostly popular sites with a long tail of random ones, from big public lists (OpenDNS's top and random lists, a top-million list) that pass the same safety filter as the rest of the app. It follows your DNS settings (encrypted by default) and slows down if the resolver stops answering. It runs only while the noise runs.</span></span></label>
     <div class="row" style="margin-left:26px">Speed <select id="eSprayLvl"><option value="low">low (about 25 a second)</option><option value="medium">medium (about 120 a second)</option><option value="high">high (about 400 a second)</option></select> <span class="small mute" id="sprayStat"></span></div>
     <label class="chk"><input type="checkbox" id="eGeo"><span><b>Avoid government addresses, and Virginia Tor relays</b> <span class="mute">(on by default) — noise never visits a site, and free proxies and load tests never use an address, in a US Department of Defense block; Tor never uses a relay in a Defense block or one that a geolocation database places in Virginia (Virginia applies to Tor relays only). Geolocation is a best guess, so the Virginia part is broad rather than exact. Virginia list: IP Geolocation by DB-IP (db-ip.com), CC BY 4.0.</span></span></label>
-    <label class="chk"><input type="checkbox" id="eKeep"><span><b>Keep it running</b> <span class="mute">(on by default) — if the noise stops on its own, pauses itself or gets stuck, it is started or woken again within about a minute, so it can run for weeks untouched. A pause you press yourself is never undone, and your daily data limit (if you set one) still holds until midnight.</span></span></label>
+    <div class="small"><b>Never stops</b> <span class="mute">— while the app is open the noise always runs. If it stops, pauses itself, gets stuck, goes quiet or loses Tor, it is brought back by itself (trying again and again, waiting a little longer each time), and the page flashes red and whines until it is back. Stop and Pause last 3 seconds. Only your daily data limit (if you set one) holds it until midnight.</span></div>
     <label class="chk"><input type="checkbox" id="eFiles"><span><b>File transfers</b> <span class="mute">(on by default) — now and then the noise downloads a real public file and throws it away (mostly photos; sometimes a video, a zip, a document or a track) from the Internet Archive's free collections, or uploads a random-sized block of random bytes to a speed-test server (never anything of yours). Sizes vary a lot and each download is capped at 20 MB. Skipped in low-data mode; with Tor on, it also takes files that onion pages offer.</span></span></label>
     <label class="chk"><input type="checkbox" id="eDuckChat"><span><b>Chat noise on duck.ai</b> <span class="mute">(on by default) — often, in a long session, the real-browser lane has a made-up chat there: one topic, one to four messages of different lengths, typed like a person, with its reply read, and several chats in a long session. The questions come from the same topics as the searches and never from you. <b>This accepts duck.ai's terms screen for you</b> (its Privacy Policy and Terms of Service), and duck.ai may limit or block automated use. Switch it off here if you do not want that.</span></span></label>
     <label class="chk"><input type="checkbox" id="eDuckImg"><span><b>Pictures in the duck.ai chats</b> <span class="mute">(on by default) — in some chats a made-up picture is attached through the page's own file button and asked about. The picture is built in memory (a gradient with shapes and grain); nothing of yours is read or sent. If the page has no file button, no picture is sent.</span></span></label>
@@ -750,7 +752,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
   <div class="card"><h3>General</h3>
     <div class="row">Clearnet proxy <input type="text" id="sProxy" placeholder="optional  http:// or socks5://…" style="flex:1;min-width:220px"></div>
     <label class="chk"><input type="checkbox" id="sClear"><span>Clearnet noise enabled</span></label>
-    <label class="chk"><input type="checkbox" id="sAuto"><span>Start noise automatically when legalPrivacy opens</span></label>
+    <div class="small mute">The noise runs whenever legalPrivacy is open: it starts by itself and comes back by itself. Stop and Pause last 3 seconds; Quit ends it.</div>
     <label class="chk"><input type="checkbox" id="sAutoUpd"><span><b>Keep legalPrivacy up to date by itself</b> (on by default) — the downloaded Linux program checks GitHub every six hours and, when a newer release exists, downloads it, checks its SHA-256 against the digest GitHub publishes for that file, swaps it in (the old one is kept as <code>.previous</code>) and restarts on it. The Tor the app runs is kept current the same way (signature checked). It is off for pip and git copies, which keep the update notice.</span></label>
     <label class="chk"><input type="checkbox" id="sUpd"><span>Check GitHub for a newer legalPrivacy when it opens, and twice a day (sends nothing about you) <button id="updNow" class="small" type="button">Check now</button> <span class="small mute" id="updInfo"></span></span></label>
     <label class="chk"><input type="checkbox" id="sClearLogs"><span>Each time noise starts, clear App log and Requests entries older than <input type="number" id="sKeepDays" min="0" max="365" style="width:60px"> days <span class="mute">(recommended, default: 7; 0 clears everything)</span>. They're kept in memory only and always cleared when legalPrivacy quits.</span></label>
@@ -800,11 +802,11 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div id="accRows"></div>
     <div class="small mute" id="accNoDisplay" style="display:none">This computer has no display, so a sign-in window can't open here. Sign in from a computer with a screen.</div>
   </div>
-  <div class="card"><h3>Panic <details class="why"><summary>ⓘ</summary><div>Stops the noise right away. <b>Medium</b> also clears the log and the noise browser's cookies, and deletes any signed-in account sessions (Accounts above; you would have to sign in again). <b>Hard</b> also does all of that, stops Tor and deletes what legalPrivacy recorded about connections (the Proof tab data) and its log files. Your settings are never deleted, and nothing outside legalPrivacy's own folder is touched.</div></details></h3>
+  <div class="card"><h3>Panic <details class="why"><summary>ⓘ</summary><div>Stops the noise right away; like Stop, it starts again by itself 3 seconds later (only Quit ends it). <b>Medium</b> also clears the log and the noise browser's cookies, and deletes any signed-in account sessions (Accounts above; you would have to sign in again). <b>Hard</b> also does all of that, stops Tor and deletes what legalPrivacy recorded about connections (the Proof tab data) and its log files. Your settings are never deleted, and nothing outside legalPrivacy's own folder is touched.</div></details></h3>
     <div class="row"><button id="pSoft">Stop noise now</button><button id="pMed">Stop + clear log and cookies</button><button id="pHard" class="bad">Stop + wipe everything recorded</button></div><div class="small mute" id="pNote"></div>
   </div>
   <div class="row"><button id="sSave" style="display:none" class="pri">Save settings</button><button id="sWiz">Run setup questions again</button><span class="small mute" id="sSaved"></span></div>
-  <div class="note small">Config file: <code id="sPath"></code><br>Changes apply the next time you press Start (Stop → Start).</div>
+  <div class="note small">Config file: <code id="sPath"></code><br>Changes go live by themselves while the noise runs.</div>
 </section>
 
 <!-- REMOTE MACHINES -->
@@ -1141,9 +1143,9 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="note small">You can change this any time on the 🧅 Tor tab. Ordinary web noise never goes through Tor; Tor is used only for .onion sites.</div>
   </div>
   <div id="w3" style="display:none">
-    <h2 style="margin-top:0">3 of 3</h2><p><b>Start automatically whenever you open legalPrivacy?</b></p>
-    <label class="opt"><input type="radio" name="auto" value="1" checked> <b>Yes</b> <span class="mute">— just double-click and it runs</span></label>
-    <label class="opt"><input type="radio" name="auto" value="0"> <b>No</b> <span class="mute">— I'll press Start myself</span></label>
+    <h2 style="margin-top:0">3 of 3</h2><p><b>The noise runs whenever legalPrivacy is open.</b></p>
+    <input type="radio" name="auto" value="1" checked hidden>
+    <p class="mute">It starts by itself, comes back by itself if anything stops it, and Stop or Pause last only 3 seconds. Quit the app to end it.</p>
   </div>
   <div class="row" style="justify-content:space-between;margin-top:16px"><button id="wBack">Back</button><button id="wCancel" style="display:none">Cancel</button><button id="wNext" class="pri">Next</button></div>
 </div></div>
@@ -1172,7 +1174,7 @@ async function runApply(){
   applying=true;applyMsg('<span class="spin">⟳</span> Applying your change to the running noise…');
   try{await api('/api/apply',{});await poll();const st=(S&&S.settings)||{};
     if(st.in_effect)applyMsg(`✓ <b>Live and verified</b> — the running settings match what you saved (id ${esc(st.saved)}, ${fmtT(st.applied_at)}). Details are in the App log.`,'var(--acc)');
-    else applyMsg('⚠ Applied, but the running settings do not match what you saved. Press Stop, then Start.','var(--bad)')}
+    else applyMsg('⚠ Applied, but the running settings do not match what you saved. Press Stop: it starts again on the saved settings 3 seconds later.','var(--bad)')}
   catch(e){applyMsg('Could not apply: '+esc(e.message),'var(--bad)')}
   applying=false;try{await poll()}catch(e){}
   if(applyAgain){applyAgain=false;needApply();return}
@@ -1196,7 +1198,7 @@ $('#pSoft').onclick=()=>panic('soft','Stop the noise now?');
 $('#pMed').onclick=()=>panic('medium','Stop the noise, clear the log and the noise browser’s cookies, and delete any signed-in account sessions (you would have to sign in again)?');
 $('#pHard').onclick=()=>panic('hard','Stop noise and Tor, and delete the log, cookies, signed-in account sessions and connection records legalPrivacy kept? Your settings stay.');
 $('#bStart').onclick=()=>act('/api/start').then(clearApply);
-$('#bStop').onclick=()=>act('/api/stop').then(clearApply);
+$('#bStop').onclick=()=>api('/api/stop',{}).then(r=>{toast(r.note||'Stopped for 3 seconds');clearApply();poll()}).catch(e=>toast(e.message,1));
 $('#bPause').onclick=()=>act('/api/pause',{paused:!(S&&S.paused)});
 $$('[data-go]').forEach(b=>b.onclick=()=>{const n=$('#nav button[data-t="'+b.dataset.go+'"]');if(n)n.click()});
 const afterDefaults=m=>{toast(m);poll();if(typeof fillSettings==='function')fillSettings()};
@@ -1207,6 +1209,28 @@ $('#qDefMine').onclick=()=>api('/api/defaults/mine',{}).then(()=>afterDefaults('
 $('#bTest').onclick=()=>{act('/api/test');toast('Test hit sent — see Requests')};
 $('#bQuit').onclick=async()=>{if(confirm('Stop everything and quit legalPrivacy?')){try{await api('/api/shutdown',{})}catch(e){}document.body.innerHTML='<main><div class="card"><h2>legalPrivacy has quit.</h2><p>You can close this tab.</p></div></main>'}};
 ['tStart','tStop','tRestart','tNym','tInstall'].forEach(id=>$('#'+id).onclick=()=>act('/api/tor/'+{tStart:'start',tStop:'stop',tRestart:'restart',tNym:'newnym',tInstall:'install'}[id]));
+
+// ---------- the alarm: while the noise is down when it should be running, the page flashes red and whines
+let alarmAudio=null,alarmMuted=false,alarmWas=false;
+function alarmSound(on){
+  if(!on||alarmMuted){if(alarmAudio){try{alarmAudio.g.gain.setTargetAtTime(0,alarmAudio.c.currentTime,0.05);clearInterval(alarmAudio.t)}catch(e){}setTimeout(()=>{try{alarmAudio&&alarmAudio.c.close()}catch(e){}alarmAudio=null},200)}return}
+  if(alarmAudio)return;
+  try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();
+    o.type='sawtooth';o.frequency.value=700;g.gain.value=0;o.connect(g).connect(c.destination);o.start();
+    const whine=()=>{const t=c.currentTime;o.frequency.setValueAtTime(650,t);o.frequency.linearRampToValueAtTime(1150,t+0.7);
+      o.frequency.linearRampToValueAtTime(650,t+1.4);g.gain.setValueAtTime(0.0001,t);g.gain.linearRampToValueAtTime(0.06,t+0.1);
+      g.gain.setValueAtTime(0.06,t+1.3);g.gain.linearRampToValueAtTime(0.0001,t+1.45)};
+    whine();alarmAudio={c,o,g,t:setInterval(whine,2200)};if(c.state==='suspended')c.resume().catch(()=>{})}catch(e){}
+}
+$('#alarmMute').onclick=()=>{alarmMuted=true;alarmSound(false);$('#alarmMute').textContent='Sound silenced'};
+document.addEventListener('click',()=>{if(alarmAudio&&alarmAudio.c.state==='suspended')alarmAudio.c.resume().catch(()=>{})},true);
+function renderAlarm(s){
+  const a=s&&s.alarm,bar=$('#alarmBar');bar.hidden=!a;document.body.classList.toggle('alarming',!!a);
+  if(a){const why=(a.reason||'The noise is not running.').replace(/\.$/,'');
+    $('#alarmTx').textContent=`${why}. Bringing it back by itself${a.next_try>=1?' (next try in '+Math.round(a.next_try)+' s)':'…'} This goes away once it is sending again.`;
+    document.title=(Date.now()/1000|0)%2?'⚠ NOISE STOPPED · legalPrivacy':'legalPrivacy'}
+  else if(alarmWas){document.title='legalPrivacy';alarmMuted=false;$('#alarmMute').textContent='Silence sound'}
+  alarmSound(!!a);alarmWas=!!a}
 
 // ---------- polling
 let pollBusy=false;                                   // a slow answer must not stack up more requests behind it
@@ -1494,6 +1518,7 @@ function render(){
   try{const ta=$('#torAlert'),al=S&&S.tor&&S.tor.alert;if(ta){ta.hidden=!al;ta.innerHTML=al?'<b>⚠ Tor problem.</b> '+esc(al):''}}catch(e){}
   try{const sp=(S&&S.spray)||{};const el=$('#sprayStat');if(el)el.textContent=sp.on?(sp.sent?`${sp.sent.toLocaleString()} lookups sent so far (${sp.per_second}/s on average, ${sp.answered.toLocaleString()} answered, ${sp.domains.toLocaleString()} domains${sp.slowed<1?', slowed to '+Math.round(sp.slowed*100)+'%':''})`:'waiting for the noise to run…'):''}catch(e){}
   const s=S; if(!s)return;
+  try{renderAlarm(s)}catch(e){}
   renderNudge();
   {const t=s.profile.transports.tor,rb=$('#recBar');
     const need=t.enabled&&t.bridge_mode==='off';rb.hidden=!need;
@@ -1503,7 +1528,7 @@ function render(){
   const tor=s.tor, torCfg=s.profile.transports.tor;
   const rp=$('#pRun');
   const ps=$('#pSet');if(ps)if(ps){if(s.running&&s.settings){ps.innerHTML=(s.settings.in_effect?'✓ Settings updated'+(s.settings.applied_at?' at '+fmtT(s.settings.applied_at):''):'⟳ Updating settings…')+'<br><span class="mute">Current time <span id="pNowT"></span></span>';tickNow();ps.title='Your latest settings are the ones in use right now.'}else ps.innerHTML=''};
-  rp.className='pill '+(s.running?(s.paused?'warn':'ok'):''); rp.textContent=s.running?(s.paused?'Paused':'Running'):'Stopped';
+  rp.className='pill '+(s.running?(s.paused?'warn':'ok'):''); const back=s.resume_in>0?', back in '+Math.ceil(s.resume_in)+' s':'';rp.textContent=s.running?(s.paused?'Paused'+back:'Running'):(back?'Stopped'+back:(s.alarm?'Restarting':'Stopped'));
   $('#bStart').disabled=s.running; $('#bStop').disabled=!s.running; $('#bPause').disabled=!s.running; $('#bPause').textContent=s.paused?'▶ Resume':'⏸ Pause';
   const pt=$('#pTor');
   const torLane=(s.lanes||[]).find(l=>l.name==='tor'),inUse=!!(torLane&&torLane.last_hit_ts&&Date.now()/1000-torLane.last_hit_ts<150&&s.running&&!s.paused);
@@ -1923,7 +1948,7 @@ function fillSettings(force){
   $('#sClear').checked=p.transports.clearnet.enabled;loadUA();
   const ex=p.extras||{};const hrs=[...Array(24).keys()].map(h=>`<option value="${h}">${h12(h)}</option>`).join('');
   $('#eFrom').innerHTML=hrs;$('#eTo').innerHTML=hrs;$('#eFrom').value=ex.active_from??8;$('#eTo').value=ex.active_to??23;
-  $('#eHours').checked=!!ex.active_hours;$('#eDuckChat').checked=ex.duck_chat!==false;$('#eDuckImg').checked=ex.duck_images!==false;$('#eFiles').checked=ex.file_transfers!==false;$('#eKeep').checked=ex.keep_alive!==false;$('#eGeo').checked=ex.geoban!==false;$('#eSpray').checked=!!ex.spray;$('#eSprayLvl').value=ex.spray_level||'medium';$('#eDns').checked=ex.browser_dns!==false;$('#eDnsBurst').checked=ex.dns_bursts!==false;$('#eTypos').checked=!!ex.typos;$('#eLong').checked=ex.long_sessions!==false;
+  $('#eHours').checked=!!ex.active_hours;$('#eDuckChat').checked=ex.duck_chat!==false;$('#eDuckImg').checked=ex.duck_images!==false;$('#eFiles').checked=ex.file_transfers!==false;$('#eGeo').checked=ex.geoban!==false;$('#eSpray').checked=!!ex.spray;$('#eSprayLvl').value=ex.spray_level||'medium';$('#eDns').checked=ex.browser_dns!==false;$('#eDnsBurst').checked=ex.dns_bursts!==false;$('#eTypos').checked=!!ex.typos;$('#eLong').checked=ex.long_sessions!==false;
   $('#ePolite').checked=!!ex.polite;$('#eLow').checked=!!ex.low_data;$('#eCap').value=ex.daily_data_mb||0;
   renderEngines(ex.search_engines||{});
   $('#ePkg').value=ex.packages||'auto';
@@ -1959,7 +1984,7 @@ function fillSettings(force){
   $('#xMobile').value=Math.round((tr.mobile_share??0.10)*100);$('#xDevice').value=tr.device||'iPhone 13';
   $('#xDevice').onchange=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'};
   $('#sBrowser').value=p.transports.clearnet.browser||'auto';$('#sEngine').value=p.transports.clearnet.browser_engine||'mine';$('#sFxPath').value=p.transports.clearnet.firefox_path||'';$('#sWin').value=p.transports.clearnet.browser_window||'hidden';$('#sCookies').value=String(p.transports.clearnet.cookie_hours??1);$('#sCookieVary').checked=p.transports.clearnet.cookie_vary!==false;
-  const q=p.queries||{};$('#qLive').checked=q.live!==false;$('#qData').checked=q.dataset!==false;$('#qBuiltin').checked=q.builtin!==false;$('#qWords').checked=q.words!==false;$('#sAuto').checked=!!S.app.autostart;$('#sUpd').checked=S.app.update_check!==false;$('#sClearLogs').checked=S.app.clear_logs_on_restart!==false;$('#sPath').textContent=S.config_path;dirty.set=false;
+  const q=p.queries||{};$('#qLive').checked=q.live!==false;$('#qData').checked=q.dataset!==false;$('#qBuiltin').checked=q.builtin!==false;$('#qWords').checked=q.words!==false;$('#sUpd').checked=S.app.update_check!==false;$('#sClearLogs').checked=S.app.clear_logs_on_restart!==false;$('#sPath').textContent=S.config_path;dirty.set=false;
   fillAcc(p);
   $$('#t-set input').forEach(i=>i.oninput=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'});
 }
@@ -1976,7 +2001,7 @@ async function saveSettings(auto){
       traffic:{pattern:(document.querySelector('input[name=xpat]:checked')||{}).value||'drift',...(()=>{const m=window._trMix.values();return {browser:m.browser,plain:m.plain,onion:m.onion??window._trOnion}})(),
                mobile_share:parseInt($('#xMobile').value||0)/100,device:$('#xDevice').value},
       extras:{active_hours:$('#eHours').checked,active_from:parseInt($('#eFrom').value),active_to:parseInt($('#eTo').value),
-              browser_dns:$('#eDns').checked,duck_chat:$('#eDuckChat').checked,duck_images:$('#eDuckImg').checked,file_transfers:$('#eFiles').checked,keep_alive:$('#eKeep').checked,geoban:$('#eGeo').checked,spray:$('#eSpray').checked,spray_level:$('#eSprayLvl').value,dns_bursts:$('#eDnsBurst').checked,typos:$('#eTypos').checked,long_sessions:$('#eLong').checked,polite:$('#ePolite').checked,low_data:$('#eLow').checked,
+              browser_dns:$('#eDns').checked,duck_chat:$('#eDuckChat').checked,duck_images:$('#eDuckImg').checked,file_transfers:$('#eFiles').checked,geoban:$('#eGeo').checked,spray:$('#eSpray').checked,spray_level:$('#eSprayLvl').value,dns_bursts:$('#eDnsBurst').checked,typos:$('#eTypos').checked,long_sessions:$('#eLong').checked,polite:$('#ePolite').checked,low_data:$('#eLow').checked,
               daily_data_mb:parseFloat($('#eCap').value||0),search_engines:engWeights(),
               interests:$('#iOn').checked,interest_active:parseInt($('#iN').value||3),interest_rotate_days:parseInt($('#iDays').value||10),
               interest_share:parseInt($('#iShare').value||30)/100,
@@ -1985,7 +2010,7 @@ async function saveSettings(auto){
               metrics:$('#eMetrics').checked,site_list:$('#eSites').value,
               household:$('#hOn').checked,household_size:parseInt($('#hSize').value||3),
               ...($('#pers').dataset.ready?{persona:$('#pers').value}:{}),persona_share:parseInt($('#persShare').value||80)/100,packages:$('#ePkg').value}});
-    await api('/api/app',{autostart:$('#sAuto').checked,update_check:$('#sUpd').checked,auto_update:$('#sAutoUpd').checked,clear_logs_on_restart:$('#sClearLogs').checked,log_keep_days:parseInt($('#sKeepDays').value||0)});dirty.set=false;$('#sSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');poll()}catch(e){$('#sSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
+    await api('/api/app',{update_check:$('#sUpd').checked,auto_update:$('#sAutoUpd').checked,clear_logs_on_restart:$('#sClearLogs').checked,log_keep_days:parseInt($('#sKeepDays').value||0)});dirty.set=false;$('#sSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');poll()}catch(e){$('#sSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
 }
 // ---------- optional signed-in accounts (Settings → Accounts)
 const ACC=[['google','Google','Gmail inbox, a Google search, YouTube'],['microsoft','Microsoft (Outlook)','Outlook inbox and calendar, Bing, microsoft.com']];
@@ -2282,7 +2307,7 @@ let wizRerun=false;
 function showWiz(rerun){wizRerun=rerun===true;wizShown=true;wStep=1;
   $('#wCancel').style.display=wizRerun?'':'none';
   if(wizRerun&&S&&S.profile){const set=(n,v)=>{const e=document.querySelector(`input[name=${n}][value="${v}"]`);if(e)e.checked=true};
-    set('rmode',S.profile.rate.mode);$('#wLevel').value=S.profile.rate.level;set('tor',S.profile.transports.tor.enabled?'onion':'off');set('auto',S.app&&S.app.autostart?'1':'0')}
+    set('rmode',S.profile.rate.mode);$('#wLevel').value=S.profile.rate.level;set('tor',S.profile.transports.tor.enabled?'onion':'off');}
   wizStep();rateInfo('wLevel','wLevelInfo');$('#wiz').classList.add('on')}
 function wizStep(){for(let i=1;i<=3;i++){$('#w'+i).style.display=i===wStep?'':'none';$('#ws'+i).classList.toggle('on',i<=wStep)}$('#wBack').style.visibility=wStep>1?'visible':'hidden';$('#wNext').textContent=wStep<3?'Next':(wizRerun?'Save answers':'Finish & start ⚖️')}
 $('#wCancel').onclick=()=>$('#wiz').classList.remove('on');
@@ -2291,7 +2316,7 @@ $('#wNext').onclick=async()=>{
   if(wStep<3){wStep++;wizStep();return}
   const v=n=>document.querySelector(`input[name=${n}]:checked`).value;
   try{await api('/api/wizard',{rate_mode:v('rmode'),level:parseFloat($('#wLevel').value),tor:v('tor'),autostart:v('auto')==='1'});$('#wiz').classList.remove('on');dirty={set:false,tor:false};
-    if(wizRerun){if(S&&S.running){await api('/api/stop',{});await api('/api/start',{})}toast('Setup answers saved');poll();return}
+    if(wizRerun){if(S&&S.running){await api('/api/apply',{})}toast('Setup answers saved');poll();return}
     await api('/api/start',{});toast('Running! Watch it live on the Requests and App log tabs.');poll()}catch(e){toast(e.message,1)}
 };
 poll();

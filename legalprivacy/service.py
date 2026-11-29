@@ -119,7 +119,7 @@ def run_service(profile_path: str | None = None, port: int | None = None) -> int
     except KeyboardInterrupt:
         pass
     finally:
-        ctl.stop(stop_tor=True)
+        ctl.stop(stop_tor=True, quitting=True)
     return 0
 
 

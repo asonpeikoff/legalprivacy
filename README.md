@@ -74,13 +74,18 @@ old behaviour (run in this window until Ctrl+C). It keeps no log file (read the 
 starts when you log in and keeps legalPrivacy running with no window. The dashboard is still the same web page: run
 `./start-legalprivacy.sh --url` to print its link, and `./start-legalprivacy.sh --uninstall-service` to remove the service.
 Check on it with `systemctl --user status legalprivacy` and `journalctl --user -u legalprivacy -f`. The first time, open the
-dashboard once to answer the three setup questions; after that it starts noise by itself.
+dashboard once to answer the setup questions; after that it starts noise by itself.
 
 > **Windows and macOS:** ready-made downloads are still under development and are not being built right now; we are leaving them for later. The source launchers (`Start-legalPrivacy.bat`, `start-legalprivacy.command`) and `pip install` are kept and still work from source. The build setup for both is kept, commented out, in `.github/workflows/release.yml`.
 
-Your browser opens the dashboard. The first run asks three questions (how much noise, whether
-to add Tor `.onion` noise, whether to start automatically) and then starts. Every other setting
+Your browser opens the dashboard. The first run asks two questions (how much noise, whether
+to add Tor `.onion` noise) and then starts. Every other setting
 already has the recommended value, and settings save themselves as you change them.
+
+**The noise never stops while the app is open.** A watchdog brings it back by itself, for ever, whatever stopped it (a crash, a
+stuck or silent run, Tor going down, a start that failed), waiting a little longer between tries each time. Stop and Pause
+last 3 seconds; only Quit ends the noise. While it is down when it should not be, the dashboard and the desktop window
+flash red and whine (or beep) until it is back.
 
 ## Dashboard
 

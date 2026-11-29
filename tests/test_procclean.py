@@ -49,8 +49,8 @@ def test_update_restart_stops_leftovers_and_resets_the_bundle_environment(tmp_pa
 
     class Ctl:
         log = EventLog()
-        def stop(self, stop_tor=False):
-            calls["stopped"] = stop_tor
+        def stop(self, stop_tor=False, quitting=False):
+            calls["stopped"] = stop_tor and quitting
     selfupdate._restart(Ctl())
     assert calls["stopped"] is True and calls["killed"] is True
     assert calls["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1" and calls["exe"] == sys.executable

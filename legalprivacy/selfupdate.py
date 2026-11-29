@@ -164,7 +164,7 @@ def install_now(ctl, current: str, http=_get, apply=download_and_swap, restart=N
 
 def _restart(ctl) -> None:
     try:
-        ctl.stop(stop_tor=True)
+        ctl.stop(stop_tor=True, quitting=True)
     except Exception:
         pass
     try:                                      # nothing of ours may still hold the Tor folders or ports when the new one starts

@@ -320,8 +320,8 @@ class UIServer:
                 try:
                     if path == "/api/start":
                         ctl.start()
-                    elif path == "/api/stop":
-                        ctl.stop()
+                    elif path == "/api/stop":              # a 3-second break: only quitting ends the noise
+                        return self._json(ctl.user_stop())
                     elif path == "/api/apply":
                         ctl.reapply()
                     elif path == "/api/leakcheck/run":
@@ -337,7 +337,7 @@ class UIServer:
                     elif path == "/api/panic":
                         return self._json(ctl.panic(str(body.get("level", "soft"))))
                     elif path == "/api/pause":
-                        ctl.pause(bool(body.get("paused", True)))
+                        return self._json(ctl.user_pause(bool(body.get("paused", True))))
                     elif path == "/api/test":
                         ctl.test_once()
                     elif path == "/api/dns/check":
@@ -438,7 +438,7 @@ class UIServer:
 
     def shutdown(self) -> None:
         try:
-            self.ctl.stop(stop_tor=True)
+            self.ctl.stop(stop_tor=True, quitting=True)
         finally:
             self.quit_event.set()
 
@@ -463,6 +463,7 @@ UPGRADE_ANSWER_WAIT = 180      # seconds: with nobody answering the after-update
 def start_services(ctl) -> None:
     """Background pieces every front end needs once the dashboard server is up."""
     ctl._start_feed_timer()
+    ctl.start_keepalive()                 # the noise never stops while the app is open (keepalive.py)
     if ctl.app.get("observe", True):
         ctl.observer.start()              # Proof tab: local connection counts, never leaves this computer
     if getattr(ctl, "upgrade_pending", None):
@@ -479,11 +480,8 @@ def start_services(ctl) -> None:
 
 
 def _start_rest(ctl) -> None:
-    if ctl.app.get("autostart") and not ctl.first_run:
-        try:
-            ctl.start(reason="autostart on launch")
-        except ConfigError as exc:
-            ctl.log.error("app", str(exc))
+    if not ctl.first_run:                 # Start is always pressed: the noise runs whenever the app is open
+        ctl.keep_running()
     ctl.torbrowser_watch()
     ctl.update_watch()
     ctl.relay_autostart()                 # "start the relay with the app" is on by default, as a public middle relay
@@ -534,5 +532,5 @@ def run_ui(profile_path: str | None = None, port: int | None = None, open_browse
     except KeyboardInterrupt:
         pass
     finally:
-        ctl.stop(stop_tor=True)
+        ctl.stop(stop_tor=True, quitting=True)
     return 0
