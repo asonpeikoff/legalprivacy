@@ -260,20 +260,13 @@ class Controller:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._lock = threading.RLock()
-        self.wanted_running = False                  # set by Start, cleared by Stop: what the keep-alive watchdog keeps true
+        self.wanted_running = False      # set by Start; only quitting the app clears it (the watchdog keeps it true)
+        self.resume_at = 0.0             # while a Stop or Pause you asked for lasts (3 seconds): when it ends
         from .autoinstall import Installer
         self.installer = Installer(self.log)          # installs a missing noise browser by itself (see autoinstall.py)
-        from .keepalive import TICK_SECONDS, KeepAlive
+        from .keepalive import KeepAlive
         self._keepalive = KeepAlive(self)
-
-        def _keepalive_loop() -> None:
-            while True:
-                time.sleep(TICK_SECONDS)
-                try:
-                    self._keepalive.tick()
-                except Exception as exc:
-                    self.log.warn("app", f"Keep-alive check failed: {exc!r}")
-        threading.Thread(target=_keepalive_loop, daemon=True, name="keep-alive").start()
+        self._keepalive_thread: threading.Thread | None = None
         from .spray import Spray
         self.spray = Spray(self.feeds, lambda: {"on": self.profile.extras.spray, "level": self.profile.extras.spray_level},
                            lambda: bool(self.running and not (self.runner and self.runner.paused)),
@@ -429,8 +422,9 @@ class Controller:
                                "transports": {"tor": {"enabled": answers.get("tor", "off") != "off",
                                                       "onion": True}}}
         self.apply_config(raw, save=False)
-        self.app["autostart"] = bool(answers.get("autostart", True))
+        self.app["autostart"] = True              # kept for older files: the noise now always runs while the app is open
         self._save()
+        self.wanted_running = True                # from now on Start is always pressed; the watchdog starts it
         self.log.info("app", f"Setup saved: {self.profile.rate.mode} noise at level {self.profile.rate.level:g}, "
                              f"tor={answers.get('tor', 'off')}.")
         return self.state()
@@ -1290,9 +1284,12 @@ class Controller:
 
     def tor_action(self, action: str) -> dict:
         tm = self.tor_manager()
+        if action in ("start", "restart"):
+            self.tor_user_stopped = False
         if action == "start":
             tm.start()
         elif action == "stop":
+            self.tor_user_stopped = True          # your Stop Tor: the watchdog leaves Tor off until you start it again
             tm.stop()
         elif action == "restart":
             tm.restart()
@@ -1913,7 +1910,7 @@ class Controller:
                                      f"{shown or 'no setting had changed'}.")
             else:
                 self.log.warn("app", "Applied, but the running settings do not match the saved ones "
-                                     f"(running {st['running_fp']}, saved {st['saved']}). Press Stop, then Start.")
+                                     f"(running {st['running_fp']}, saved {st['saved']}). Press Stop: it starts again on them 3 seconds later.")
 
     # ── Panic: stop now, and (optionally) leave nothing behind ───────────────
     def panic(self, level: str = "soft") -> dict:
@@ -1925,6 +1922,8 @@ class Controller:
         if level not in ("soft", "medium", "hard"):
             raise ConfigError("panic level must be soft, medium or hard")
         done = []
+        from .keepalive import PAUSE_SECONDS
+        self.resume_at = time.time() + PAUSE_SECONDS + 5      # the wiping below can take a few seconds
         if self.running:
             self.stop()
             done.append("noise stopped")
@@ -1972,6 +1971,9 @@ class Controller:
                 done.append("relay data deleted (a new relay would get a new identity)")
             else:
                 done.append("relay data kept because the relay would not stop")
+        self.resume_at = time.time() + PAUSE_SECONDS
+        self._resume_later()
+        done.append(f"the noise starts again in {PAUSE_SECONDS} seconds (only quitting the app ends it)")
         self.log.info("app", f"Panic ({level}): " + ", ".join(done) + ".")
         return {"level": level, "done": done}
 
@@ -2066,6 +2068,75 @@ class Controller:
             except Exception as exc:
                 self.log.warn("browser", f"Could not restart after the install: {exc}")
 
+    def start_keepalive(self) -> None:
+        """Run the watchdog (keepalive.py) for as long as the app is open. Front ends call this once, via start_services."""
+        if self._keepalive_thread is not None and self._keepalive_thread.is_alive():
+            return
+        from .keepalive import TICK_SECONDS
+
+        def _loop() -> None:
+            while True:
+                time.sleep(TICK_SECONDS)
+                try:
+                    self._keepalive.tick()
+                except Exception as exc:
+                    self.log.warn("app", f"Keep-alive check failed: {exc!r}")
+        self._keepalive_thread = threading.Thread(target=_loop, daemon=True, name="keep-alive")
+        self._keepalive_thread.start()
+
+    def _resume_later(self) -> None:
+        """End the 3-second Stop or Pause you asked for (the watchdog does the same if this timer is missed)."""
+        from .keepalive import PAUSE_SECONDS
+        until = self.resume_at
+
+        def _go() -> None:
+            if self.resume_at != until or not self.wanted_running:
+                return                            # another Stop or Pause came in, or the app is quitting
+            self.resume_at = 0.0
+            try:
+                if not self.running:
+                    self.start(reason="your Stop is over (only quitting the app ends the noise)")
+                elif self.runner and self.runner.paused is True:
+                    self.runner.paused = False
+                    self.log.info("app", "Pause over: carrying on (only quitting the app ends the noise).")
+            except Exception as exc:
+                self.log.warn("app", f"Could not start the noise again: {exc}. The watchdog keeps trying.")
+        t = threading.Timer(PAUSE_SECONDS, _go)
+        t.daemon = True
+        t.start()
+
+    def user_stop(self) -> dict:
+        """The Stop button: a short break. The noise stops, then starts again by itself 3 seconds later.
+        Only quitting the app ends it."""
+        from .keepalive import PAUSE_SECONDS
+        self.wanted_running = True
+        self.resume_at = time.time() + PAUSE_SECONDS
+        self.stop()
+        self.log.info("app", f"Stopped for {PAUSE_SECONDS} seconds; it starts again by itself. "
+                             "Only quitting the app ends the noise.")
+        self._resume_later()
+        return {"note": f"Stopped for {PAUSE_SECONDS} seconds; it starts again by itself. Quit the app to end it."}
+
+    def user_pause(self, paused: bool = True) -> dict:
+        """The Pause button: 3 seconds, then it carries on by itself. Resume ends it at once."""
+        from .keepalive import PAUSE_SECONDS
+        if not paused:
+            self.resume_at = 0.0
+            self.pause(False)
+            return {"note": "Carrying on."}
+        self.resume_at = time.time() + PAUSE_SECONDS
+        self.pause(True)
+        self._resume_later()
+        return {"note": f"Paused for {PAUSE_SECONDS} seconds; it carries on by itself. Quit the app to end the noise."}
+
+    def keep_running(self) -> None:
+        """At launch: the noise is always wanted (Start is always pressed). If it cannot start yet, the watchdog keeps trying."""
+        self.wanted_running = True
+        try:
+            self.start(reason="the app opened")
+        except Exception as exc:
+            self.log.warn("app", f"Could not start the noise yet: {exc}. Trying again by itself.")
+
     def restart_for_keepalive(self) -> None:
         """Stop and start the noise again (the keep-alive watchdog's way of freeing a stuck run), staying 'wanted'."""
         self.stop()
@@ -2084,8 +2155,12 @@ class Controller:
             self.log.warn("tor", "Many onion visits failed in a row: asking Tor for fresh circuits.")
             t.new_identity()
 
-    def stop(self, stop_tor: bool = False) -> None:
-        self.wanted_running = False
+    def stop(self, stop_tor: bool = False, quitting: bool = False) -> None:
+        """Stop the noise. Unless `quitting` (the app is closing), it stays wanted: the watchdog starts it again, so a
+        restart whose start half fails is never mistaken for an end."""
+        if quitting:
+            self.wanted_running = False
+            self.resume_at = 0.0
         self.accounts.stop()
         with self._lock:
             self._stop.set()
@@ -2199,6 +2274,7 @@ class Controller:
         return {
             "spray": self.spray.state(),
             "version": __version__, "first_run": self.first_run, "running": self.running,
+            "alarm": self._keepalive.alarm(), "resume_in": max(0.0, self.resume_at - time.time()) if self.resume_at else 0,
             "upgrade": self.upgrade_pending,
             "paused": stats.get("paused", False), "uptime": stats.get("uptime", 0) if self.running else 0,
             "current": stats.get("current") if self.running else None,

@@ -50,7 +50,7 @@ def main(profile_path: str | None = None, port: int | None = None) -> int:
     finally:
         if srv is not None:
             srv.quit_event.set()
-            ctl.stop(stop_tor=True)
+            ctl.stop(stop_tor=True, quitting=True)
     return 0
 
 

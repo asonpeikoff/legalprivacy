@@ -266,10 +266,23 @@ def trace_row(it: dict) -> tuple:
 
 # ── header / chips ──────────────────────────────────────────────────────────
 def run_status(state: dict) -> tuple[str, str]:
-    """(kind, text): kind in running | paused | stopped."""
+    """(kind, text): kind in running | paused | stopped. A Stop or Pause you asked for says when it carries on."""
+    back = state.get("resume_in") or 0
     if state.get("running"):
-        return ("paused", "Paused") if state.get("paused") else ("running", "Running")
-    return "stopped", "Stopped"
+        if state.get("paused"):
+            return "paused", (f"Paused, back in {back:.0f} s" if back else "Paused")
+        return "running", "Running"
+    if back:
+        return "stopped", f"Stopped, back in {back:.0f} s"
+    return "stopped", ("Restarting" if state.get("alarm") else "Stopped")
+
+
+def alarm_text(alarm: dict) -> str:
+    """The red bar while the noise is down when it should be running."""
+    why = (alarm.get("reason") or "The noise is not running.").rstrip(".")
+    nxt = alarm.get("next_try") or 0
+    return (f"⚠  {why}. Bringing it back by itself" + (f" (next try in {nxt:.0f} s)." if nxt >= 1 else "…")
+            + " This bar goes away once it is sending again.")
 
 
 def tor_chip(tor: dict | None, enabled: bool | None = None) -> tuple[str, str]:

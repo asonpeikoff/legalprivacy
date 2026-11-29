@@ -314,10 +314,9 @@ class SettingsTab(Tab):
                      "Department of Defense block; Tor never uses a relay in a Defense block or one that a geolocation database "
                      "places in Virginia (Virginia applies to Tor relays only). Geolocation is a best guess, so the Virginia "
                      "part is broad rather than exact. Virginia list: IP Geolocation by DB-IP (db-ip.com), CC BY 4.0.")
-        self.f_check(c, "keep_alive", "Keep it running",
-                     "Recommended. If the noise stops on its own, pauses itself or gets stuck, it is started or woken again "
-                     "within about a minute, so it can run for weeks untouched. A pause you press yourself is never undone, "
-                     "and your daily data limit (if you set one) still holds until midnight.")
+        c.note("Never stops: while the app is open the noise always runs. If it stops, pauses itself, gets stuck, goes "
+               "quiet or loses Tor, it is brought back by itself, again and again, and the window flashes red and beeps "
+               "until it is back. Stop and Pause last 3 seconds; Quit ends it. Only your daily data limit holds it until midnight.")
         self.f_check(c, "file_transfers", "File transfers",
                      "Recommended. Now and then the noise downloads a real public file and throws it away (mostly photos, sometimes "
                      "a video, zip, document or track) from the Internet Archive's free collections, or uploads a random-sized "
@@ -626,7 +625,6 @@ class SettingsTab(Tab):
         c.lbl(r, "Firefox path").pack(side="left")
         self.f_entry(r, "firefox_path", 46, "only if the app cannot find your Firefox: the full path to firefox").pack(side="left", padx=8)
         self.f_check(c, "clearnet_enabled", "Clearnet noise enabled")
-        self.f_check(c, "autostart", "Start the noise by itself when this app opens")
         self.f_check(c, "auto_update", "Keep legalPrivacy up to date by itself",
                      "On by default. The downloaded Linux program checks GitHub every six hours and, when a newer release exists, "
                      "downloads it, checks its SHA-256 against the digest GitHub publishes for that file, swaps it in (the old one "
@@ -670,7 +668,8 @@ class SettingsTab(Tab):
 
     # ── panic ──────────────────────────────────────────────────────────────
     def build_panic(self) -> None:
-        c = self.card("panic", "Panic", "bolt", help="Stops the noise right away. Medium also clears the log and the noise "
+        c = self.card("panic", "Panic", "bolt", help="Stops the noise right away; like Stop, it starts again by itself 3 seconds later "
+                                                     "(only Quit ends it). Medium also clears the log and the noise "
                                                      "browser's cookies, and deletes any signed-in account sessions. Hard also "
                                                      "stops Tor and deletes what legalPrivacy recorded about connections and "
                                                      "its log files. Your settings are never deleted.")
