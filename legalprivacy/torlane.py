@@ -170,6 +170,9 @@ class TorBrowserTransport:
             return 200
 
     def hit(self, identity, target: Target) -> HitResult:
+        from .transports import ONION_ONLY_REFUSAL, is_onion_host
+        if not is_onion_host(target.url):                  # never an ordinary website through a Tor exit
+            return HitResult(None, error=ONION_ONLY_REFUSAL)
         if target.kind != "html" or self._failed:
             return self.fallback.hit(identity, target)
         try:
@@ -192,6 +195,14 @@ class TorBrowserTransport:
             self.nav_log.append({"t": time.time(), "url": d.current_url, "via": "address"})
             del self.nav_log[:-400]
             stats = hd.browse(dwell=target.dwell)
+            if not is_onion_host(d.current_url or target.url):      # a click or redirect left the onion site: go back
+                self.on_event("warn", "A page in the Tor Browser led to an ordinary website; it was closed and the "
+                                      "browser went back. The Tor lane only visits .onion sites.")
+                try:
+                    d.get(target.url)
+                except Exception:
+                    self._close_driver()
+                return HitResult(None, error="left the onion site; not followed")
             res = HitResult(self._status(d), html[:2_000_000])
             res.load_ms, res.final_url = load_ms, d.current_url
             res.on_page_s = float(stats.get("seconds", 0) or 0)

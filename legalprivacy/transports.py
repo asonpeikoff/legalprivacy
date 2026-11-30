@@ -166,20 +166,29 @@ class TorTransport(Transport):
         return {"http": uri, "https": uri}
 
     def hit(self, identity: Identity, target: Target) -> HitResult:
+        # Hard rule: nothing ordinary (clearnet) ever leaves through a Tor exit relay from the noise. Only .onion.
+        if not is_onion_host(target.url):
+            return HitResult(None, error=ONION_ONLY_REFUSAL)
         if target.kind in ("download", "upload"):
+            if target.kind == "upload":
+                return HitResult(None, error="refused: no uploads over Tor")
             from .files import transfer
             return transfer(target, self._socks_proxies(identity), dict(TOR_BROWSER_HEADERS), 120.0)
-        onion = is_onion_host(target.url)
-        headers = dict(TOR_BROWSER_HEADERS) if onion else _identity_headers(identity)
+        headers = dict(TOR_BROWSER_HEADERS)
+        url = target.url
         try:
-            resp = requests.get(
-                target.url,
-                timeout=max(target.timeout, 60.0) if onion else target.timeout,
-                allow_redirects=True,
-                proxies=self._socks_proxies(identity),
-                headers=headers,
-            )
-            return HitResult(resp.status_code, resp.text[:2_000_000])
+            for _ in range(6):                    # follow redirects by hand, and only to other .onion addresses
+                resp = requests.get(url, timeout=max(target.timeout, 60.0), allow_redirects=False,
+                                    proxies=self._socks_proxies(identity), headers=headers)
+                loc = resp.headers.get("Location") if resp.is_redirect else None
+                if not loc:
+                    return HitResult(resp.status_code, resp.text[:2_000_000])
+                nxt = urllib.parse.urljoin(url, loc)
+                if not is_onion_host(nxt):
+                    return HitResult(None, error="the onion site redirected to an ordinary website; "
+                                     "not followed (the Tor lane only visits .onion sites)")
+                url = nxt
+            return HitResult(None, error="too many redirects")
         except requests.RequestException as exc:
             return HitResult(None, error=explain_tor_error(str(exc), f"{self.socks_host}:{self.socks_port}"))
 
@@ -265,6 +274,9 @@ def explain_tor_error(msg: str, socks: str) -> str:
     if "timed out" in low:
         return "timed out — onion sites are often slow; will try again later"
     return msg.splitlines()[0][:160]
+
+
+ONION_ONLY_REFUSAL = "refused: the Tor lane only visits .onion sites, never ordinary websites"
 
 
 def is_onion_host(url: str) -> bool:
