@@ -457,7 +457,7 @@ def running_instance(port: int) -> str | None:
     return None
 
 
-UPGRADE_ANSWER_WAIT = 180      # seconds: with nobody answering the after-update question, the settings are kept
+UPGRADE_ANSWER_WAIT = 180      # seconds: with nobody answering the after-update question, the defaults are used
 
 
 def start_services(ctl) -> None:
@@ -468,13 +468,13 @@ def start_services(ctl) -> None:
         ctl.observer.start()              # Proof tab: local connection counts, never leaves this computer
     if getattr(ctl, "upgrade_pending", None):
         # After an update: the noise, Tor and the relay wait for "keep or reset", so they start on the settings you
-        # choose. With no answer (no window open) the settings are kept and everything starts as usual.
+        # choose. With no answer (no window open, as under a service) the new defaults are used, then everything starts.
         ctl._deferred_start = lambda: _start_rest(ctl)
-        t = threading.Timer(UPGRADE_ANSWER_WAIT, lambda: ctl.resolve_upgrade(True, " (no answer, so nothing changed)"))
+        t = threading.Timer(UPGRADE_ANSWER_WAIT, lambda: ctl.resolve_upgrade(False, " (no answer)"))
         t.daemon = True
         t.start()
         ctl.log.info("app", f"Updated from {ctl.upgrade_pending['from']} to {ctl.upgrade_pending['to']}: keep your settings, "
-                            "or start from the new defaults? (Asked in the window; kept if there is no answer.)")
+                            "or start from the new defaults? (Asked in the window; the defaults are used if there is no answer in 3 minutes.)")
         return
     _start_rest(ctl)
 

@@ -35,7 +35,7 @@ def test_a_fresh_install_asks_nothing(tmp_path, monkeypatch):
 def test_an_update_asks_and_keeping_changes_nothing(tmp_path, monkeypatch):
     path = _old_install(tmp_path, monkeypatch)
     c = Controller(str(path))
-    assert c.upgrade_pending == {"from": "2.0.0", "to": __version__} and c.state()["upgrade"]["from"] == "2.0.0"
+    assert c.upgrade_pending == {"from": "2.0.0", "to": controller_mod.build_id()} and c.state()["upgrade"]["from"] == "2.0.0"
     c._save()                                                         # an autosave meanwhile does not answer it
     assert Controller(str(path)).upgrade_pending is not None
     r = c.resolve_upgrade(True)
@@ -59,7 +59,7 @@ def test_starting_from_the_defaults_keeps_history_and_your_own_data_and_backs_up
     assert again.upgrade_pending is None and again.profile.extras.typos is False
 
 
-def test_with_no_answer_the_settings_are_kept_and_everything_starts(tmp_path, monkeypatch):
+def test_with_no_answer_the_defaults_are_used_and_everything_starts(tmp_path, monkeypatch):
     path = _old_install(tmp_path, monkeypatch)
     c = Controller(str(path))
     started = threading.Event()
@@ -68,7 +68,34 @@ def test_with_no_answer_the_settings_are_kept_and_everything_starts(tmp_path, mo
     monkeypatch.setattr(c, "_start_feed_timer", lambda: None)
     c.app["observe"] = False
     webui.start_services(c)
-    assert started.wait(5) and c.upgrade_pending is None and c.profile.extras.typos is True
+    assert started.wait(5) and c.upgrade_pending is None and c.profile.extras.typos is False      # back to defaults
+    assert c.profile.mylist.sites == ["example.org"]                                              # your list stays
+
+
+def test_keep_my_settings_on_update_skips_the_question(tmp_path, monkeypatch):
+    path = _old_install(tmp_path, monkeypatch)
+    d = yaml.safe_load(path.read_text())
+    d["app"]["keep_settings_on_update"] = True
+    path.write_text(yaml.safe_dump(d))
+    c = Controller(str(path))
+    assert c.upgrade_pending is None and c.profile.extras.typos is True
+    c._save()
+    assert yaml.safe_load(path.read_text())["app"]["settings_version"] == controller_mod.build_id()
+
+
+def test_a_git_pull_counts_as_an_update(tmp_path, monkeypatch):
+    monkeypatch.setattr(controller_mod, "build_id", lambda: __version__ + "+abc1234")
+    path = _old_install(tmp_path, monkeypatch, version=__version__ + "+0000000")
+    assert Controller(str(path)).upgrade_pending == {"from": __version__ + "+0000000", "to": __version__ + "+abc1234"}
+
+
+def test_reset_all_turns_tor_dns_off(tmp_path, monkeypatch):
+    from legalprivacy.controller import TOR_DNS_ACK
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    c = Controller(str(tmp_path / "config.yaml"))
+    c.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": TOR_DNS_ACK}}, "extras": {"typos": True}})
+    c.reset_to_recommended()
+    assert c.profile.transports["tor"].dns_port == 0 and c.profile.extras.typos is False
 
 
 def test_an_answer_releases_what_was_held_back(tmp_path, monkeypatch):
