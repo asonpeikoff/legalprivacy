@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Go through every setting.** Settings has a new "Go through every setting…" button (web dashboard and desktop app). It walks through each setting on the Settings and Tor tabs one at a time, saying what it does and its default; you change it right there, and each change saves and goes live as usual. "Skip card" jumps ahead, "Stop for now" closes it, and next time it carries on where you stopped. The quick first-run questions stay as they were and point to it at the end.
+
 - **Remote machines find your SSH keys.** Private keys in `~/.ssh` (id_ed25519 first, then the other usual names) fill in the key path and choose key login; the path can still be changed (a list offers the others). Only each file's first line is read, to tell a private key from other files; the key itself is never read, kept, logged or sent by this.
 
 - **duck.ai chat noise works again.** duck.ai shows its welcome / terms screen before the chat box exists, and the app waited for the box first, so every chat ended with "the chat box did not appear". It now gets past that screen first (only with chat noise switched on), presses the send button when Enter does not send, and the log says what the page showed if a chat still can't start.

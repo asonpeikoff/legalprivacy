@@ -589,6 +589,79 @@ class SettingsTab(Tab):
             self.acc_ui[pid] = {"pill": st, "msg": msg, "in": b_in, "rs": b_rs, "fg": b_fg, "en": en, "hr": hr, "dy": dy, "ch": ch,
                                 "cb": cb, "label": name}
 
+    # -- "go through every setting": one setting at a time in a small window, bound to the same controls' values
+    def _tour_items(self) -> list:
+        items = []
+        for t in getattr(self.app, "tabs", []):
+            items += [(t, it) for it in getattr(t, "_tour", [])]
+        return items
+
+    def _tour_start(self) -> None:
+        from .gui import load_prefs, save_prefs
+        items = self._tour_items()
+        if not items:
+            return
+        prefs = load_prefs()
+        state = {"i": min(int(prefs.get("tour_at", 0) or 0), len(items) - 1)}
+        win = tk.Toplevel(self.app.root)
+        win.title("Go through every setting")
+        win.transient(self.app.root)
+        win.geometry("560x330")
+        top = ttk.Frame(win, padding=14)
+        top.pack(fill="both", expand=True)
+        where = ttk.Label(top, foreground="#667")
+        where.pack(anchor="w")
+        q = ttk.Label(top, font=self.app.fonts["bold"], wraplength=520, justify="left")
+        q.pack(anchor="w", pady=(6, 4))
+        hint = ttk.Label(top, wraplength=520, justify="left")
+        hint.pack(anchor="w")
+        ctl = ttk.Frame(top)
+        ctl.pack(anchor="w", fill="x", pady=(10, 0))
+        bar = ttk.Frame(top)
+        bar.pack(side="bottom", fill="x")
+
+        def save_at(n):
+            p = load_prefs()
+            p["tour_at"] = n
+            save_prefs(p)
+
+        def show():
+            for w in ctl.winfo_children():
+                w.destroy()
+            tab, (kind, card, text, tip_text, var, opts) = items[state["i"]]
+            where.configure(text=f"{getattr(tab, 'title', '')}{' › ' + card.title() if card else ''} · "
+                                 f"{state['i'] + 1} of {len(items)}")
+            q.configure(text=(text.rstrip(':.') + ("?" if kind == "check" else ":")) if text else "This setting:")
+            hint.configure(text=tip_text or "Change it here if you like, or press Next to keep it as it is.")
+            if kind == "check":
+                ttk.Checkbutton(ctl, text="Yes", variable=var, command=self.app.edited).pack(anchor="w")
+            elif kind == "radio":
+                for o in opts:
+                    ttk.Radiobutton(ctl, text=o[1], value=o[0], variable=var, command=self.app.edited).pack(anchor="w")
+            else:
+                cb = ttk.Combobox(ctl, state="readonly", textvariable=var, values=[lab for _v, lab in opts], width=48)
+                cb.bind("<<ComboboxSelected>>", lambda _e: self.app.edited())
+                cb.pack(anchor="w")
+            nxt.configure(text="Finish" if state["i"] == len(items) - 1 else "Next")
+            save_at(state["i"])
+
+        def step(d):
+            n = state["i"] + d
+            if n >= len(items):
+                save_at(0)
+                win.destroy()
+                return
+            state["i"] = max(0, n)
+            show()
+
+        def stop():
+            win.destroy()
+        ttk.Button(bar, text="Back", command=lambda: step(-1)).pack(side="left")
+        ttk.Button(bar, text="Stop for now", command=stop).pack(side="right", padx=(6, 0))
+        nxt = ttk.Button(bar, text="Next", command=lambda: step(1))
+        nxt.pack(side="right")
+        show()
+
     def f_acc_combo(self, parent, var) -> None:
         opts = {"pause": "Pause for a random while (recommended)", "continue": "Keep going (not recommended)"}
         cb = ttk.Combobox(parent, state="readonly", width=36, values=list(opts.values()))
@@ -648,6 +721,9 @@ class SettingsTab(Tab):
         r = c.row()
         self.app.btn(r, "Reset all settings to defaults…", None, "danger", self._reset_all,
                      "Asks first. Your list, sign-ins and the relay's identity are kept; Tor DNS goes off.").pack(side="left")
+        self.app.btn(r, "Go through every setting…", None, "secondary", self._tour_start,
+                     "One setting at a time, with what it does and its default. Stop any time; it carries on from there."
+                     ).pack(side="left", padx=(8, 0))
         self.f_check(c, "clear_logs_on_restart", "Each time noise starts, clear old App log and Requests entries",
                      "Recommended. They are kept in memory only and always cleared when legalPrivacy quits.")
         r = c.row()
