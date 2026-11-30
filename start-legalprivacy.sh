@@ -13,7 +13,8 @@
 #   ./start-legalprivacy.sh --service          Linux: install (or refresh) it as a system service that runs as YOU (not
 #                                              root), starts at boot, and any account on this computer can control with
 #                                              plain systemctl (start, stop, restart, status). Restarts it and prints
-#                                              the dashboard link. Asks for your password once (sudo) to install it.
+#                                              the dashboard link. Needs your password (sudo) only when the
+#                                              service file is new or changed.
 #   ./start-legalprivacy.sh --update           git pull, then everything that must follow: dependencies, the service
 #                                              file, and a restart; prints the dashboard link
 #   ./start-legalprivacy.sh --uninstall-service   remove that service again
@@ -48,16 +49,26 @@ service_active() { command -v systemctl >/dev/null 2>&1 && systemctl is-active -
 old_service_active() { command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet legalprivacy.service 2>/dev/null; }
 # systemctl for the service: without a password where the polkit rule allows it, else with sudo.
 sctl() { systemctl --no-ask-password "$@" 2>/dev/null || sudo systemctl "$@"; }
+# Wait until the dashboard answers (up to 30 s) and print its link; if it never does, say so and show why.
 show_url() {
-  if command -v curl >/dev/null 2>&1; then           # wait until the dashboard answers (up to 20 s)
-    for _ in $(seq 1 20); do
-      U=$(.venv/bin/python -m legalprivacy.launcher --url 2>/dev/null) && curl -s -o /dev/null "${U%%\?*}" 2>/dev/null && break
-      sleep 1
-    done
-  else
-    sleep 3
+  U=$(.venv/bin/python -m legalprivacy.launcher --url 2>/dev/null)
+  for _ in $(seq 1 30); do
+    if .venv/bin/python - "${U%%\?*}" <<'PYEOF' 2>/dev/null; then echo "Dashboard:  $U"; return 0; fi
+import sys, urllib.request, urllib.error
+try:
+    urllib.request.urlopen(sys.argv[1], timeout=2)
+except urllib.error.HTTPError:
+    pass                     # any answer (even "needs the token") means it is up
+PYEOF
+    sleep 1
+  done
+  echo "The dashboard is not answering (it should be at $U)."
+  if has_service; then
+    echo "The service's state and last messages:"
+    systemctl status legalprivacy.service --no-pager -n 15 2>/dev/null | sed 's/^/  /'
+    echo "Full log:  journalctl -u legalprivacy -n 50 --no-pager"
   fi
-  echo "Dashboard:  $(.venv/bin/python -m legalprivacy.launcher --url)"
+  return 1
 }
 remove_old_user_service() {
   if [ -f "$OLD_UNIT" ]; then
@@ -81,6 +92,7 @@ stop_running() {
   ! is_running
 }
 install_service() {
+  BASH_BIN=$(command -v bash); BASH_BIN=$(readlink -f "$BASH_BIN" 2>/dev/null || echo "$BASH_BIN")
   command -v systemctl >/dev/null 2>&1 || { echo "systemd was not found: --service needs a Linux system with systemd."; exit 1; }
   TMPU=$(mktemp); TMPP=$(mktemp)
   cat > "$TMPU" <<UNITEOF
@@ -97,7 +109,8 @@ Group=$MYGROUP
 WorkingDirectory=$DIR
 Environment=LEGALPRIVACY_SERVICE=1
 # Through this script, so a changed requirements list is installed before every start (a git pull never breaks it).
-ExecStart=$DIR/start-legalprivacy.sh --run-service
+# Through bash: SELinux (Fedora) does not let a system service run a script that lives in a home folder directly.
+ExecStart=$BASH_BIN "$DIR/start-legalprivacy.sh" --run-service
 NotifyAccess=main
 Restart=always
 RestartSec=15
@@ -121,17 +134,28 @@ polkit.addRule(function(action, subject) {
   }
 });
 POLEOF
-  echo "Installing the service (asks for your password once)…"
-  sudo install -m 0644 "$TMPU" "$UNIT" || { rm -f "$TMPU" "$TMPP"; echo "Could not write $UNIT"; exit 1; }
-  if [ -d /etc/polkit-1/rules.d ]; then sudo install -m 0644 "$TMPP" "$POLKIT"; fi
-  rm -f "$TMPU" "$TMPP"
-  remove_old_user_service
-  is_running && ! service_active && { killall legalprivacy 2>/dev/null; sleep 2; }   # a background copy would hold the port
-  sudo systemctl daemon-reload && sudo systemctl enable legalprivacy.service >/dev/null 2>&1 && sudo systemctl restart legalprivacy.service \
-    || { echo "The service file is in place but it did not start. See why:  journalctl -u legalprivacy -n 50"; exit 1; }
+  # Only a new or changed service file needs your password (sudo); otherwise it is just restarted, with no password.
+  same_polkit=1
+  [ -d /etc/polkit-1/rules.d ] && ! cmp -s "$TMPP" "$POLKIT" && same_polkit=0
+  if cmp -s "$TMPU" "$UNIT" && [ "$same_polkit" = 1 ]; then
+    rm -f "$TMPU" "$TMPP"
+    remove_old_user_service
+    is_running && ! service_active && { killall legalprivacy 2>/dev/null; sleep 2; }
+    sctl restart legalprivacy.service \
+      || { echo "It did not start. See why:  journalctl -u legalprivacy -n 50"; exit 1; }
+  else
+    echo "Installing the service file in /etc/systemd/system (needs your password for sudo; only when the file is new or changed)…"
+    sudo install -m 0644 "$TMPU" "$UNIT" || { rm -f "$TMPU" "$TMPP"; echo "Could not write $UNIT"; exit 1; }
+    if [ -d /etc/polkit-1/rules.d ]; then sudo install -m 0644 "$TMPP" "$POLKIT"; fi
+    rm -f "$TMPU" "$TMPP"
+    remove_old_user_service
+    is_running && ! service_active && { killall legalprivacy 2>/dev/null; sleep 2; }   # a background copy would hold the port
+    sudo systemctl daemon-reload && sudo systemctl enable legalprivacy.service >/dev/null 2>&1 && sudo systemctl restart legalprivacy.service \
+      || { echo "The service file is in place but it did not start. See why:  journalctl -u legalprivacy -n 50"; exit 1; }
+  fi
   echo
+  show_url || exit 1
   echo "legalPrivacy is running as a system service (as $ME), and starts at boot."
-  show_url
   echo "Control it (any account):  systemctl status|restart|stop|start legalprivacy"
   echo "See its messages:           journalctl -u legalprivacy -f"
   echo "Update it:                  ./start-legalprivacy.sh --update"
@@ -181,8 +205,8 @@ if [ "$(uname -s)" = "Linux" ] && has_service; then
   # Installed as a service: restart that, never a second copy beside it.
   is_running && ! service_active && { killall legalprivacy 2>/dev/null; sleep 2; }
   sctl restart legalprivacy.service || { echo "Could not restart the service. See why:  journalctl -u legalprivacy -n 50"; exit 1; }
+  show_url || exit 1
   echo "Restarted the legalPrivacy service."
-  show_url
   exit 0
 fi
 if [ "$(uname -s)" = "Linux" ]; then

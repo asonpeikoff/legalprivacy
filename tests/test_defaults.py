@@ -135,7 +135,7 @@ def test_launcher_prints_the_dashboard_link_and_the_start_script_can_install_a_s
     import pathlib
     sh = (pathlib.Path(__file__).resolve().parent.parent / "start-legalprivacy.sh").read_text()
     assert "--service" in sh and "--uninstall-service" in sh and "--update" in sh
-    assert "ExecStart=$DIR/start-legalprivacy.sh --run-service" in sh and "NoNewPrivileges=true" in sh
+    assert 'ExecStart=$BASH_BIN "$DIR/start-legalprivacy.sh" --run-service' in sh and "NoNewPrivileges=true" in sh
     assert "User=$ME" in sh and "/etc/systemd/system/legalprivacy.service" in sh and "WantedBy=multi-user.target" in sh
     assert "org.freedesktop.systemd1.manage-units" in sh and 'action.lookup("unit") == "legalprivacy.service"' in sh
     assert "exec .venv/bin/python -m legalprivacy --no-browser" in sh.split("--run-service)", 1)[1].split(";;", 1)[0]
