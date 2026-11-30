@@ -510,7 +510,7 @@ class Debouncer:
             self._fire()
 
 
-NUDGE_PARTS = (("browser", "Web pages in a real browser"), ("plain", "Web pages over plain HTTP"),
+NUDGE_PARTS = (("browser", "Web pages in a real browser"), ("plain", "Web pages without a browser (HTTPS)"),
                ("onion", "Tor .onion sites"), ("phones", "Share that is a phone"))
 
 

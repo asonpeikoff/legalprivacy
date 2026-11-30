@@ -400,8 +400,8 @@ def privacy_check(ctl) -> list[dict]:
         "" if tor_on else "Optional. Turning it on adds Tor traffic to your mix (🧅 Tor tab).")
     bi = ctl.browser_info()
     add("Real browser for noise", "ok" if bi["active"] else "warn",
-        "Noise runs in a real browser" if bi["active"] else f"Plain HTTP only ({bi['detail']})",
-        "" if bi["active"] else "Plain HTTP can't scroll or run pages and is easier to tell apart. Install Playwright and Chrome.")
+        "Noise runs in a real browser" if bi["active"] else f"No browser: direct HTTPS fetches only ({bi['detail']})",
+        "" if bi["active"] else "A fetch without a browser (still HTTPS) can't scroll or run pages and is easier to tell apart. Install Playwright and Chrome.")
     ident = ctl.profile.identity
     own = ident.ua_mode == "pin" and ident.ua_pin == "own"
     if ident.ua_mode == "mix":

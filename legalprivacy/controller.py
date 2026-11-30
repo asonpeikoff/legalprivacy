@@ -1282,7 +1282,7 @@ class Controller:
         return {"mode": ident.ua_mode, "rotate_every": ident.rotate_every, "pin": ident.ua_pin,
                 "own_ua": ident.own_ua, "own_share": round(float(ident.ua_own_share) * 100),
                 "library": rows, "running": self.running,
-                "applies_to": "Plain-HTTP lane. The real-browser lane always sends its own browser's "
+                "applies_to": "No-browser lane. The real-browser lane always sends its own browser's "
                               "user agent, and the onion lane always uses Tor Browser's fixed one."}
 
     def ua_save(self, body: dict) -> dict:
@@ -1731,7 +1731,7 @@ class Controller:
                 self.installer.ensure("chromium", self._after_install)       # no browser at all: fetch Playwright's
             if cfg.browser == "on":
                 self.log.warn("browser", f"Real-browser mode is on but unavailable: {info['detail']}. "
-                                         "Using plain HTTP instead until a browser is installed.")
+                                         "Fetching pages without a browser (still HTTPS) instead until a browser is installed.")
             return None
         mix = cfg.browser_engine in ("mix", "mine") and not ff_only
         engine = "chromium" if mix else self._browser_engine()
@@ -2319,13 +2319,13 @@ class Controller:
                 self.runner._update_mix()
         after = self.mix_status()
         now = dict(after["shares"], phones=after["phones"])
-        label = {"browser": "web pages in a real browser", "plain": "web pages over plain HTTP",
+        label = {"browser": "web pages in a real browser", "plain": "web pages without a browser (still HTTPS)",
                  "onion": ".onion sites", "phones": "phones"}[what]
         notes = []
         if all(abs(now.get(k, 0) - before.get(k, 0)) < 0.05 for k in now):
             notes.append(f"It is already at its {'top' if d > 0 else 'bottom'}, so nothing changed.")
         if what in ("browser", "plain") and not self.browser_info()["active"]:
-            notes.append("No real browser is running here, so every web page goes over plain HTTP whatever this split "
+            notes.append("No real browser is running here, so every web page is fetched without a browser (still over HTTPS) whatever this split "
                          "says: it is saved and takes effect once a browser is available (Settings → Browser).")
         if not self.running:
             notes.append("Saved. It takes effect when you press Start.")
@@ -2335,7 +2335,7 @@ class Controller:
         msg = (f"Traffic mix nudged {'up' if d > 0 else 'down'}: {label}. Now "
                + ", ".join(f"{k} {v:g}%" for k, v in after["shares"].items() if v or k == "browser")
                + f"; phones {after['phones']:g}%. {after['note']}")
-        (self.log.warn if len(notes) > 1 or "nothing changed" in after["note"] or "plain HTTP" in after["note"]
+        (self.log.warn if len(notes) > 1 or "nothing changed" in after["note"] or "without a browser" in after["note"]
          else self.log.info)("app", msg)
         return after
 
@@ -2507,7 +2507,7 @@ class Controller:
         add("Real browser", "ok" if bi["active"] else ("warn" if bi["setting"] != "off" else "info"),
             (f"in use: {bi['detail']}" if bi["active"] else
              "turned off in Settings" if bi["setting"] == "off" else
-             f"not available — {bi['detail']}. Plain HTTP is used, which looks far less human."))
+             f"not available — {bi['detail']}. Pages are fetched without a browser (still HTTPS), which looks far less human."))
         for f in self.feeds.status():
             st = "ok" if f["count"] and not f["stale"] else ("warn" if f["error"] or not f["count"] else "info")
             add(f"Source: {f['name']}", st, f"{f['count']:,} items" + (" (stale)" if f["stale"] and f["count"] else "")

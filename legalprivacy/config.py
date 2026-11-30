@@ -228,7 +228,7 @@ class DnsConfig:
 
 @dataclass
 class IdentityConfig:
-    """Which user agent the plain-HTTP noise sends. See legalprivacy/useragents.py."""
+    """Which user agent the no-browser noise sends. See legalprivacy/useragents.py."""
     ua_mode: str = "mix"          # mix (default: your own browser's for most, others for the rest) | pin | rotate
     rotate_every: str = "hour"    # hour | day   (rotate mode: how often the choice changes)
     ua_pin: str = "own"           # pin mode: "own" or a library id. "own" with no UA yet = rotate until known
@@ -336,7 +336,7 @@ class TrafficConfig:
     """
     pattern: str = "drift"        # drift (default) | blend | alternate
     browser: float = 100.0        # clearnet pages in a real browser (relative weight)
-    plain: float = 0.0            # clearnet pages over plain HTTP (no JavaScript, no scrolling)
+    plain: float = 0.0            # clearnet pages fetched without a browser (HTTPS) (no JavaScript, no scrolling)
     onion: float = 100.0          # Tor .onion sites (only when Tor is on): as much as the browser pages
     mobile_share: float = 0.10    # share of noise identities that are phones (emulated on this computer, so kept low)
     device: str = "iPhone 13"     # phone to emulate, or "mix"

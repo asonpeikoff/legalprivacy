@@ -31,7 +31,7 @@ Open the printed link (`http://127.0.0.1:8765/?t=…`) on the same machine.
 Use a 64-bit OS (Raspberry Pi OS 64-bit or Ubuntu) and Docker. The same `docker compose up -d`
 builds natively on the Pi (Python, Chromium and Tor are all available for arm64). A Pi 4 or 5
 with 2 GB+ is comfortable; on a Pi with less, set the browser to "Off" in Settings → Realism
-and rely on plain HTTP and DNS noise.
+and rely on no-browser HTTPS fetches and DNS noise.
 
 ## Not included
 

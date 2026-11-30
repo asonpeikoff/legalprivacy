@@ -14,7 +14,7 @@ from .remoterun import STATE_LABELS, counts_text, facts_text
 POLL_MS = 2500
 INTENSITY_LABELS = [("light", "Light (about 10 actions an hour)"), ("normal", "Normal (about 30)"),
                     ("busy", "Busy (about 80)")]
-BROWSER_LABELS = [("auto", "Headless browser if installed"), ("off", "Plain HTTP only")]
+BROWSER_LABELS = [("auto", "Headless browser if installed"), ("off", "No browser: direct HTTPS fetches only")]
 
 
 class RemoteTab(Tab):
@@ -37,7 +37,7 @@ class RemoteTab(Tab):
                           "you log in to over SSH. The app copies one small file into a private folder in your account on "
                           "that computer (~/.cache/legalprivacy), starts it, shows its log here, and deletes the folder "
                           "when you remove the machine. No root, no service, no display needed: a headless Linux server "
-                          "works (a headless browser is used if one is installed, otherwise plain HTTP). Each machine "
+                          "works (a headless browser is used if one is installed, otherwise direct HTTPS fetches). Each machine "
                           "draws its own random identities, rhythm, daily peak, budgets and sites. It stops when this "
                           "app closes or the connection drops. The machine needs Python 3.")
         Banner(c.body, "Only add computers you own or are authorised to use. This app logs in to them and makes web, "

@@ -48,5 +48,5 @@ Believable background browsing, searches and DNS lookups, so bulk analysis of yo
 - Cover traffic, not anonymity.
 - Not a defence against flow correlation.
 - Scores and p-values are estimates from the user's own data.
-- The plain HTTP lane has a different TLS handshake from a browser and is off by default.
+- The no-browser lane (HTTPS fetches) has a different TLS handshake from a browser and is off by default.
 - Ready-made downloads are Linux only for now.
