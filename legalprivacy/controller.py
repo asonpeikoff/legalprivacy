@@ -1643,8 +1643,18 @@ class Controller:
         cfg = self.profile.transports["clearnet"]
         ok, detail = browser_support()
         active = cfg.browser == "on" or (cfg.browser == "auto" and ok)
-        return {"setting": cfg.browser, "available": ok, "detail": detail,
+        info = {"setting": cfg.browser, "available": ok, "detail": detail,
                 "active": bool(active and ok), "visible": cfg.browser_visible}
+        tr = getattr(self, "_browser_tr", None) if self.running else None
+        if tr is not None:                     # what is really running, not just the first browser found on disk
+            from .browser import browser_summary, describe_transport
+            now = describe_transport(tr)
+            if getattr(self, "_mine_skipped", "") and not now.get("note"):
+                now["note"] = f"your Firefox isn't used: {self._mine_skipped}"
+            info["now"] = now
+            info["summary"] = browser_summary(now)
+            info["active"] = bool(now["engines"])
+        return info
 
     def _tor_lane_transport(self, stop: threading.Event):
         """The Tor lane's browser: the real Tor Browser through this app's Tor, or None (the plain lane is used)."""
@@ -1667,6 +1677,7 @@ class Controller:
 
     def _clearnet_transport(self, stop: threading.Event):
         cfg = self.profile.transports["clearnet"]
+        self._mine_skipped = ""
         if cfg.browser == "off":
             return None
         if cfg.browser_engine == "mine":                 # your own Firefox, on a copy of your settings and add-ons
@@ -1682,6 +1693,7 @@ class Controller:
                     stop_event=stop, scale=lambda: self.profile.realtime_scale, cookie_hours=cfg.cookie_hours,
                     on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg),
                     alt_factory=lambda: self._own_browsers_transport(stop))
+            self._mine_skipped = why
             self.log.info("browser", f"Using the app's own browsers instead of your Firefox: {why}.")
             if why.startswith("the 'selenium' package") and not getattr(sys, "frozen", False):
                 self.installer.ensure("selenium", self._after_install)       # then your own Firefox can be used
@@ -1691,15 +1703,17 @@ class Controller:
         """The app's own Chromium/Firefox copies (a blank profile): the fallback when your Firefox can't be used."""
         cfg = self.profile.transports["clearnet"]
         info = self.browser_info()
-        if not info["active"]:
+        from .browser import BrowserTransport, MixedBrowserTransport, find_playwright_firefox
+        ff_only = (not info["active"] and info["detail"].startswith("No Chrome, Edge") and cfg.browser != "off"
+                   and bool(find_playwright_firefox()))
+        if not info["active"] and not ff_only:
             if info["detail"].startswith("No Chrome, Edge"):
                 self.installer.ensure("chromium", self._after_install)       # no browser at all: fetch Playwright's
             if cfg.browser == "on":
                 self.log.warn("browser", f"Real-browser mode is on but unavailable: {info['detail']}. "
                                          "Using plain HTTP instead until a browser is installed.")
             return None
-        from .browser import BrowserTransport, MixedBrowserTransport, find_playwright_firefox
-        mix = cfg.browser_engine in ("mix", "mine")
+        mix = cfg.browser_engine in ("mix", "mine") and not ff_only
         engine = "chromium" if mix else self._browser_engine()
         import os as _os
         wayland = bool(_os.environ.get("WAYLAND_DISPLAY")) or _os.environ.get("XDG_SESSION_TYPE") == "wayland"
@@ -1711,10 +1725,16 @@ class Controller:
         def make(eng: str):
             return BrowserTransport(proxy=cfg.proxy, headless=not (cfg.browser_visible or offscreen),
                                     engine=eng, cookie_hours=cfg.cookie_hours, cookie_vary=cfg.cookie_vary,
-                                    offscreen=offscreen and not cfg.browser_visible, executable=info["detail"],
+                                    offscreen=offscreen and not cfg.browser_visible,
+                                    executable=None if ff_only else info["detail"],
                                     low_data=self.profile.extras.low_data,
                                     stop_event=stop, scale=lambda: self.profile.realtime_scale,
                                     on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
+        if ff_only:                                   # no Chromium-family browser here, but the app's Firefox is
+            from . import useragents as _ua1
+            _ua1.set_firefox_engine(True)
+            self.log.info("browser", "No Chrome, Edge or Chromium here: the noise browser is the app's own Firefox.")
+            return make("firefox")
         if not mix:
             from . import useragents as _ua0
             _ua0.set_firefox_engine(None)
@@ -1724,8 +1744,10 @@ class Controller:
         _ua.set_firefox_engine(ff is not None)          # Firefox leads when it is there; none claim it when it isn't
         if ff is None:
             self.installer.ensure("firefox", self._after_install)            # the mix wants a second browser: fetch it
-        self.log.info("browser", "Mixing browsers: Chromium" + (" and Firefox." if ff else
-                      " only for now (Firefox for the noise browser is being installed)."))
+        from .browser import chromium_name
+        self.log.info("browser", "Mixing the app's own browsers: Firefox and " + chromium_name(info["detail"]) + "." if ff else
+                      "The app's own browsers: " + chromium_name(info["detail"]) + " only for now (Firefox for the noise "
+                      "browser is being installed; it joins the mix when it is ready).")
         return MixedBrowserTransport(make("chromium"), ff)
 
     def _interest_share(self) -> float:
@@ -1817,6 +1839,10 @@ class Controller:
             self._start_feed_timer()
             self._learn_own_ua()
             browser_tr = self._clearnet_transport(self._stop)
+            self._browser_tr = browser_tr
+            if browser_tr is not None:
+                from .browser import browser_summary, describe_transport
+                self.log.info("browser", "Noise browser: " + browser_summary(describe_transport(browser_tr)))
             plain_tr = None
             if browser_tr is not None and prof.traffic.plain > 0:      # both kinds of clearnet noise
                 from .transports import ClearnetTransport

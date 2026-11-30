@@ -103,6 +103,44 @@ def find_playwright_firefox() -> str | None:
     return None
 
 
+def chromium_name(exe: str | None) -> str:
+    """A person's name for a Chromium-family program: "Chrome", "Edge", "Brave" or "Chromium"."""
+    low = Path(str(exe or "")).name.lower()
+    full = str(exe or "").lower()
+    if "edge" in low:
+        return "Edge"
+    if "brave" in low:
+        return "Brave"
+    if "google" in low or ("chrome" in low and "chromium" not in full and "ms-playwright" not in full):
+        return "Chrome"
+    return "Chromium"
+
+
+def describe_transport(tr) -> dict:
+    """What the noise browser really is right now: {"engines": [...], "hidden": bool, "note": str}.
+    Used for the dashboard's browser line, so it names the browsers in use, not the first one found on disk."""
+    if tr is None:
+        return {"engines": [], "hidden": True, "note": ""}
+    fn = getattr(tr, "describe", None)
+    if callable(fn):
+        try:
+            return fn()
+        except Exception:
+            pass
+    return {"engines": [], "hidden": bool(getattr(tr, "headless", True)), "note": ""}
+
+
+def browser_summary(now: dict) -> str:
+    """One plain line for the dashboard: which browsers, and whether their windows are hidden."""
+    eng = list(now.get("engines") or [])
+    if not eng:
+        return "no real browser (pages are fetched without one)"
+    names = eng[0] if len(eng) == 1 else ", ".join(eng[:-1]) + " and " + eng[-1]
+    where = "in a hidden window (headless: nothing shows on screen)" if now.get("hidden") else "in a window you can see"
+    note = f". Note: {now['note']}" if now.get("note") else ""
+    return f"{names}, {where}{note}"
+
+
 def browser_support() -> tuple[bool, str]:
     """(available, human-readable reason)."""
     try:
@@ -335,6 +373,10 @@ class BrowserTransport(Transport):
         except Exception:
             pass
         self._pw = self._browser = None
+
+    def describe(self) -> dict:
+        name = "Firefox" if self.engine == "firefox" else chromium_name(self.executable)
+        return {"engines": [f"the app's own {name}"], "hidden": bool(self.headless), "note": ""}
 
     def close(self) -> None:
         for s in list(self._sessions.values()):
@@ -976,6 +1018,12 @@ class MixedBrowserTransport:
         self.chromium.dimmed = v
         if self.firefox:
             self.firefox.dimmed = v
+
+    def describe(self) -> dict:
+        parts = [t.describe() for t in (self.firefox, self.chromium) if t is not None]     # Firefox first: it leads
+        engines = [e for p in parts for e in p["engines"]]
+        note = "" if self.firefox else "Firefox for the noise browser is still being installed"
+        return {"engines": engines, "hidden": all(p["hidden"] for p in parts), "note": note}
 
     def close(self) -> None:
         for t in (self.chromium, self.firefox):
