@@ -2,7 +2,7 @@
 
 Conversation-driven web-noise generator: one scheduler, identity-realistic
 behavior, and fully separate logic for Tor and clearnet traffic. Built fresh;
-the 2016 Java prototype lives on in `legacy-src/`.
+the 2016 Java prototype is in the git history.
 
 ## What it does
 
