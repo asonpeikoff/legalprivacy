@@ -49,6 +49,7 @@ th{color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--pane
 td.url{font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 #actTable{table-layout:fixed;width:100%}#actTable td{overflow:hidden}
 #actTable tr.open td.url{white-space:normal;word-break:break-all}
+#actTable td.beh{white-space:nowrap;text-overflow:ellipsis;cursor:pointer}#actTable tr.open td.beh{white-space:normal}
 @media (max-width:700px){#actTable .acol{display:none}}
 .scroll{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .logbox{font:12px/1.5 ui-monospace,Consolas,monospace;padding:8px;white-space:pre-wrap;word-break:break-word}
@@ -203,6 +204,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 #t-dash .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
 #t-dash .grid{margin-bottom:var(--sp-3)}#t-dash .grid .card{margin-bottom:0}
 #dashNote:not(:empty){margin-bottom:var(--sp-3)}
+.dashtop{display:flex;gap:var(--sp-3);align-items:stretch;flex-wrap:wrap;margin-bottom:10px}
+.dashtop>#banner{flex:1 1 320px;margin:0}.dashtop>#dashNote{flex:1 1 320px;display:flex}
+.dashtop>#dashNote:empty{display:none}.dashtop>#dashNote .note{flex:1;margin:0;display:flex;align-items:center}
 .note{border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-3)}
 .note.warn::before{content:"\26A0\FE0E  ";color:var(--warn)}
 .note.bad::before{content:"\2716\FE0E  ";color:var(--bad)}
@@ -433,12 +437,18 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
 
 <!-- DASHBOARD -->
 <section id="t-dash" class="tab on">
-  <div id="banner" class="banner"></div>
+  <div class="dashtop"><div id="banner" class="banner"></div><div id="dashNote"></div></div>
   <div id="torAlert" class="note bad" role="alert" hidden style="margin:8px 16px"></div>
 <div id="upgBar" class="banner" hidden><span class="bi">⬆</span><span id="upgTx"></span><small><button id="upgKeep" class="small pri">Keep my settings</button> <button id="upgReset" class="small">Start from the new defaults</button></small></div>
 <div id="recBar" class="banner warn" hidden><span class="bi">⚠</span><span id="recTx"></span><small><button id="recGo" class="small">Use the built-in bridges</button></small></div>
-  <div id="dashNote"></div>
   <div id="updBar" class="banner warn" hidden><span class="bi">⬆</span><span id="updTx"></span><small><button id="updInstall" class="small pri" hidden>Install and restart</button> <button id="updGo" class="small">Check again</button></small></div>
+  <div class="grid compact">
+    <div class="card" title="Requests sent today that worked."><h3>Hits today</h3><div class="big" id="kHits">0</div><div class="small mute" id="kHitsSub"></div></div>
+    <div class="card" title="Requests that were blocked or timed out. A few are normal."><h3>Failures</h3><div class="big" id="kFail">0</div><div class="small mute">blocked or timed out (a few are normal)</div></div>
+    <div class="card" title="How long noise has been running since you pressed Start."><h3>Running for</h3><div class="big" id="kUp">—</div><div class="small mute" id="kPace"></div></div>
+    <div class="card" title="How long ago the most recent request worked."><h3>Last hit</h3><div class="big" id="kLast">—</div><div class="small mute" id="kLastSub"></div></div>
+    <div class="card" title="About how much internet data noise has used today."><h3>Data today</h3><div class="big" id="kData">—</div><div class="small mute" id="kDataSub">approximate</div></div>
+  </div>
   <div class="card" id="quick">
     <h3>Quick controls</h3>
     <div class="row">
@@ -465,13 +475,6 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="small mute">Steer what kind of noise runs, right now. Each press moves one part up or down by 10 points and the rest give or take the difference, so the total stays 100%. It applies live and is saved. Fine control is in Settings → Traffic mix.</div>
     <div id="nudgeRows" role="group" aria-label="Traffic mix"></div>
   </div>
-  <div class="grid compact">
-    <div class="card" title="Requests sent today that worked."><h3>Hits today</h3><div class="big" id="kHits">0</div><div class="small mute" id="kHitsSub"></div></div>
-    <div class="card" title="Requests that were blocked or timed out. A few are normal."><h3>Failures</h3><div class="big" id="kFail">0</div><div class="small mute">blocked or timed out (a few are normal)</div></div>
-    <div class="card" title="How long noise has been running since you pressed Start."><h3>Running for</h3><div class="big" id="kUp">—</div><div class="small mute" id="kPace"></div></div>
-    <div class="card" title="How long ago the most recent request worked."><h3>Last hit</h3><div class="big" id="kLast">—</div><div class="small mute" id="kLastSub"></div></div>
-    <div class="card" title="About how much internet data noise has used today."><h3>Data today</h3><div class="big" id="kData">—</div><div class="small mute" id="kDataSub">approximate</div></div>
-  </div>
   <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg>Hits per minute, last 30 min</h3><div class="spark-wrap"><span id="sparkPeak" class="small"></span><svg id="spark" class="spark" viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Successful hits per minute, last 30 minutes"></svg><div id="sparkEmpty" class="empty" hidden><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><b>No hits yet</b><span>Bars appear here once the noise is running. Press Start, or send a test hit.</span></div></div></div>
     <div id="lanes"></div>
 </section>
@@ -489,7 +492,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
   </div>
   <div class="note small" id="aNow" style="display:none"></div>
   <div class="scroll"><table id="actTable"><colgroup><col style="width:70px"><col class="acol" style="width:78px"><col class="acol" style="width:64px"><col style="width:34%"><col><col style="width:110px"><col class="acol" style="width:62px"><col class="acol" style="width:66px"></colgroup>
-    <thead><tr><th>Time</th><th class="acol">Lane</th><th class="acol">Engine</th><th>URL <span class="mute small">(click a row for the full address)</span></th><th>Via / behaviour</th><th>Result</th><th class="acol" title="How long the page took to load">Load</th><th class="acol" title="How long the visit stayed on the page">On page</th></tr></thead><tbody id="aBody"></tbody></table></div>
+    <thead><tr><th>Time</th><th class="acol">Lane</th><th class="acol">Engine</th><th>URL <span class="mute small">(click a row for the full address)</span></th><th>Via / behaviour <span class="mute small">(click to read all)</span></th><th>Result</th><th class="acol" title="How long the page took to load">Load</th><th class="acol" title="How long the visit stayed on the page">On page</th></tr></thead><tbody id="aBody"></tbody></table></div>
 </section>
 
 <!-- LOG -->
@@ -1561,7 +1564,7 @@ function render(){
   if(false);
   else if(torCfg.enabled&&tor.state!=='ready'&&tor.state!=='error')note=`<div class="note tor">🧅 Tor is ${esc(tor.state)}${tor.bootstrap_pct?' ('+tor.bootstrap_pct+'%)':''}. Clearnet noise is already running; onion noise starts when Tor is ready.</div>`;
   else if(tor.state==='error'&&torCfg.enabled)note=`<div class="note bad"><b>Tor problem:</b> ${esc(tor.error)} — see the 🧅 Tor tab.</div>`;
-  if(s.running&&!note)note=s.browser.active?`<div class="note small">🖥 Browsing with a real browser (${esc(s.browser.detail.split(/[\\/]/).pop())}) — scrolling, reading, clicking like a person.</div>`:'<div class="note warn small">Using plain HTTP (no real browser found). Install Chrome, Edge or Chromium for far more human-looking traffic — see Health.</div>';
+  if(s.running&&!note)note=s.browser.active?`<div class="note small">🖥 Browsing with ${esc(s.browser.summary||'a real browser')}: scrolling, reading and clicking like a person.</div>`:'<div class="note warn small">No real browser is running, so pages are fetched without one (still over HTTPS). Install Firefox, Chrome or Chromium for far more human-looking traffic: see Health.</div>';
   $('#dashNote').innerHTML=note;
   {const b=$('#banner');let cls='',ic='⏹',tx='Protection is off.',sub='Nothing is being sent. Press Start to begin.';
    if(s.running&&s.paused){cls='warn';ic='⏸';tx='Paused.';sub='Nothing is being sent until you press Resume.'}
@@ -1602,7 +1605,7 @@ function renderAct(){
   $('#aCount').textContent=rows.length+' shown / '+hits.length;
   const lane=l=>l==='tor'?'🧅 tor':l==='clearnet-plain'?'plain HTTP':'clearnet';
   const onP=s=>!s?'':s<60?Math.round(s)+' s':s<3600?Math.floor(s/60)+' m '+Math.round(s%60)+' s':'1 h+';
-  $('#aBody').innerHTML=rows.map(h=>`<tr><td>${fmtT(h.ts)}</td><td class="acol">${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${esc(shortUrl(h.url))}</td><td class="small">${esc([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}</td><td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error'))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
+  $('#aBody').innerHTML=rows.map(h=>`<tr><td>${fmtT(h.ts)}</td><td class="acol">${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${esc(shortUrl(h.url))}</td>${(b=>`<td class="small beh" title="${esc(b)}">${esc(b)}</td>`)([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}<td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error'))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
   $$('#aBody tr').forEach(tr=>tr.onclick=()=>tr.classList.toggle('open'));
 }
 // log
@@ -2300,7 +2303,7 @@ function renderDnsHealth(){
 function renderRealism(){
   renderDnsHealth();
   const b=S.browser;
-  $('#sBrowserInfo').innerHTML=b.active?`<span class="ok">✓ using ${esc(b.detail.split(/[\\/]/).pop())}</span>`:b.setting==='off'?'<span class="mute">off</span>':`<span class="warnc">⚠ ${esc(b.detail)}</span>`;
+  $('#sBrowserInfo').innerHTML=b.active?`<span class="ok">✓ ${b.summary?'in use: '+esc(b.summary):'available'}</span>`:b.setting==='off'?'<span class="mute">off</span>':`<span class="warnc">⚠ ${esc(b.detail)}</span>`;
   const label={deny:'Safety blocklist',trends:'Google Trends',wiki:'Wikipedia most-read',news:'BBC headlines',dataset:'Real past searches',tranco:'Popular sites (Tranco)',opennic:'OpenNIC resolvers',crux:'Popular sites (Chrome / CrUX)'};
   $('#fBody').innerHTML=S.feeds.map(f=>`<tr><td>${esc(label[f.name]||f.name)}</td><td>${f.count.toLocaleString()}</td><td class="small">${esc(f.origin||'')}</td><td>${f.updated?fmtDur(Date.now()/1000-f.updated)+' ago':'—'}</td><td class="${f.error?'warnc':f.count&&!f.stale?'ok':'mute'}">${esc(f.error?'unavailable — '+f.error.slice(0,60):f.count?(f.stale?'old — consider refreshing':'ok'):'missing')}</td></tr>`).join('');
   $('#fNote').textContent=S.feeds_refreshing?'refreshing…':'';
