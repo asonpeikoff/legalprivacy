@@ -39,7 +39,10 @@ def _tor_tab(app):
     return tor
 
 
-def test_cards_default_off_and_save(tk_app):
+def test_cards_default_off_and_save(tk_app, monkeypatch):
+    import tkinter.simpledialog as sd
+    from legalprivacy.controller import TOR_DNS_ACK
+    monkeypatch.setattr(sd, "askstring", lambda *a, **k: TOR_DNS_ACK)  # the typed acknowledgement Tor DNS asks for
     app = tk_app
     app.pump_for(1.2)
     tor = _tor_tab(app)

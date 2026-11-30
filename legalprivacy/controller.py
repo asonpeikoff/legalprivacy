@@ -55,8 +55,17 @@ APP_DEFAULTS = {"migrated_ason": False, "migrated_share": False, "migrated_tb_la
                 "clear_logs_on_restart": True,   # on start, clear App log and Requests entries older than…
                 "log_keep_days": 7,              # …this many days (0 = clear everything)
                 "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False,
-                "migrated_anon_off": False,
+                "migrated_anon_off": False, "migrated_tor_dns_off": False,
                 "settings_version": ""}          # the version that last saved these settings (an update asks keep or reset)
+
+
+# Turning on Tor DNS (ordinary website names answered by Tor exit relays) needs this typed, word for word.
+TOR_DNS_ACK = "I understand my ordinary website lookups will go through Tor exit relays"
+
+
+def tor_dns_ack_ok(text: str) -> bool:
+    norm = lambda t: " ".join(str(t or "").lower().replace(".", " ").split())   # noqa: E731
+    return norm(text) == norm(TOR_DNS_ACK)
 
 
 def move_old_defaults(profile) -> list[str]:
@@ -316,6 +325,16 @@ class Controller:
                 if tor is not None and tor.anon_os == "auto":
                     tor.anon_os = "off"                    # the old default: using the Whonix gateway's Tor is now off by default
                 self.app["migrated_anon_off"] = True
+            if not self.app.get("migrated_tor_dns_off"):
+                tor = self.profile.transports.get("tor")
+                if tor is not None and tor.dns_port:
+                    # It was pushed as a one-click "strongly recommended" fix on the Health tab, so people turned it on
+                    # without meaning to. It sends ordinary lookups to Tor exit relays: off, once; turning it back on
+                    # now needs the typed acknowledgement.
+                    tor.dns_port, tor.dns_lan = 0, False
+                    self.log.warn("tor", "Tor DNS (ordinary website names answered through Tor exit relays) was on and has "
+                                         "been switched off. Turn it back on in the Tor tab if you really want it.")
+                self.app["migrated_tor_dns_off"] = True
             if not self.app.get("migrated_cookie_day"):
                 cl = self.profile.transports.get("clearnet")
                 if cl is not None and cl.cookie_hours == 1.0:
@@ -449,6 +468,15 @@ class Controller:
             tor_raw["exclude_nodes"] = [x.strip() for x in re.split(r"[\s,]+", tor_raw["exclude_nodes"]) if x.strip()]
         if "bridges" in tor_raw and isinstance(tor_raw["bridges"], str):
             tor_raw["bridges"] = [ln.strip() for ln in tor_raw["bridges"].splitlines() if ln.strip()]
+        ack = tor_raw.pop("dns_ack", "") or getattr(self, "pending_dns_ack", "")
+        self.pending_dns_ack = ""                       # the desktop app's typed acknowledgement counts once
+        try:
+            want_dns = int(tor_raw.get("dns_port") or 0) if "dns_port" in tor_raw else None
+        except (TypeError, ValueError):
+            want_dns = None                                 # apply_overrides reports the bad number
+        if want_dns and not self.profile.transports["tor"].dns_port and not tor_dns_ack_ok(ack):
+            raise ConfigError("Tor DNS stays off. It sends ordinary website-name lookups through Tor exit relays. "
+                              f'To turn it on anyway, type exactly: "{TOR_DNS_ACK}"')
         apply_overrides(new, raw)
         self.profile = new
         if save:
@@ -2287,7 +2315,7 @@ class Controller:
             "tor": self.tor_state(), "log_last_id": self.log.last_id(),
             "builtin_onion_seeds": [{"name": n, "url": u} for n, u in BUILTIN_ONION_SEEDS],
             "config_path": self.profile_path,
-            "presets": PRESETS, "browser": self.browser_info(), "feeds": self.feeds.status(),
+            "presets": PRESETS, "tor_dns_ack": TOR_DNS_ACK, "browser": self.browser_info(), "feeds": self.feeds.status(),
             "feeds_refreshing": self.feeds.refreshing,
             "rate_info": [describe_rate(lv, self._search_share()) for lv in range(1, 11)],
             "hour_target": round(self.runner.hour_target) if self.runner and self.running else None,
@@ -2399,7 +2427,6 @@ class Controller:
             seeds_ok, bad = clean_seed_list(cfg.onion_seeds or [u for _, u in BUILTIN_ONION_SEEDS])
             add("Onion seeds", "ok" if not bad else "fail",
                 f"{len(seeds_ok)} valid v3 addresses" + (f"; {len(bad)} invalid" if bad else ""))
-            from . import tordns
             if cfg.bridge_mode == "off":
                 add("Tor bridges", "warn",
                     "Not using bridges. Strongly recommended: a bridge hides from your internet provider that you use Tor, "
@@ -2409,14 +2436,15 @@ class Controller:
             else:
                 add("Tor bridges", "ok", f"in use: {cfg.bridge_mode}" + (" (your own)" if cfg.bridge_mode == "custom" else " (built in)"))
             if not cfg.dns_port:
-                add("Tor DNS (ordinary sites)", "warn",
-                    "Off. Your own lookups for ordinary, non-onion sites go to your internet provider or router in the clear. "
-                    "Strongly recommended: turn on Tor DNS, then point this computer's DNS at it (Tor tab, DNS) and those "
-                    "lookups leave through Tor instead. Exit relays do the looking up, so it suits sites you would also open "
-                    "over Tor.",
-                    {"label": "Turn on Tor DNS", "config": {"transports": {"tor": {"dns_port": tordns.DEFAULT_PORT}}}})
+                add("Tor DNS (ordinary sites)", "ok",
+                    "Off, as it should be. To keep your own lookups from your internet provider, use encrypted DNS "
+                    "(DNS over HTTPS or over TLS) to a resolver you trust, in your browser or system settings. Tor DNS would "
+                    "hand them to Tor exit relays instead, slower and with strangers seeing every name.")
             else:
-                add("Tor DNS (ordinary sites)", "ok", f"on (local port {cfg.dns_port}); point your computer's DNS at it to use it")
+                add("Tor DNS (ordinary sites)", "warn",
+                    f"On (local port {cfg.dns_port}): any program pointed at it has its ordinary website names looked up by "
+                    "Tor exit relays, which see every name. Not recommended; encrypted DNS to a resolver you trust is better.",
+                    {"label": "Turn Tor DNS off", "config": {"transports": {"tor": {"dns_port": 0, "dns_lan": False}}}})
             if port_open("127.0.0.1", 9150) or port_open("127.0.0.1", 9050):
                 add("Other Tor on this PC", "info",
                     "A system Tor/Tor Browser is running. legalPrivacy's own Tor uses different ports and won't touch it.")
