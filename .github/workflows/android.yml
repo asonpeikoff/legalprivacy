@@ -2,7 +2,7 @@ name: Android
 
 on:
   push:
-    branches: [master]
+    branches: [main, master]
     paths: ['android/**', '.github/workflows/android.yml', 'tools/build_android_assets.py']
   pull_request:
     paths: ['android/**', '.github/workflows/android.yml', 'tools/build_android_assets.py']

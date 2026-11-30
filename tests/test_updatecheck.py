@@ -8,7 +8,7 @@ NEW, OLD = "a" * 40, "b" * 40
 
 def _http(compare_status="ahead", ahead_by=3, fail_compare=False):
     def get(url):
-        if url.endswith("/commits/master"):
+        if url.endswith("/commits/HEAD"):
             return json.dumps({"sha": NEW, "commit": {"message": "Add a thing\n\nmore"}}).encode()
         if "/compare/" in url:
             if fail_compare:

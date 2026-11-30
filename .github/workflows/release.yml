@@ -116,7 +116,7 @@ jobs:
             Named in homage to the blog [Legalizing Privacy](https://legalizingprivacy.substack.com) by Amy Peikoff.
 
             ### What's new
-            See the [changelog](https://github.com/asonpeikoff/legalPrivacy/blob/master/CHANGELOG.md).
+            See the [changelog](https://github.com/asonpeikoff/legalPrivacy/blob/HEAD/CHANGELOG.md).
           files: |
             dist/legalprivacy-launch-linux/legalprivacy-launch-linux
           draft: false
