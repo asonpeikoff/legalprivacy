@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **duck.ai chat noise works again.** duck.ai shows its welcome / terms screen before the chat box exists, and the app waited for the box first, so every chat ended with "the chat box did not appear". It now gets past that screen first (only with chat noise switched on), presses the send button when Enter does not send, and the log says what the page showed if a chat still can't start.
+- **The start script explains itself.** It prints the version it is running (commit and branch) and warns when a git pull could not have updated it (another branch, or files in .git owned by root). Run with sudo, it gives the files back to you and runs as you. The service file is written so SELinux lets systemd read it, and if systemd still says the service is not found, the script shows why instead of failing quietly.
+- **The alarm can be switched off**: "Turn the alarm off" on the red bar, and "Alarm when the noise stops" in Settings > General (on by default; Tk app too).
+- **Menu:** the ML test now sits under Privacy, and Remote machines under Settings.
+
 - **The side menu no longer says "Circuits: 0 built".** Under the Tor tab, the menu lists the tab's cards by their titles, and it copied the Circuits card's title once, when the page opened, count included, so it stayed at "0 built". The menu now just says "Circuits"; the live count stays on the card itself.
 
 - **A plain `./start-legalprivacy.sh` always finds the service.** If systemd has not read the service file yet (it says "Unit legalprivacy.service not found" even though the file is there), the script now reloads systemd and enables the service before restarting it. A copy that still has only the older per-login service is moved to the system service the same way. It does not run git pull; do that yourself first.

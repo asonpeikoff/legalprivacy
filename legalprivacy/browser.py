@@ -791,35 +791,38 @@ class BrowserTransport(Transport):
         sc = self.scale()
         try:
             page.goto(target.url, wait_until="domcontentloaded", timeout=int(target.timeout * 1000))
-            box = page.locator("textarea").first
-            try:
-                box.wait_for(state="visible", timeout=15000)
-            except Exception:
-                return HitResult(None, error="the chat box did not appear")
             self._doing(page, None)
-            if not self._consent(page, target.accept_terms):
+            # duck.ai shows its welcome / terms screen BEFORE the chat box exists: deal with that screen first, then look
+            # for the box (waiting for the box first is why every chat used to fail with "the chat box did not appear").
+            ready = self._chat_ready(page, target.accept_terms)
+            if ready == "terms":
                 driver.browse(dwell=self.rng.uniform(3, 8))
                 res = HitResult(200, "")
                 res.detail, res.final_url, res.load_ms = "chat not started: its terms screen needs your OK", page.url, 0.0
                 return res
+            if ready != "box":
+                return HitResult(None, error="the chat box did not appear (" + self._chat_page_hint(page) + ")")
             sent = pics = 0
             for i, msg in enumerate(target.script or []):
                 if self._stopped():
                     break
                 driver.pause(lognormal_clipped(self.rng, 2.0 if i == 0 else 4.0, 0.5, 0.8, 15))     # think about what to ask
-                box = page.locator("textarea").first
+                box = self._chat_box(page)
                 box.click()
                 if target.images and i > 0 and self.rng.random() < 0.3 and self._attach_picture(page):
                     from .chatpics import PICTURE_QUESTIONS
                     msg = self.rng.choice(PICTURE_QUESTIONS)               # a question about the picture just attached
                     pics += 1
-                    box = page.locator("textarea").first
+                    box = self._chat_box(page)
                     box.click()
                 self._type_like_a_person(page, msg, sc)
                 page.keyboard.press("Enter")
+                self._send_if_still_typed(page, msg)
                 sent += 1
                 self._wait_for_reply(page, sc)
                 driver.pause(lognormal_clipped(self.rng, 6.0, 0.6, 2.0, 40))                          # read the answer
+            if not sent:
+                return HitResult(None, error="chat stopped before the first message")
             res = HitResult(200, "")
             res.detail = f"chat: {sent} message{'s' if sent != 1 else ''}" + (f", {pics} with a picture" if pics else "")
             res.final_url, res.load_ms = page.url, (time.time() - t0) * 1000.0
@@ -847,18 +850,61 @@ class BrowserTransport(Transport):
         except Exception:
             return False
 
-    def _consent(self, page, accept: bool) -> bool:
-        """True when nothing blocks the chat (or the terms screen was accepted because the user said so)."""
+    CHAT_BOX = "textarea, [contenteditable=true][role=textbox], div[contenteditable=true]"
+    CHAT_BUTTONS = re.compile(r"^\s*(continue|agree and continue|i agree|agree|accept|get started|start chatting|"
+                              r"start a new chat|new chat|let.s go|got it|ok|okay|next|skip)\s*$", re.I)
+
+    def _chat_box(self, page):
+        return page.locator(self.CHAT_BOX).first
+
+    def _chat_ready(self, page, accept: bool, limit: float = 25.0) -> str:
+        """Get past the welcome / terms screens (only when accept is True) until the chat box shows.
+        'box': ready to type; 'terms': a terms screen needs the user's OK; 'none': no box after `limit` seconds."""
+        end = time.time() + limit
+        clicks = 0
+        while time.time() < end and not self._stopped():
+            try:
+                box = self._chat_box(page)
+                if box.count() and box.is_visible() and box.is_enabled():
+                    blocker = page.get_by_role("dialog")
+                    if not (blocker.count() and blocker.first.is_visible()):
+                        return "box"
+                btn = page.get_by_role("button", name=self.CHAT_BUTTONS)
+                if btn.count() and btn.first.is_visible() and clicks < 6:
+                    if not accept:
+                        return "terms"
+                    btn.first.click()
+                    clicks += 1
+                    page.wait_for_timeout(int(800 * self.scale() + 300))
+                    continue
+            except Exception:
+                pass
+            page.wait_for_timeout(500)
+        return "none"
+
+    def _chat_page_hint(self, page) -> str:
+        """A few words on what the page showed instead of the chat box, for the log."""
         try:
-            btn = page.get_by_role("button", name=re.compile(r"^(continue|agree and continue|i agree)$", re.I))
-            if btn.count() and btn.first.is_visible():
-                if not accept:
-                    return False
-                btn.first.click()
-                page.wait_for_timeout(int(800 * self.scale() + 200))
+            title = (page.title() or "").strip()[:60]
+            btns = page.evaluate("() => [...document.querySelectorAll('button')].filter(b => b.offsetParent)"
+                                 ".map(b => (b.innerText || b.getAttribute('aria-label') || '').trim()).filter(Boolean)"
+                                 ".slice(0, 4)")
+            return f"page '{title}'" + (f", buttons: {', '.join(b[:24] for b in btns)}" if btns else "")
+        except Exception:
+            return "page unreadable"
+
+    def _send_if_still_typed(self, page, msg: str) -> None:
+        """Some chat boxes send with a button, not Enter: if the text is still in the box, press the send button."""
+        try:
+            page.wait_for_timeout(400)
+            box = self._chat_box(page)
+            left = box.input_value() if box.evaluate("e => 'value' in e") else box.inner_text()
+            if left.strip() and left.strip()[:20] == msg.strip()[:20]:
+                send = page.locator("button[type=submit], button[aria-label*='Send' i], button[aria-label*='submit' i]")
+                if send.count():
+                    send.first.click()
         except Exception:
             pass
-        return True
 
     def _type_like_a_person(self, page, text: str, scale: float) -> None:
         for ch in text:

@@ -67,7 +67,7 @@ FIELDS: dict[str, tuple[tuple, str]] = {
 }
 DNS_DEFAULT_PORT = 19053        # same as tordns.DEFAULT_PORT (this module stays free of other imports)
 APP_KEYS = ("autostart", "clear_logs_on_restart", "observe", "auto_refresh_sources", "ml_auto", "auto_update",
-            "keep_settings_on_update")
+            "keep_settings_on_update", "alarm")
 
 
 def cookie_to_hours(value: float, unit: str) -> float:
@@ -161,6 +161,7 @@ def profile_values(profile, app: dict) -> dict:
         "autostart": bool(app.get("autostart")),
         "auto_update": app.get("auto_update", True) is not False,
         "keep_settings_on_update": bool(app.get("keep_settings_on_update")),
+        "alarm": app.get("alarm", True) is not False,
         "clear_logs_on_restart": bool(app.get("clear_logs_on_restart", True)),
         "log_keep_days": int(app.get("log_keep_days", 7)),
         "observe": bool(app.get("observe", True)), "auto_refresh_sources": bool(app.get("auto_refresh_sources")),
