@@ -20,6 +20,25 @@ from pathlib import Path
 UNIT_NAME = "legalprivacy.service"
 
 
+def notify_status(text: str) -> bool:
+    """Under systemd (NotifyAccess=main), put `text` on the "Status:" line of `systemctl status legalprivacy`, so the
+    dashboard link is right there. Stdlib only; does nothing (False) elsewhere."""
+    import os
+    import socket
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return False
+    if addr.startswith("@"):
+        addr = "\0" + addr[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sk:
+            sk.connect(addr)
+            sk.sendall(("STATUS=" + text.replace("\n", " ")).encode("utf-8"))
+        return True
+    except OSError:
+        return False
+
+
 def service_command() -> list[str]:
     """How to start the service: the frozen executable itself, or this Python running the launcher."""
     if getattr(sys, "frozen", False):
@@ -37,6 +56,7 @@ def systemd_unit(command: list[str] | None = None) -> str:
         "\n"
         "[Service]\n"
         f"ExecStart={cmd}\n"
+        "NotifyAccess=main\n"         # lets it show the dashboard link on systemctl status
         "Restart=always\n"            # any exit, crash or kill: start again
         "RestartSec=15\n"
         "TimeoutStopSec=30\n"
@@ -103,6 +123,7 @@ def run_service(profile_path: str | None = None, port: int | None = None) -> int
     ctl.profile.extras.keep_alive = True
     srv = UIServer(ctl, want)
     print(f"legalPrivacy service running. Dashboard: {srv.url}", flush=True)
+    notify_status(f"Dashboard: {srv.url}")
     ctl.log.info("app", f"Service mode: dashboard on 127.0.0.1:{srv.port}, noise starts by itself, keep-alive on.")
     start_services(ctl)
 
@@ -123,4 +144,4 @@ def run_service(profile_path: str | None = None, port: int | None = None) -> int
     return 0
 
 
-__all__ = ["run_service", "install_service", "systemd_unit", "launchd_plist", "first_run_answers", "service_command"]
+__all__ = ["notify_status", "run_service", "install_service", "systemd_unit", "launchd_plist", "first_run_answers", "service_command"]

@@ -134,8 +134,16 @@ def test_launcher_prints_the_dashboard_link_and_the_start_script_can_install_a_s
     assert capsys.readouterr().out.startswith("http://127.0.0.1:9000/?t=")
     import pathlib
     sh = (pathlib.Path(__file__).resolve().parent.parent / "start-legalprivacy.sh").read_text()
-    assert "--service" in sh and "--uninstall-service" in sh and "systemctl --user" in sh
-    assert "ExecStart=$DIR/.venv/bin/python -m legalprivacy --no-browser" in sh and "NoNewPrivileges=true" in sh
+    assert "--service" in sh and "--uninstall-service" in sh and "--update" in sh
+    assert "ExecStart=$DIR/start-legalprivacy.sh --run-service" in sh and "NoNewPrivileges=true" in sh
+    assert "User=$ME" in sh and "/etc/systemd/system/legalprivacy.service" in sh and "WantedBy=multi-user.target" in sh
+    assert "org.freedesktop.systemd1.manage-units" in sh and 'action.lookup("unit") == "legalprivacy.service"' in sh
+    assert "exec .venv/bin/python -m legalprivacy --no-browser" in sh.split("--run-service)", 1)[1].split(";;", 1)[0]
+    assert "XDG_RUNTIME_DIR" in sh and "DBUS_SESSION_BUS_ADDRESS" in sh           # systemctl --user from a bare shell
+    svc = sh.split("install_service() {", 1)[1].split("\n}\n", 1)[0]
+    assert "systemctl restart legalprivacy.service" in svc and "show_url" in svc     # it restarts and prints the link
+    upd = sh.split("  --update)", 1)[1].split(";;", 1)[0]
+    assert upd.index("git pull --ff-only") < upd.index("--service")
 
 
 def test_health_strongly_recommends_bridges_and_tor_dns_with_one_click_fixes(tmp_path, monkeypatch):
