@@ -742,9 +742,10 @@ def ask_upgrade(root, ctl) -> None:
         return                                # already answered (in the browser, or the no-answer timer)
     keep = messagebox.askyesno(
         TITLE, f"legalPrivacy was updated from {u['from']} to {u['to']}.\n\nKeep your settings?\n\n"
-               "Yes: carry on with your settings.\nNo: start from this version's defaults (your old settings are saved as "
-               "a backup file).\n\nYour traffic history, My List, sign-ins and the relay's identity stay either way.",
-        parent=root, default="yes")
+               "Yes: carry on with your settings.\nNo: start from the new defaults (your old settings are saved as "
+               "a backup file).\n\nYour traffic history, My List, sign-ins and the relay's identity stay either way. "
+               "With no answer in 3 minutes the new defaults are used (Settings: \"Keep my settings when legalPrivacy "
+               "updates\" skips this question).", parent=root, default="no")
     r = ctl.resolve_upgrade(bool(keep))
     if not keep and r.get("backup"):
         messagebox.showinfo(TITLE, f"Settings are back to their defaults.\nYour previous settings: {r['backup']}", parent=root)

@@ -56,7 +56,19 @@ APP_DEFAULTS = {"migrated_ason": False, "migrated_share": False, "migrated_tb_la
                 "log_keep_days": 7,              # …this many days (0 = clear everything)
                 "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False,
                 "migrated_anon_off": False, "migrated_tor_dns_off": False,
-                "settings_version": ""}          # the version that last saved these settings (an update asks keep or reset)
+                "keep_settings_on_update": False,  # off: an update (a new version, or a git pull) resets settings to the defaults
+                "settings_version": ""}          # the build that last saved these settings (an update asks keep or reset)
+
+
+@__import__("functools").lru_cache(maxsize=1)
+def build_id() -> str:
+    """This copy's version, plus the commit for a git checkout ("2.20.0+1a2b3c4"), so a git pull counts as an update."""
+    try:
+        from .updatecheck import local_commit
+        c = local_commit()
+    except Exception:
+        c = None
+    return f"{__version__}+{c[:7]}" if c else __version__
 
 
 # Turning on Tor DNS (ordinary website names answered by Tor exit relays) needs this typed, word for word.
@@ -219,10 +231,17 @@ class Controller:
         if self.first_run:                        # a new install already has today's defaults: no old ones to move
             self.app |= {k: True for k in APP_DEFAULTS if k.startswith("migrated_")}
         prev = str(self.app.get("settings_version") or "")
-        # After an update the app asks once: keep your settings, or start from the new version's defaults (your traffic
-        # history, My List, sign-ins and the relay's identity are kept either way). None = nothing to ask.
-        self.upgrade_pending: dict | None = (None if self.first_run or prev == __version__
-                                             else {"from": prev or "an earlier version", "to": __version__})
+        # After an update (a new version, or a git pull that changed the code) the app asks once: keep your settings, or
+        # start from the new defaults (traffic history, My List, sign-ins and the relay's identity are kept either way).
+        # With no answer the defaults win, unless "Keep my settings when legalPrivacy updates" is on. None = nothing to ask.
+        now_build = build_id()
+        self.upgrade_pending: dict | None = (None if self.first_run or prev == now_build
+                                             else {"from": prev or "an earlier version", "to": now_build})
+        if self.upgrade_pending and self.app.get("keep_settings_on_update"):
+            self.upgrade_pending = None                   # you said to keep them: nothing to ask
+            self.log.info("app", f"Updated to {now_build}; your settings were kept (Settings: keep my settings when "
+                                 "legalPrivacy updates).")
+            self.app["settings_version"] = now_build
         if self.profile.extras.persona == "Default mix" and self.app.get("migrated_ason") and not self.first_run:
             self._save()                          # remember that the one-time switch to the new default happened
         if getattr(self, "_moved_defaults", None):
@@ -369,7 +388,7 @@ class Controller:
         # each its own temporary file so one can never move the other's away.
         with self._save_lock:
             if not getattr(self, "upgrade_pending", None):
-                self.app["settings_version"] = __version__     # while an update's question is open, it stays unanswered
+                self.app["settings_version"] = build_id()      # while an update's question is open, it stays unanswered
             data = profile_to_dict(self.profile)
             data["app"] = self.app
             path = Path(self.profile_path)
@@ -505,7 +524,7 @@ class Controller:
         fresh["profile"].get("identity", {})["own_ua"] = self.profile.identity.own_ua
         tor_now = (cur["profile"].get("transports") or {}).get("tor")
         if tor_now:
-            fresh["profile"]["transports"]["tor"] = tor_now
+            fresh["profile"]["transports"]["tor"] = dict(tor_now) | {"dns_port": 0, "dns_lan": False}   # Tor DNS: off
         self.log.info("app", "Settings put back to the recommended defaults.")
         return self.apply_config(fresh["profile"])
 
@@ -524,7 +543,8 @@ class Controller:
         return self.apply_config(json.loads(p.read_text(encoding="utf-8")))
 
     def update_app(self, raw: dict[str, Any]) -> None:
-        for k in ("autostart", "open_browser", "auto_refresh_sources", "ml_auto", "observe", "clear_logs_on_restart", "update_check", "auto_update"):
+        for k in ("autostart", "open_browser", "auto_refresh_sources", "ml_auto", "observe", "clear_logs_on_restart", "update_check", "auto_update",
+                  "keep_settings_on_update"):
             if k in raw:
                 self.app[k] = bool(raw[k])
         if "log_keep_days" in raw:

@@ -205,6 +205,14 @@ class SettingsTab(Tab):
             self.render_res()
             self.app.edited()
 
+    def _reset_all(self) -> None:
+        if not messagebox.askokcancel(
+                "Reset all settings", "Reset ALL settings to their defaults?\n\nYour list, sign-ins and the relay's identity "
+                "are kept, and Tor DNS goes off.", icon="warning", parent=self.app.root):
+            return
+        self.app.work(self.app.ctl.reset_to_recommended,
+                      done=lambda _r: (self.app.flash("All settings are back to their defaults."), self.app.poll_now()))
+
     def reset_resolvers(self) -> None:
         if not messagebox.askokcancel("Resolvers", "Replace the resolver list with the recommended one?", parent=self.app.root):
             return
@@ -630,6 +638,13 @@ class SettingsTab(Tab):
                      "downloads it, checks its SHA-256 against the digest GitHub publishes for that file, swaps it in (the old one "
                      "is kept as .previous) and restarts on it. The Tor the app runs is kept current the same way (signature "
                      "checked). Off for pip and git copies, which keep the update notice.")
+        self.f_check(c, "keep_settings_on_update", "Keep my settings when legalPrivacy updates",
+                     "Off by default. After an update (a new version, or a git pull that changed the code) the app asks; with "
+                     "this off, no answer in 3 minutes means everything goes back to the new defaults (old settings saved as "
+                     "a backup file; history, My List, sign-ins and the relay's identity are always kept).")
+        r = c.row()
+        self.app.btn(r, "Reset all settings to defaults…", None, "danger", self._reset_all,
+                     "Asks first. Your list, sign-ins and the relay's identity are kept; Tor DNS goes off.").pack(side="left")
         self.f_check(c, "clear_logs_on_restart", "Each time noise starts, clear old App log and Requests entries",
                      "Recommended. They are kept in memory only and always cleared when legalPrivacy quits.")
         r = c.row()

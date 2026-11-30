@@ -756,6 +756,8 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <label class="chk"><input type="checkbox" id="sClear"><span>Clearnet noise enabled</span></label>
     <div class="small mute">The noise runs whenever legalPrivacy is open: it starts by itself and comes back by itself. Stop and Pause last 3 seconds; Quit ends it.</div>
     <label class="chk"><input type="checkbox" id="sAutoUpd"><span><b>Keep legalPrivacy up to date by itself</b> (on by default) — the downloaded Linux program checks GitHub every six hours and, when a newer release exists, downloads it, checks its SHA-256 against the digest GitHub publishes for that file, swaps it in (the old one is kept as <code>.previous</code>) and restarts on it. The Tor the app runs is kept current the same way (signature checked). It is off for pip and git copies, which keep the update notice.</span></label>
+    <label class="chk"><input type="checkbox" id="sKeepUpd"><span><b>Keep my settings when legalPrivacy updates</b> (off by default) — after an update (a new version, or a git pull that changed the code) the app asks whether to keep your settings; with this off, no answer in 3 minutes means everything goes back to the new defaults (your old settings are saved as a backup file; traffic history, My List, sign-ins and the relay's identity are always kept). Tick it to keep them without being asked.</span></label>
+    <div class="row"><button id="sResetAll" class="danger" title="Put every setting back to its default. Your list, sign-ins and the relay's identity are kept.">Reset all settings to defaults…</button> <span class="small mute">Asks first. Your list, sign-ins and the relay's identity are kept; Tor DNS goes off.</span></div>
     <label class="chk"><input type="checkbox" id="sUpd"><span>Check GitHub for a newer legalPrivacy when it opens, and twice a day (sends nothing about you) <button id="updNow" class="small" type="button">Check now</button> <span class="small mute" id="updInfo"></span></span></label>
     <label class="chk"><input type="checkbox" id="sClearLogs"><span>Each time noise starts, clear App log and Requests entries older than <input type="number" id="sKeepDays" min="0" max="365" style="width:60px"> days <span class="mute">(recommended, default: 7; 0 clears everything)</span>. They're kept in memory only and always cleared when legalPrivacy quits.</span></label>
     <details style="margin-top:8px"><summary class="small"><b>Testing only</b></summary>
@@ -1206,6 +1208,7 @@ $$('[data-go]').forEach(b=>b.onclick=()=>{const n=$('#nav button[data-t="'+b.dat
 const afterDefaults=m=>{toast(m);poll();if(typeof fillSettings==='function')fillSettings()};
 $('#qSetup').onclick=$('#sSetup').onclick=()=>showWiz(true);
 $('#qDefRec').onclick=()=>{if(window.confirm('Put all settings back to the recommended values? Your list, sign-ins, relay and Tor set-up are kept.'))api('/api/defaults/recommended',{}).then(()=>afterDefaults('Recommended settings applied')).catch(e=>toast(e.message,1))};
+$('#sResetAll').onclick=()=>{if(window.confirm('Reset ALL settings to their defaults? Your list, sign-ins and the relay\'s identity are kept, and Tor DNS goes off. Your current settings can come back with "My settings" only if you saved them first.'))api('/api/defaults/recommended',{}).then(()=>afterDefaults('All settings are back to their defaults')).catch(e=>toast(e.message,1))};
 $('#qDefSave').onclick=()=>api('/api/defaults/save',{}).then(()=>toast('Saved. My settings will bring these back.')).catch(e=>toast(e.message,1));
 $('#qDefMine').onclick=()=>api('/api/defaults/mine',{}).then(()=>afterDefaults('Your saved settings applied')).catch(e=>toast(e.message,1));
 $('#bTest').onclick=()=>{act('/api/test');toast('Test hit sent — see Requests')};
@@ -1544,7 +1547,7 @@ function render(){
     pt.textContent=`Tor: ${word}${tor.state==='installing'?' '+Math.round(tor.install_progress*100)+'%':tor.bootstrap_pct?' '+tor.bootstrap_pct+'%':''}`}
   if(s.first_run&&!wizShown){showWiz()}
   {const u=s.upgrade,b=$('#upgBar');b.hidden=!u;
-   if(u)$('#upgTx').textContent=`Updated from ${u.from} to ${u.to}. Keep your settings, or start from this version's defaults? Your traffic history, My List, sign-ins and the relay's identity stay either way; your old settings are saved as a backup file. Nothing starts until you choose (or for 3 minutes, then your settings are kept).`}
+   if(u)$('#upgTx').textContent=`Updated from ${u.from} to ${u.to}. Keep your settings, or start from the new defaults? Your traffic history, My List, sign-ins and the relay's identity stay either way; your old settings are saved as a backup file. Nothing starts until you choose; with no answer in 3 minutes the new defaults are used (Settings: "Keep my settings when legalPrivacy updates" skips this question).`}
   // dashboard
   let hitsT=0,failT=0,last=0,lastSub='';
   s.lanes.forEach(l=>{hitsT+=l.hits;failT+=l.failures;if(l.last_hit_ts&&l.last_hit_ts>last){last=l.last_hit_ts;lastSub=l.name}});
@@ -1996,7 +1999,7 @@ function fillSettings(force){
   $('#xMobile').value=Math.round((tr.mobile_share??0.10)*100);$('#xDevice').value=tr.device||'iPhone 13';
   $('#xDevice').onchange=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'};
   $('#sBrowser').value=p.transports.clearnet.browser||'auto';$('#sEngine').value=p.transports.clearnet.browser_engine||'mine';$('#sFxPath').value=p.transports.clearnet.firefox_path||'';$('#sWin').value=p.transports.clearnet.browser_window||'hidden';$('#sCookies').value=String(p.transports.clearnet.cookie_hours??1);$('#sCookieVary').checked=p.transports.clearnet.cookie_vary!==false;
-  const q=p.queries||{};$('#qLive').checked=q.live!==false;$('#qData').checked=q.dataset!==false;$('#qBuiltin').checked=q.builtin!==false;$('#qWords').checked=q.words!==false;$('#sUpd').checked=S.app.update_check!==false;$('#sClearLogs').checked=S.app.clear_logs_on_restart!==false;$('#sPath').textContent=S.config_path;dirty.set=false;
+  const q=p.queries||{};$('#qLive').checked=q.live!==false;$('#qData').checked=q.dataset!==false;$('#qBuiltin').checked=q.builtin!==false;$('#qWords').checked=q.words!==false;$('#sUpd').checked=S.app.update_check!==false;$('#sKeepUpd').checked=!!S.app.keep_settings_on_update;$('#sClearLogs').checked=S.app.clear_logs_on_restart!==false;$('#sPath').textContent=S.config_path;dirty.set=false;
   fillAcc(p);
   $$('#t-set input').forEach(i=>i.oninput=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'});
 }
@@ -2022,7 +2025,7 @@ async function saveSettings(auto){
               metrics:$('#eMetrics').checked,site_list:$('#eSites').value,
               household:$('#hOn').checked,household_size:parseInt($('#hSize').value||3),
               ...($('#pers').dataset.ready?{persona:$('#pers').value}:{}),persona_share:parseInt($('#persShare').value||80)/100,packages:$('#ePkg').value}});
-    await api('/api/app',{update_check:$('#sUpd').checked,auto_update:$('#sAutoUpd').checked,clear_logs_on_restart:$('#sClearLogs').checked,log_keep_days:parseInt($('#sKeepDays').value||0)});dirty.set=false;$('#sSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');poll()}catch(e){$('#sSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
+    await api('/api/app',{update_check:$('#sUpd').checked,keep_settings_on_update:$('#sKeepUpd').checked,auto_update:$('#sAutoUpd').checked,clear_logs_on_restart:$('#sClearLogs').checked,log_keep_days:parseInt($('#sKeepDays').value||0)});dirty.set=false;$('#sSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');poll()}catch(e){$('#sSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
 }
 // ---------- optional signed-in accounts (Settings → Accounts)
 const ACC=[['google','Google','Gmail inbox, a Google search, YouTube'],['microsoft','Microsoft (Outlook)','Outlook inbox and calendar, Bing, microsoft.com']];
