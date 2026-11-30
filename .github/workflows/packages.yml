@@ -45,7 +45,7 @@ jobs:
       - name: Check the .deb installs and starts, and the .rpm holds the right files
         run: |
           sudo apt-get install -y ./dist/legalprivacy_*.deb
-          out=$(HOME=$(mktemp -d) timeout 120 legalprivacy --url); echo "$out"
+          out=$(HOME=$(mktemp -d) timeout 120 /usr/bin/legalprivacy --url); echo "$out"     # the installed one (pip put a different legalprivacy on PATH)
           case "$out" in http://127.0.0.1:*) ;; *) echo "the installed program did not start"; exit 1 ;; esac
           test -f /usr/lib/systemd/system/legalprivacy@.service && systemd-analyze verify legalprivacy@runner.service
           sudo apt-get remove -y legalprivacy
