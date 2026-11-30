@@ -163,3 +163,15 @@ def test_install_now_says_why_it_cannot(monkeypatch):
             info = warn = staticmethod(lambda *a, **k: None)
     with pytest.raises(RuntimeError, match="Could not install 2.0.0"):
         S.install_now(Ctl(), "1.0.0", apply=boom)
+
+
+def test_an_appimage_updates_the_appimage_file(monkeypatch, tmp_path):
+    from legalprivacy import selfupdate
+    img = tmp_path / "legalprivacy-x86_64.AppImage"
+    img.write_bytes(b"x")
+    monkeypatch.setattr(selfupdate.sys, "frozen", True, raising=False)
+    monkeypatch.setenv("APPIMAGE", str(img))
+    assert selfupdate.program() == (img, "legalprivacy-x86_64.AppImage")
+    assert selfupdate.can_self_update() is selfupdate.sys.platform.startswith("linux")
+    monkeypatch.delenv("APPIMAGE")
+    assert selfupdate.program()[1] == "legalprivacy-launch-linux"

@@ -1,0 +1,41 @@
+name: Linux packages
+
+# Builds the AppImage (and checks that it starts) on every change to the packaging, and by hand from the Actions tab.
+# Nothing is published here: releases are made by release.yml.
+on:
+  pull_request:
+    paths: ['packaging/**', 'legalprivacy.spec', '.github/workflows/packages.yml', 'legalprivacy/selfupdate.py']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    runs-on: ubuntu-22.04          # an older glibc, so the program runs on older distributions too
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the one-file program
+        run: |
+          pip install -e .
+          pip install pyinstaller
+          pyinstaller legalprivacy.spec --clean --noconfirm
+      - name: Wrap it in an AppImage
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          packaging/linux/build-appimage.sh dist/legalprivacy-launch dist/legalprivacy-x86_64.AppImage ./appimagetool
+      - name: Check that it starts
+        run: |
+          export HOME=$(mktemp -d)
+          out=$(APPIMAGE_EXTRACT_AND_RUN=1 timeout 120 dist/legalprivacy-x86_64.AppImage --url)
+          echo "$out"
+          case "$out" in http://127.0.0.1:*) ;; *) echo "the AppImage did not start"; exit 1 ;; esac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legalprivacy-x86_64.AppImage
+          path: dist/legalprivacy-x86_64.AppImage
