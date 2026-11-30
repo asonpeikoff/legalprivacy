@@ -3,14 +3,19 @@
 # Sets up a private environment on first run, and updates it whenever the requirements change.
 #
 #   ./start-legalprivacy.sh                    start it in the BACKGROUND (Linux): no terminal needs to stay open, closing
-#                                              this window does not stop it; opens the dashboard and prints the link.
+#                                              this window does not stop it; prints the link. If it is installed as a
+#                                              service, the service is restarted instead (never two copies).
 #                                              A copy that is already running is stopped first, so running this again
 #                                              always leaves exactly one fresh copy (safe to run any number of times)
 #   ./start-legalprivacy.sh --foreground       the old way: run it in this window until you close it or press Ctrl+C
 #                                              (also stops a copy already running first)
-#   ./start-legalprivacy.sh --stop             stop the background copy (the same as: killall legalprivacy)
-#   ./start-legalprivacy.sh --service          Linux: install it as a background service that starts when you log in
-#                                              and keeps running with no window; the dashboard is still a web page
+#   ./start-legalprivacy.sh --stop             stop it (the service, or the background copy)
+#   ./start-legalprivacy.sh --service          Linux: install (or refresh) it as a system service that runs as YOU (not
+#                                              root), starts at boot, and any account on this computer can control with
+#                                              plain systemctl (start, stop, restart, status). Restarts it and prints
+#                                              the dashboard link. Asks for your password once (sudo) to install it.
+#   ./start-legalprivacy.sh --update           git pull, then everything that must follow: dependencies, the service
+#                                              file, and a restart; prints the dashboard link
 #   ./start-legalprivacy.sh --uninstall-service   remove that service again
 #   ./start-legalprivacy.sh --url              print the dashboard link (for the service, or a running copy)
 cd "$(dirname "$0")" || exit 1
@@ -29,14 +34,43 @@ if [ "$NEED" = 1 ]; then
   echo "$SUM" > .venv/.installed
 fi
 DIR=$(pwd)
-UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-UNIT="$UNIT_DIR/legalprivacy.service"
+ME=$(id -un); MYGROUP=$(id -gn)
+UNIT="/etc/systemd/system/legalprivacy.service"               # system service, runs as you
+POLKIT="/etc/polkit-1/rules.d/49-legalprivacy.rules"          # lets any local account start/stop/restart it
+OLD_UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/legalprivacy.service"   # the older per-login (user) service
+# systemctl --user needs these; a plain ssh or su shell often lacks them ("Failed to connect to user scope bus").
+[ -n "${XDG_RUNTIME_DIR:-}" ] || { [ -d "/run/user/$(id -u)" ] && export XDG_RUNTIME_DIR="/run/user/$(id -u)"; }
+[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || { [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"; }
 # A running copy is named "legalprivacy"; older versions showed up as this folder's python running "-m legalprivacy".
 is_running() { pgrep -x legalprivacy >/dev/null 2>&1 || pgrep -f "$DIR/.venv/bin/python -m legalprivacy( |$)" >/dev/null 2>&1; }
-service_active() { command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet legalprivacy.service 2>/dev/null; }
+has_service() { [ -f "$UNIT" ] && command -v systemctl >/dev/null 2>&1; }
+service_active() { command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet legalprivacy.service 2>/dev/null; }
+old_service_active() { command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet legalprivacy.service 2>/dev/null; }
+# systemctl for the service: without a password where the polkit rule allows it, else with sudo.
+sctl() { systemctl --no-ask-password "$@" 2>/dev/null || sudo systemctl "$@"; }
+show_url() {
+  if command -v curl >/dev/null 2>&1; then           # wait until the dashboard answers (up to 20 s)
+    for _ in $(seq 1 20); do
+      U=$(.venv/bin/python -m legalprivacy.launcher --url 2>/dev/null) && curl -s -o /dev/null "${U%%\?*}" 2>/dev/null && break
+      sleep 1
+    done
+  else
+    sleep 3
+  fi
+  echo "Dashboard:  $(.venv/bin/python -m legalprivacy.launcher --url)"
+}
+remove_old_user_service() {
+  if [ -f "$OLD_UNIT" ]; then
+    systemctl --user disable --now legalprivacy.service >/dev/null 2>&1
+    rm -f "$OLD_UNIT"
+    systemctl --user daemon-reload >/dev/null 2>&1
+    echo "Removed the older per-login service ($OLD_UNIT)."
+  fi
+}
 # Stop every running copy: the tidy way first (as Ctrl+C: Tor and the relay stop too), then by force after 12 s.
 stop_running() {
-  service_active && systemctl --user stop legalprivacy.service 2>/dev/null
+  service_active && sctl stop legalprivacy.service
+  old_service_active && systemctl --user stop legalprivacy.service 2>/dev/null
   is_running || return 1
   killall legalprivacy 2>/dev/null; pkill -x legalprivacy 2>/dev/null
   pkill -f "$DIR/.venv/bin/python -m legalprivacy( |$)" 2>/dev/null
@@ -46,12 +80,70 @@ stop_running() {
   sleep 1
   ! is_running
 }
+install_service() {
+  command -v systemctl >/dev/null 2>&1 || { echo "systemd was not found: --service needs a Linux system with systemd."; exit 1; }
+  TMPU=$(mktemp); TMPP=$(mktemp)
+  cat > "$TMPU" <<UNITEOF
+# Written by start-legalprivacy.sh. Runs as $ME (not root), so it uses your own Firefox and settings, headless.
+[Unit]
+Description=legalPrivacy (background noise, dashboard on 127.0.0.1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$ME
+Group=$MYGROUP
+WorkingDirectory=$DIR
+Environment=LEGALPRIVACY_SERVICE=1
+# Through this script, so a changed requirements list is installed before every start (a git pull never breaks it).
+ExecStart=$DIR/start-legalprivacy.sh --run-service
+NotifyAccess=main
+Restart=always
+RestartSec=15
+TimeoutStopSec=30
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+UNITEOF
+  cat > "$TMPP" <<'POLEOF'
+// Written by start-legalprivacy.sh: any account logged in on this computer may start, stop or restart legalPrivacy
+// with plain systemctl (no sudo). Only this one service; nothing else is allowed.
+polkit.addRule(function(action, subject) {
+  if (action.id == "org.freedesktop.systemd1.manage-units" && action.lookup("unit") == "legalprivacy.service" &&
+      subject.local && subject.active) {
+    var verb = action.lookup("verb");
+    if (verb == "start" || verb == "stop" || verb == "restart" || verb == "try-restart" || verb == "reload-or-restart")
+      return polkit.Result.YES;
+  }
+});
+POLEOF
+  echo "Installing the service (asks for your password once)…"
+  sudo install -m 0644 "$TMPU" "$UNIT" || { rm -f "$TMPU" "$TMPP"; echo "Could not write $UNIT"; exit 1; }
+  if [ -d /etc/polkit-1/rules.d ]; then sudo install -m 0644 "$TMPP" "$POLKIT"; fi
+  rm -f "$TMPU" "$TMPP"
+  remove_old_user_service
+  is_running && ! service_active && { killall legalprivacy 2>/dev/null; sleep 2; }   # a background copy would hold the port
+  sudo systemctl daemon-reload && sudo systemctl enable legalprivacy.service >/dev/null 2>&1 && sudo systemctl restart legalprivacy.service \
+    || { echo "The service file is in place but it did not start. See why:  journalctl -u legalprivacy -n 50"; exit 1; }
+  echo
+  echo "legalPrivacy is running as a system service (as $ME), and starts at boot."
+  show_url
+  echo "Control it (any account):  systemctl status|restart|stop|start legalprivacy"
+  echo "See its messages:           journalctl -u legalprivacy -f"
+  echo "Update it:                  ./start-legalprivacy.sh --update"
+  echo "Remove it:                  ./start-legalprivacy.sh --uninstall-service"
+}
 case "${1:-}" in
   --stop)
-    if is_running || service_active; then
+    if is_running || service_active || old_service_active; then
       stop_running
       is_running && { echo "It did not stop; force it with: killall -9 legalprivacy"; exit 1; }
       echo "legalPrivacy stopped."
+      has_service && echo "(The service starts again at boot, or now with: systemctl start legalprivacy)"
     else
       echo "legalPrivacy is not running."
     fi
@@ -60,49 +152,39 @@ case "${1:-}" in
     shift
     stop_running && echo "Stopped the copy that was already running."
     exec .venv/bin/python -m legalprivacy "$@" ;;
+  --run-service)                       # what the service runs (the requirements check above has just run)
+    exec .venv/bin/python -m legalprivacy --no-browser ;;
   --url)
     exec .venv/bin/python -m legalprivacy.launcher --url ;;
   --service)
-    command -v systemctl >/dev/null 2>&1 || { echo "systemd was not found: --service needs a Linux system with systemd."; exit 1; }
-    mkdir -p "$UNIT_DIR"
-    cat > "$UNIT" <<UNITEOF
-[Unit]
-Description=legalPrivacy (background noise, dashboard on 127.0.0.1)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-WorkingDirectory=$DIR
-ExecStart=$DIR/.venv/bin/python -m legalprivacy --no-browser
-Restart=on-failure
-RestartSec=15
-NoNewPrivileges=true
-PrivateTmp=true
-
-[Install]
-WantedBy=default.target
-UNITEOF
-    echo "Wrote $UNIT"
-    systemctl --user daemon-reload && systemctl --user enable --now legalprivacy.service \
-      || { echo "Could not start it with systemctl --user. The unit file is in place; try: systemctl --user enable --now legalprivacy"; exit 1; }
-    loginctl enable-linger "$USER" 2>/dev/null \
-      || echo "Note: to keep it running when you are logged out, run: sudo loginctl enable-linger $USER"
-    sleep 3
-    echo
-    echo "legalPrivacy is now running as a background service."
-    echo "Open the dashboard:  $(.venv/bin/python -m legalprivacy.launcher --url)"
-    echo "Check it:            systemctl --user status legalprivacy"
-    echo "See its messages:    journalctl --user -u legalprivacy -f"
-    echo "Remove it:           ./start-legalprivacy.sh --uninstall-service"
+    install_service
     exit 0 ;;
+  --update)
+    if [ -d .git ]; then
+      echo "Getting the newest version…"
+      git pull --ff-only || { echo "git pull did not work (see above). Nothing was restarted."; exit 1; }
+    fi
+    # Run again on the new script, so its new requirements check and service file are the ones used.
+    if has_service || [ -f "$OLD_UNIT" ]; then exec "$DIR/start-legalprivacy.sh" --service; fi
+    exec "$DIR/start-legalprivacy.sh" ;;
   --uninstall-service)
-    systemctl --user disable --now legalprivacy.service 2>/dev/null
-    rm -f "$UNIT"
-    systemctl --user daemon-reload 2>/dev/null
+    if [ -f "$UNIT" ]; then
+      sudo systemctl disable --now legalprivacy.service 2>/dev/null
+      sudo rm -f "$UNIT" "$POLKIT"
+      sudo systemctl daemon-reload 2>/dev/null
+    fi
+    remove_old_user_service
     echo "The legalPrivacy service was removed."
     exit 0 ;;
 esac
+if [ "$(uname -s)" = "Linux" ] && has_service; then
+  # Installed as a service: restart that, never a second copy beside it.
+  is_running && ! service_active && { killall legalprivacy 2>/dev/null; sleep 2; }
+  sctl restart legalprivacy.service || { echo "Could not restart the service. See why:  journalctl -u legalprivacy -n 50"; exit 1; }
+  echo "Restarted the legalPrivacy service."
+  show_url
+  exit 0
+fi
 if [ "$(uname -s)" = "Linux" ]; then
   # Background by default: detached from this terminal (its own session, no hang-up signal), output discarded
   # (the app keeps its log in memory; read it in the dashboard's App log). Its process name is "legalprivacy".
@@ -125,7 +207,7 @@ if [ "$(uname -s)" = "Linux" ]; then
     is_running || { echo "It did not start. Run it in this window to see why:  ./start-legalprivacy.sh --foreground"; exit 1; }
     sleep 2
   fi
-  echo "Dashboard:  $(.venv/bin/python -m legalprivacy.launcher --url)"
+  show_url
   echo "Stop it:    killall legalprivacy      (or ./start-legalprivacy.sh --stop)"
   echo "It keeps running when this window closes. For a copy that also starts when you log in: ./start-legalprivacy.sh --service"
   exit 0

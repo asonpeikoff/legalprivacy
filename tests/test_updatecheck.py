@@ -28,7 +28,7 @@ def test_same_commit_is_current():
 
 def test_behind_says_by_how_many_and_how_to_update():
     r = U.check("2.14.0", _http(), commit=OLD)
-    assert r["status"] == "behind" and r["behind_by"] == 3 and r["how"] == "git pull"
+    assert r["status"] == "behind" and r["behind_by"] == 3 and r["how"] == "./start-legalprivacy.sh --update"
     assert r["latest_message"] == "Add a thing"
 
 

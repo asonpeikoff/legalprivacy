@@ -1387,7 +1387,7 @@ class Controller:
                 n = self._update.get("behind_by")
                 self.log.add("warn", "app", "A newer legalPrivacy is available"
                              + (f" ({n} update{'s' if n != 1 else ''} behind)" if n else "") + ". "
-                             "Update with: git pull" if self._update.get("how") else
+                             f"Update with: {self._update['how']}" if self._update.get("how") else
                              "A newer legalPrivacy is available. Download it from GitHub.")
         except Exception as exc:                                # offline is fine, but say so (once per kind of problem)
             msg = f"Couldn't check GitHub for a newer version: {exc}"
