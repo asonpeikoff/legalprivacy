@@ -138,20 +138,23 @@ def test_launcher_prints_the_dashboard_link_and_the_start_script_can_install_a_s
     assert "ExecStart=$DIR/.venv/bin/python -m legalprivacy --no-browser" in sh and "NoNewPrivileges=true" in sh
 
 
-def test_health_strongly_recommends_bridges_and_tor_dns_with_one_click_fixes(tmp_path, monkeypatch):
-    from legalprivacy.controller import Controller
+def test_health_recommends_bridges_but_never_tor_dns(tmp_path, monkeypatch):
+    from legalprivacy.controller import TOR_DNS_ACK, Controller
     monkeypatch.setenv("HOME", str(tmp_path))
     c = Controller(str(tmp_path / "p.yaml"))
     c.apply_config({"transports": {"tor": {"enabled": True, "bridge_mode": "off"}}})      # the old defaults
     by = {x["name"]: x for x in c.doctor()}
     br, dn = by["Tor bridges"], by["Tor DNS (ordinary sites)"]
     assert br["status"] == "warn" and "Strongly recommended" in br["detail"] and br["fix"]["config"]["transports"]["tor"]["bridge_mode"] == "obfs4"
-    assert dn["status"] == "warn" and dn["fix"]["config"]["transports"]["tor"]["dns_port"] > 0
+    assert dn["status"] == "ok" and not dn.get("fix") and "encrypted DNS" in dn["detail"]   # off is right; no nudge
     assert by["Your own DNS"]["status"] == "info"
     c.apply_config(br["fix"]["config"])
-    c.apply_config(dn["fix"]["config"])
+    c.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": TOR_DNS_ACK}}})
     by = {x["name"]: x for x in c.doctor()}
-    assert by["Tor bridges"]["status"] == "ok" and by["Tor DNS (ordinary sites)"]["status"] == "ok"
+    dn = by["Tor DNS (ordinary sites)"]
+    assert by["Tor bridges"]["status"] == "ok" and dn["status"] == "warn"
+    c.apply_config(dn["fix"]["config"])                                               # its fix turns it off
+    assert c.profile.transports["tor"].dns_port == 0
     c.apply_config({"transports": {"tor": {"enabled": False}}})
     off = {x["name"]: x for x in c.doctor()}["Tor"]
     assert off["fix"]["config"]["transports"]["tor"]["enabled"] is True              # without Tor, the fix is to switch it on
