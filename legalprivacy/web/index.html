@@ -349,6 +349,7 @@ body.loading .big,body.loading .kpi b{display:block;width:min(100%,5ch);color:tr
 #alarmBar{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:12px;padding:10px 16px;background:#c62828;color:#fff;font-weight:700;font-size:15px;animation:alarmFlash 1s steps(1) infinite}#alarmBar[hidden]{display:none}#alarmBar button{margin-left:auto;background:#fff;color:#7f0000;border:0;font-weight:700}@keyframes alarmFlash{50%{background:#7f0000}}body.alarming{box-shadow:inset 0 0 0 6px #c62828;animation:alarmEdge 1s steps(1) infinite}@keyframes alarmEdge{50%{box-shadow:inset 0 0 0 6px transparent}}@media (prefers-reduced-motion:reduce){#alarmBar,body.alarming{animation:none}}
 .banner.ok{background:color-mix(in srgb,var(--acc) 14%,var(--panel));border-color:var(--acc)}
 .banner.warn{background:color-mix(in srgb,var(--warn) 16%,var(--panel));border-color:var(--warn)}
+.banner.bad{background:color-mix(in srgb,var(--bad) 18%,var(--panel));border-color:var(--bad)}
 .banner small{font-weight:400;color:var(--mute);margin-left:auto;font-size:12px}
 .grid.compact{gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}
 .grid.compact .card{padding:8px 12px;margin:0}.grid.compact .big{font-size:20px}.grid.compact h3{font-size:12px;margin:0 0 2px}
@@ -432,6 +433,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
 </nav>
 <main id="main" tabindex="-1">
 <div id="applyBar" class="card" style="display:none;margin-bottom:10px"><span id="applyMsg"></span></div>
+<div id="dnsWarn" class="banner bad" role="alert" hidden><span class="bi">⚠</span><span><b>Tor DNS is on.</b> Ordinary website names that any program asks it for are looked up by Tor exit relays, which see every one. The noise never uses it.</span><small><button id="dnsWarnOff" class="small">Turn Tor DNS off</button></small></div>
 
 <!-- DASHBOARD -->
 <section id="t-dash" class="tab on">
@@ -601,7 +603,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
   </div>
   <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Tor log <button id="tLogClear" class="ghost" style="float:right;font-size:12px" title="Empty this box so you can see only what comes next">Clear</button></h3><div class="scroll" style="max-height:260px"><div id="tLog" class="logbox"></div></div></div>
   <div class="card mute" id="dnsCard"><details><summary class="small">Advanced, not recommended: use Tor to look up ordinary website names for other programs</summary><h3><svg class="ic" aria-hidden="true"><use href="#i-wave"/></svg>Tor as a name resolver for other programs <details class="why"><summary>ⓘ</summary><div><b>This is not about .onion addresses</b>: those need no DNS lookup and are always handled inside Tor, whatever you set here. This is only for ordinary website names such as example.com, asked by other programs on this computer. Tor can answer DNS lookups on a local port. Names are looked up by Tor <b>exit relays</b>, so this is a deliberate, narrow use of exits for DNS only. It does not change the Tor lane for noise, which stays onion-only. Only A (IPv4), AAAA (IPv6) and PTR (reverse) lookups work; other kinds, such as MX or TXT, are not handled.</div></details></h3>
-    <label class="chk"><input type="checkbox" id="dnsOn"><span><b>Answer ordinary (clearnet) website-name lookups through Tor exit relays</b> <span class="mute">(off by default and <b>not recommended</b>: slower, and it puts your name lookups in the hands of exit relays. The noise never uses it. Needs the Tor that legalPrivacy manages)</span></span></label>
+    <label class="chk"><input type="checkbox" id="dnsOn"><span><b>Answer ordinary (clearnet) website-name lookups through Tor exit relays</b> <span class="mute">(off by default and <b>not recommended</b>: slower, and it puts your name lookups in the hands of exit relays. Turning it on asks you to type that you understand. The noise never uses it. Needs the Tor that legalPrivacy manages)</span></span></label>
     <div id="dnsBody" style="display:none">
       <div class="kv" id="dnsKv"></div>
       <div class="row" style="margin-top:8px"><button id="dnsTest"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg>Test</button><span class="small" id="dnsOut"><span class="mute">Sends one real lookup for example.com through Tor and shows the answer and how long it took.</span></span></div>
@@ -1523,6 +1525,7 @@ function render(){
   const s=S; if(!s)return;
   try{renderAlarm(s)}catch(e){}
   renderNudge();
+  $('#dnsWarn').hidden=!((s.profile.transports.tor.dns_port||0)>0);
   {const t=s.profile.transports.tor,rb=$('#recBar');
     const need=t.enabled&&t.bridge_mode==='off';rb.hidden=!need;
     if(need)$('#recTx').textContent='Tor bridges are off. Strongly recommended: a bridge hides from your internet provider that you use Tor.'}
@@ -1696,7 +1699,7 @@ function fillTor(force){
 }
 $$('#t-tor input,#t-tor textarea').forEach(i=>i.oninput=()=>{dirty.tor=true;$('#tExt').style.display=$('#tManage').checked?'none':'flex';$('#tSaved').textContent='unsaved changes'});
 async function saveTor(auto){
-  try{await api('/api/config',{transports:{tor:{enabled:$('#tEnable').checked,onion:$('#tOnion').checked,onion_browser:$('#tOnionBrowser').checked,manage:$('#tManage').checked,anon_os:$('#tAnon').checked?'auto':'off',socks:$('#tSocks').value,control:$('#tCtl').value||null,onion_seeds:$('#tSeeds').value,bridges:$('#tBridges').value,exclude_nodes:$('#tExcl').value,bridge_mode:(document.querySelector('input[name=bmode]:checked')||{}).value||'off',bridge_auto:$('#bAuto').checked,dns_port:$('#dnsOn').checked?((S&&S.profile.transports.tor.dns_port)||19053):0,dns_lan:$('#dnsOn').checked&&$('#dnsLan').checked&&!!$('#dnsAddr').value,dns_lan_addr:$('#dnsAddr').value||''}}});
+  try{await api('/api/config',{transports:{tor:{enabled:$('#tEnable').checked,onion:$('#tOnion').checked,onion_browser:$('#tOnionBrowser').checked,manage:$('#tManage').checked,anon_os:$('#tAnon').checked?'auto':'off',socks:$('#tSocks').value,control:$('#tCtl').value||null,onion_seeds:$('#tSeeds').value,bridges:$('#tBridges').value,exclude_nodes:$('#tExcl').value,bridge_mode:(document.querySelector('input[name=bmode]:checked')||{}).value||'off',bridge_auto:$('#bAuto').checked,dns_port:$('#dnsOn').checked?((S&&S.profile.transports.tor.dns_port)||19053):0,dns_lan:$('#dnsOn').checked&&$('#dnsLan').checked&&!!$('#dnsAddr').value,dns_lan_addr:$('#dnsAddr').value||'',dns_ack:dnsAck}}});dnsAck='';
     dirty.tor=false;$('#tSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');await poll()}catch(e){$('#tSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
 }
 $('#tSave').onclick=()=>saveTor(false);
@@ -1711,6 +1714,15 @@ function showDns(){
   const on=$('#dnsOn').checked,lan=$('#dnsLan').checked;
   $('#dnsBody').style.display=on?'':'none';$('#dnsLanRow').style.display=on&&lan?'flex':'none';$('#dnsLanWarn').style.display=on&&lan?'':'none';
   if(on&&lan&&dnsAddrs===null)loadDnsAddrs()}
+// Turning Tor DNS on needs a typed acknowledgement, word for word (the server checks it too).
+let dnsAck='';
+$('#dnsOn').addEventListener('change',()=>{
+  const was=S&&(S.profile.transports.tor.dns_port||0)>0;if(!$('#dnsOn').checked||was){dnsAck='';return}
+  const need=(S&&S.tor_dns_ack)||'';
+  const typed=prompt('Not recommended. Tor DNS sends ordinary website-name lookups through Tor exit relays: strangers see every name, and it is slower.\n\nTo turn it on anyway, type exactly:\n'+need)||'';
+  const norm=t=>t.toLowerCase().replace(/\./g,' ').split(/\s+/).filter(Boolean).join(' ');
+  if(norm(typed)!==norm(need)){$('#dnsOn').checked=false;dnsAck='';toast('Tor DNS stays off.');showDns();return}
+  dnsAck=typed});
 ['dnsOn','dnsLan'].forEach(id=>$('#'+id).addEventListener('change',showDns));
 $('#dnsRefresh').onclick=loadDnsAddrs;
 function renderDns(t){
@@ -2301,6 +2313,7 @@ $('#hRun').onclick=async()=>{$('#hBody').innerHTML='<tr><td class="mute">Checkin
     $('#hBody').innerHTML=r.checks.map((c,i)=>`<tr><td style="width:30px" class="${cl[c.status]}">${ic[c.status]}</td><td style="width:230px"><b>${esc(c.name)}</b></td><td class="${c.status==='ok'?'':cl[c.status]}">${esc(c.detail)}${c.fix?` <button class="small" data-fix="${i}">${esc(c.fix.label)}</button>`:''}</td></tr>`).join('')}catch(e){toast(e.message,1)}};
 async function upgAnswer(keep){try{const r=await api('/api/upgrade',{keep});toast(keep?'Settings kept.':`Settings are back to their defaults. Previous settings saved in ${r.backup}.`);await poll();if(!keep)location.reload()}catch(e){toast(e.message,1)}}
 $('#upgKeep').onclick=()=>upgAnswer(true);$('#upgReset').onclick=()=>upgAnswer(false);
+$('#dnsWarnOff').onclick=async()=>{try{await api('/api/config',{transports:{tor:{dns_port:0,dns_lan:false}}});toast('Tor DNS is off. Restart Tor to apply.');await poll()}catch(e){toast(e.message,1)}};
 $('#recGo').onclick=async()=>{try{await api('/api/config',{transports:{tor:{bridge_mode:'obfs4'}}});toast('Bridges on (obfs4). Restart Tor to apply.');await poll()}catch(e){toast(e.message,1)}};
 $('#hBody').onclick=async e=>{const b=e.target.closest('button[data-fix]');if(!b)return;const f=(window._hFix||[])[+b.dataset.fix];if(!f)return;
   b.disabled=true;try{await api('/api/config',f.config);toast(f.label+': done'+(S&&S.running?'. Restart the noise or Tor to apply.':''));await poll();$('#hRun').onclick()}catch(err){toast(err.message,1);b.disabled=false}};
