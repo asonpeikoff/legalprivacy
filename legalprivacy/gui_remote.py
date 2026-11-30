@@ -58,6 +58,14 @@ class RemoteTab(Tab):
             ttk.Radiobutton(r, text=txt, value=val, variable=self.v_auth, style="Card.TRadiobutton",
                             command=self._auth_changed).pack(side="left", padx=(0, 14))
         self.v_pass, self.v_key, self.v_phrase = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        try:                                       # a key in ~/.ssh: use it (key login), the path can still be changed
+            from .remoterun import find_ssh_keys
+            keys = find_ssh_keys()
+        except Exception:
+            keys = []
+        if keys:
+            self.v_key.set(keys[0])
+            self.v_auth.set("key")
         holder = c.row()
         self.r_pass = ttk.Frame(holder, style="CardBody.TFrame")
         self.r_key = ttk.Frame(holder, style="CardBody.TFrame")

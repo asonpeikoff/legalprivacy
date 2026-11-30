@@ -830,7 +830,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="row" style="margin-top:6px"><label class="opt"><input type="radio" name="remAuth" value="key"> Private key <span class="mute">(preferred)</span></label>
       <label class="opt"><input type="radio" name="remAuth" value="password" checked> Password</label></div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">
-      <label class="small" id="remKeyRow" style="display:none">Private key file (path on this computer) <input type="text" id="remKey" placeholder="~/.ssh/id_ed25519" autocomplete="off" spellcheck="false" style="width:100%"></label>
+      <label class="small" id="remKeyRow" style="display:none">Private key file (path on this computer) <input type="text" id="remKey" list="remKeys" placeholder="~/.ssh/id_ed25519" autocomplete="off" spellcheck="false" style="width:100%"><datalist id="remKeys"></datalist><span class="mute" id="remKeyNote"></span></label>
       <label class="small" id="remPassRow">Password <input type="password" id="remPass" autocomplete="new-password" style="width:100%"></label>
       <label class="small" id="remPhraseRow" style="display:none">Key passphrase (if it has one) <input type="password" id="remPhrase" autocomplete="new-password" style="width:100%"></label>
     </div>
@@ -2489,7 +2489,7 @@ function fixWhy(){document.querySelectorAll('details.why>summary:not([data-f])')
   window.lpLogoFollow=f=>{st.set('lp_logo_follow',f?'1':'0');if(!on)show(0)};
   sync();show(0)})();
 // remote machines (SSH): same features as the native Remote tab
-let RM=null;
+let RM=null,rmKeyPicked=false;
 const rmPill={idle:['Stopped',''],testing:['Testing…','warn'],needs_trust:['Confirm fingerprint','warn'],starting:['Starting…','warn'],running:['Running','ok'],stopping:['Stopping…','warn'],error:['Error','bad']};
 const rmAuthSync=()=>{const k=(document.querySelector('input[name=remAuth]:checked')||{}).value==='key';$('#remKeyRow').style.display=k?'':'none';$('#remPhraseRow').style.display=k?'':'none';$('#remPassRow').style.display=k?'none':''};
 $$('input[name=remAuth]').forEach(x=>x.onchange=rmAuthSync);
@@ -2537,7 +2537,7 @@ function rmFill(d,m){
   if(stick)box.scrollTop=box.scrollHeight}
 function renderRemote(){
   if(!RM)return;
-  $('#remMissing').style.display=RM.available?'none':'';$('#remSecretNote').textContent=RM.secret_note;
+  $('#remMissing').style.display=RM.available?'none':'';{const ks=RM.keys||[];$('#remKeys').innerHTML=ks.map(k=>`<option value="${esc(k)}">`).join('');$('#remKeyNote').textContent=ks.length?`Found ${ks.length} in ~/.ssh; change the path if you use another.`:'None found in ~/.ssh: type the path.';if(ks.length&&!rmKeyPicked){rmKeyPicked=true;if(!$('#remKey').value)$('#remKey').value=ks[0];const r=document.querySelector('input[name=remAuth][value=key]');if(r&&!$('#remPass').value){r.checked=true;rmAuthSync()}}}$('#remSecretNote').textContent=RM.secret_note;
   const list=$('#remList'),ids=new Set(RM.machines.map(m=>m.id));
   [...list.children].forEach(c=>{if(!c.dataset.id||!ids.has(c.dataset.id))c.parentNode.removeChild(c)});
   RM.machines.forEach(m=>{let d=document.getElementById('rm-'+m.id);if(!d){d=rmCard(m);list.appendChild(d)}rmFill(d,m)});
