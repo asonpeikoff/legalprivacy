@@ -22,7 +22,6 @@ a polite site scraper, a load tester, free-proxy tester, remote machines over SS
     `webui.py` (stdlib HTTP server, JSON API under `/api/...`).
   - Native desktop app: Tkinter, `gui.py` plus `gui_*.py` (one file per group of tabs).
 - **Android app**: `android/` (Kotlin, Gradle; built only in CI by `.github/workflows/android.yml`).
-- `legacy-src/` and `nbproject/` are the 2016 Java prototype. Leave them alone.
 
 ## Run it
 

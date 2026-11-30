@@ -202,11 +202,9 @@ case "${1:-}" in
     exit 0 ;;
 esac
 if [ "$(uname -s)" = "Linux" ] && has_service; then
-  # Installed as a service: restart that, never a second copy beside it.
-  is_running && ! service_active && { killall legalprivacy 2>/dev/null; sleep 2; }
-  sctl restart legalprivacy.service || { echo "Could not restart the service. See why:  journalctl -u legalprivacy -n 50"; exit 1; }
-  show_url || exit 1
-  echo "Restarted the legalPrivacy service."
+  # Installed as a service: refresh its file if this version writes it differently (sudo only then), restart it, and
+  # check the dashboard answers. Never a second copy beside it.
+  install_service
   exit 0
 fi
 if [ "$(uname -s)" = "Linux" ]; then

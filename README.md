@@ -577,4 +577,4 @@ native-window tests skip themselves when there is no browser or display). `pytho
 subset that needs no pytest. Lint: `pip install ruff` then `ruff check .` (settings in `pyproject.toml`).
 Maintainer tools: `tools/build_feed_snapshot.py` rebuilds the bundled lists, and
 `tools/build_ua_catalog.py` rebuilds the user-agent library from the official release calendars.
-Design notes: [docs/DESIGN.md](docs/DESIGN.md). Legacy Java prototype: `legacy-src/`.
+Design notes: [docs/DESIGN.md](docs/DESIGN.md). The 2016 Java prototype (noisyCricket) is in the git history before v2.21.
