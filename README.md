@@ -50,6 +50,8 @@ existing settings, start-up commands (`cricket`, `cricket-launch`) and `CRICKET_
 | <img src="docs/screenshots/help-sections.png" alt="Help tab as expandable sections, About at the bottom" width="440"><br><sub>Help as expandable sections, About included.</sub> | <img src="docs/screenshots/menu-dashboard.png" alt="The dashboard with the red, white and blue logo and the grouped side menu" width="440"><br><sub>The dashboard with the red, white and blue logo and the grouped menu.</sub> |
 
 
+**Every feature and how it decides:** [docs/FEATURES.md](docs/FEATURES.md).
+
 ## Quick start
 
 | You have | Do this |
@@ -70,11 +72,19 @@ the window does not stop it, prints the dashboard link and returns. The running 
 `killall legalprivacy` (or `./start-legalprivacy.sh --stop`) stops it, Tor and the relay included; `--foreground` gives the
 old behaviour (run in this window until Ctrl+C). It keeps no log file (read the App log in the dashboard).
 
-**Run it as a background service (Linux).** `./start-legalprivacy.sh --service` installs a systemd user service that
-starts when you log in and keeps legalPrivacy running with no window. The dashboard is still the same web page: run
-`./start-legalprivacy.sh --url` to print its link, and `./start-legalprivacy.sh --uninstall-service` to remove the service.
-Check on it with `systemctl --user status legalprivacy` and `journalctl --user -u legalprivacy -f`. The first time, open the
-dashboard once to answer the setup questions; after that it starts noise by itself.
+**Run it as a service (Linux).** `./start-legalprivacy.sh --service` installs a system service that runs as **you** (not
+root, so it uses your own Firefox and settings, headless), starts at boot without a login, and that any account on the
+computer can control with plain `systemctl start|stop|restart|status legalprivacy` (no sudo). It needs your password (sudo)
+only when the service file is new or changed, restarts the service and prints the dashboard link once the
+dashboard answers (or shows the service's error if it does not). The link is also on the Status line of
+`systemctl status legalprivacy` and in `journalctl -u legalprivacy -f`; `./start-legalprivacy.sh --url` prints it any
+time. `./start-legalprivacy.sh --uninstall-service` removes it.
+
+**Update it.** `./start-legalprivacy.sh --update` pulls the newest code, installs changed requirements, refreshes the
+service file, restarts it and prints the link. After an update the app asks once whether to keep your settings; with no
+answer in 3 minutes it starts from the new defaults (your old settings are saved as a backup file; history, My List,
+sign-ins and the relay's identity are always kept). Tick "Keep my settings when legalPrivacy updates" in Settings to skip
+that. "Reset all settings to defaults" is in Settings > General.
 
 > **Windows and macOS:** ready-made downloads are still under development and are not being built right now; we are leaving them for later. The source launchers (`Start-legalPrivacy.bat`, `start-legalprivacy.command`) and `pip install` are kept and still work from source. The build setup for both is kept, commented out, in `.github/workflows/release.yml`.
 
@@ -470,11 +480,13 @@ configuration. It never runs an exit. The relay is on by default as a public **m
 certificate checked, never plain text; Settings > DNS lookups has a switch). For onion visits the name is
 always looked up by Tor, never by your own DNS, and the Tor client refuses answers that point inside your network.
 
-## Tor DNS and relays (Tor DNS is off by default; the relay is a public middle relay, on by default)
+## Tor DNS and relays
 
 Both live on the Tor tab, in the web dashboard and the native app.
 
-**Tor DNS.** Switch it on and the Tor that legalPrivacy manages also answers DNS lookups on a local UDP port
+**Tor DNS (off, and not recommended).** Turning it on asks you to type that you understand, and a red banner shows at the
+top of every page while it is on. Encrypted DNS (DNS over HTTPS or TLS) to a resolver you trust is the better way to keep
+your own lookups private. Switch it on and the Tor that legalPrivacy manages also answers DNS lookups on a local UDP port
 (Tor's `DNSPort`, on `127.0.0.1` unless you choose otherwise). Tor resolves the names anonymously, which means
 Tor **exit relays** do the lookup: this is a deliberate, narrow use of exits for DNS only. It does not change the
 Tor lane for noise, which stays onion-only.

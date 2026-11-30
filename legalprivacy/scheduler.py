@@ -637,7 +637,7 @@ class Runner:
             if not lane.budgets[eng_name].exhausted and lane.open and eng_name not in self.side_streams
             and not self._lane_away(lane) and not self._staying_on_page(lane, eng_name)
         ]
-        forced = self._follow_due(options) or self._linger_due(options)
+        forced = self._follow_due(options) or self._linger_due(options) or self._habit_due(options)
         if not options and forced is None:
             return False
         weights = []
@@ -748,6 +748,7 @@ class Runner:
                 lane.transport.dimmed = False
             self._settle(lane, eng_name, target, result)
             self._maybe_linger(lane, eng_name, target)
+            self._remember_site(lane, target, result)
         else:
             budget.record_failure(self.clock())
             lane.failures_total += 1
@@ -1004,6 +1005,64 @@ class Runner:
             if nxt is not None and lane.open and not self._lane_away(lane):
                 lane.follow_next = None
                 return lane, "search", nxt
+        return None
+
+    # ── browsing habits (clearnet): going back to sites, switching between a few, or staying on one ─────────
+    # People don't visit a site once and never again. Each clearnet lane takes on a habit for a stretch of 5 to 25
+    # minutes, then picks again: "wander" (mostly new sites, now and then back to one from earlier), "multitask" (2 or 3
+    # sites open, switching between them like tabs) or "focused" (staying on one site, page after page).
+    HABITS = (("wander", 0.5, 0.12), ("multitask", 0.25, 0.45), ("focused", 0.25, 0.5))   # name, how often, return chance
+
+    def _habit(self, lane: Lane) -> tuple[str, float]:
+        h, now = lane.__dict__.get("habit"), self.clock()
+        if h is None or now >= h["until"]:
+            name, _w, back = self.rng.choices(self.HABITS, weights=[w for _n, w, _b in self.HABITS])[0]
+            h = lane.__dict__["habit"] = {"name": name, "back": back,
+                                          "until": now + self.rng.uniform(5, 25) * 60 * self.profile.realtime_scale}
+        return h["name"], h["back"]
+
+    def _remember_site(self, lane: Lane, target: Target, result) -> None:
+        """Pages the clearnet lanes really read (not searches, not files), so a later visit can go back to them."""
+        if not lane.name.startswith("clearnet") or target.kind != "html" or target.role in ("search", "linger"):
+            return
+        import urllib.parse as _up
+        url = getattr(result, "final_url", "") or target.url
+        host = (_up.urlparse(url).hostname or "").removeprefix("www.")
+        if not host or getattr(result, "login_wall", False):
+            return
+        recent = lane.__dict__.setdefault("recent_sites", [])
+        recent[:] = [r for r in recent if r[0] != host] + [(host, url)]       # newest last, one entry per site
+        del recent[:-8]
+
+    def _habit_due(self, options):
+        """Now and then the next clearnet visit goes back to a site from earlier, as the lane's current habit says."""
+        import urllib.parse as _up
+        ex = getattr(self.profile, "extras", None)
+        for lane, eng in options:
+            if eng != "crawl" or not lane.name.startswith("clearnet") or lane.linger or lane.crawl_next is not None:
+                continue
+            recent = lane.__dict__.get("recent_sites") or []
+            if not recent:
+                continue
+            name, back = self._habit(lane)
+            if self.rng.random() >= back:
+                continue
+            if name == "focused":
+                host, url = recent[-1]
+                note = "staying on the same site"
+            elif name == "multitask":
+                pool = recent[-3:-1] or recent[-1:]                          # another of the 2 or 3 sites "open"
+                host, url = self.rng.choice(pool)
+                note = "switching back to a site open in another tab"
+            else:
+                host, url = self.rng.choice(recent[:-1] or recent)
+                note = "back to a site from earlier"
+            if ex is not None and getattr(ex, "polite", False) and \
+                    self.clock() - self._host_last.get(_up.urlparse(url).hostname or "", -1e9) < 60:
+                continue                                                     # polite: not the same site within a minute
+            if self._host_rested(url):
+                continue
+            return lane, "crawl", Target(url=url, role="revisit", note=note)
         return None
 
     # ── long sessions: one page for a long time, or away for hours and back to it ──────────────

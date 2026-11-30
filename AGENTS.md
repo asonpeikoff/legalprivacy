@@ -81,7 +81,10 @@ ruff check .                    # CI runs this too; rules in pyproject.toml
    New installs set every `migrated_*` flag to true.
 4. **Test it.** Add or update tests in `tests/` (one file per area; test names are sentences that say the
    behaviour). Run the area's tests, then the whole suite, then `ruff check .`.
-5. **Write the changelog.** Add a bullet under `## Unreleased` at the top of `CHANGELOG.md`: bold one-line summary,
+5. **Keep `docs/FEATURES.md` current.** It is the running reference of every feature and how it decides (defaults,
+   chances, safety rules), used for the README, the docs and an infographic. A change that adds or changes a feature
+   updates it in the same pull request.
+6. **Write the changelog.** Add a bullet under `## Unreleased` at the top of `CHANGELOG.md`: bold one-line summary,
    then what changed and why, in plain words.
 
 ## House style
