@@ -65,7 +65,7 @@ def test_tor_is_on_by_default_with_builtin_obfs4_and_clearnet_over_tor_off():
     p = Profile(name="d")
     tor = p.transports["tor"]
     assert tor.enabled is True and tor.onion is True and tor.bridge_mode == "obfs4"
-    assert p.active_engines("tor") == ["onion", "files"]   # onion, plus some file downloads          # even when later enabled
+    assert p.active_engines("tor") == ["onion"]   # onion only          # even when later enabled
     assert "onion" not in p.active_engines("clearnet")
     assert build_lanes(p, WORDS) and [l.name for l in build_lanes(p, WORDS)] == ["clearnet", "tor"]
 
@@ -74,7 +74,7 @@ def test_enabling_tor_adds_onion_lane_only():
     p = Profile(name="d")
     apply_overrides(p, {"transports": {"tor": {"enabled": True}}})
     lanes = {l.name: l for l in build_lanes(p, WORDS)}
-    assert lanes["tor"].engines == ["onion", "files"]
+    assert lanes["tor"].engines == ["onion"]
     assert lanes["clearnet"].budgets["search"].per_day == 120      # not halved: nothing shared
 
 
@@ -82,7 +82,7 @@ def test_tor_lane_runs_only_onion():
     p = Profile(name="d")
     apply_overrides(p, {"transports": {"tor": {"enabled": True}}})
     lanes = {l.name: l for l in build_lanes(p, WORDS)}
-    assert set(lanes["tor"].engines) == {"onion", "files"}
+    assert set(lanes["tor"].engines) == {"onion"}
     assert lanes["clearnet"].budgets["search"].per_day == 120       # clearnet budgets are never shared with Tor
 
 

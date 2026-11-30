@@ -7,7 +7,6 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 from test_extras import _runner  # noqa: E402
 
-from legalprivacy.files import Pick  # noqa: E402
 from legalprivacy.transports import Target  # noqa: E402
 
 TWO_HOURS = 7200.0
@@ -81,14 +80,8 @@ class _Cat:
         return self._p
 
 
-def test_the_tor_lane_downloads_files_too_but_never_uploads_and_keeps_them_smaller():
-    r = _runner({})
-    cat = _Cat(Pick("https://archive.org/download/x/a.jpg", "image", 400_000, "a.jpg"))
-    r.__dict__["_catalog"] = cat
-    for _ in range(50):
-        t = r._files_target(over_tor=True)
-        assert t.kind == "download" and "over Tor" in t.note
-    assert cat.cap <= 12_000_000
-    r.__dict__["_catalog"] = _Cat(None)                        # nothing found: look at the site instead, no upload
-    t = r._files_target(over_tor=True)
-    assert t.kind == "html" and "archive.org" in t.url
+def test_the_tor_lane_never_downloads_ordinary_files():
+    from legalprivacy.config import Profile, apply_overrides
+    p = Profile(name="t")
+    apply_overrides(p, {"transports": {"tor": {"enabled": True, "onion": True}}, "extras": {"file_transfers": True}})
+    assert p.active_engines("tor") == ["onion"]

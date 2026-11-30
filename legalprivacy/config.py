@@ -445,7 +445,7 @@ class Profile:
             tor = self.transports.get("tor")
             if not (tor and tor.onion and "onion" in on):
                 return []
-            return ["onion"] + (["files"] if "files" in on else [])      # Tor also carries some of the file downloads
+            return ["onion"]           # .onion only: ordinary sites and file downloads never leave through a Tor exit
         return []
 
     def packages_on(self) -> bool:

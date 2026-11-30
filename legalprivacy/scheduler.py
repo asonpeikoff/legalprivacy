@@ -882,25 +882,20 @@ class Runner:
         if ex is None or not ex.file_transfers or ex.low_data:
             return
         from .scrape import extract, kind_of
+        from .transports import is_onion_host
         got = self.__dict__.setdefault("_onion_files", [])
         for f in extract(html, base)["files"]:
-            if kind_of(f) in ("images", "documents", "archives", "audio") and ".onion" in f and f not in got:
+            if kind_of(f) in ("images", "documents", "archives", "audio") and is_onion_host(f) and f not in got:
                 got.append(f)
         del got[:-60]
 
-    def _files_target(self, over_tor: bool = False) -> Target:
+    def _files_target(self) -> Target:
         """A download of a real public file (most often a photo), or now and then an upload of random bytes. Sizes vary a lot.
-        Over Tor: downloads only, and smaller ones (Tor is slow), so it also looks like someone fetching files on Tor."""
+        Never over Tor: these are ordinary websites, and the Tor lane only visits .onion sites."""
         from . import files as F
         cat = self.__dict__.get("_catalog")
         if cat is None:
             cat = self.__dict__["_catalog"] = F.FileCatalog(self.rng)
-        if over_tor:
-            pick = cat.pick(12_000_000)
-            if pick is None:                      # nothing found right now: look at the site the files come from instead
-                return Target(url="https://archive.org/", timeout=60.0, note="visit archive.org over Tor")
-            return Target(url=pick.url, kind="download", size=pick.size, timeout=300.0,
-                          note=f"download {pick.kind} {F.human(pick.size)} over Tor")
         pick = None if self.rng.random() < F.UPLOAD_SHARE else cat.pick(F.DEFAULT_CAP)
         if pick is None:
             n = F.upload_size(self.rng)
@@ -937,7 +932,7 @@ class Runner:
                     return t
             return t
         if eng_name == "files":
-            return self._files_target(over_tor=lane.name == "tor")
+            return self._files_target()
         if eng_name == "search":
             if lane.follow_next is not None:
                 nxt, lane.follow_next = lane.follow_next, None
