@@ -117,7 +117,7 @@ profile:
   UA + language for a lifetime; connect timeouts, retry dimming, and
   proxy-health tracking so a dead proxy dims instead of erroring a lane. A
   real browser (Chrome, Edge, Brave or Chromium) is used when installed, with
-  plain HTTP as the other clearnet transport.
+  direct HTTPS fetches without a browser as the other clearnet transport.
 
 ## Community contribution — relay, NEVER an exit
 

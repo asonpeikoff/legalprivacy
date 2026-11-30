@@ -1,6 +1,6 @@
 """Directional nudges for the traffic mix: a few buttons that move one share up or down a step.
 
-The mix is three relative weights (web pages in a real browser, web pages over plain HTTP, Tor .onion sites)
+The mix is three relative weights (web pages in a real browser, web pages without a browser (still HTTPS), Tor .onion sites)
 plus the share of noise that is a phone. A nudge turns the weights into percentages that add up to 100, moves
 one of them by `step` points, and hands that change to the others in proportion (or takes it from them), so
 the total stays at 100 and nothing goes negative.

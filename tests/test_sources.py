@@ -176,7 +176,7 @@ def test_a_nudge_is_held_as_set_and_says_when_it_cannot_take_effect(tmp_path, mo
     monkeypatch.setattr(c, "browser_info", lambda: {"active": False, "detail": "none"})
     m = c.nudge_mix("plain", 1)
     assert c.app["mix_hold_until"] > time.time() + 3600                 # held for the next two hours
-    assert "plain HTTP" in m["note"] and "press Start" in m["note"]     # no browser here; and the noise is not running
+    assert "without a browser" in m["note"] and "press Start" in m["note"]     # no browser here; and the noise is not running
     c.nudge_mix("browser", 1)
     for _ in range(12):
         m = c.nudge_mix("browser", 1)

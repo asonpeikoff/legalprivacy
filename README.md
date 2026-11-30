@@ -104,11 +104,11 @@ flash red and whine (or beep) until it is back.
 | **Proof** | A live EtherApe-style map of every machine this computer talks to, 6 hours of traffic per minute with the noise on/off periods shaded, and whether the noise's rhythm looks like yours |
 
 **Nudge the mix.** The Dashboard tab has a "Nudge the mix" card: minus and plus buttons for web pages in a real browser,
-web pages over plain HTTP, Tor .onion sites (when Tor is on) and the phone share. Each press moves one part by 10 points,
+web pages without a browser (still HTTPS), Tor .onion sites (when Tor is on) and the phone share. Each press moves one part by 10 points,
 the others give or take the difference so the total stays 100%, and the change is saved and applied live. Fine control
 stays in Settings → Traffic mix.
 
-<p align="center"><img src="docs/screenshots/nudge-the-mix.png" alt="The Nudge the mix card: web pages in a real browser 90%, web pages over plain HTTP 10%, share that is a phone 65%, each with minus and plus buttons" width="900"></p>
+<p align="center"><img src="docs/screenshots/nudge-the-mix.png" alt="The Nudge the mix card: web pages in a real browser 90%, web pages without a browser (still HTTPS) 10%, share that is a phone 65%, each with minus and plus buttons" width="900"></p>
 
 The dashboard listens only on `127.0.0.1` and needs the token in its link. Settings live in
 `~/.legalprivacy/config.yaml` (`%APPDATA%\legalPrivacy` on Windows); set `LEGALPRIVACY_HOME` to move them.
@@ -121,7 +121,7 @@ The dashboard listens only on `127.0.0.1` and needs the token in its link. Setti
   100% (the default) varies like a person, with busier evenings, quiet spells and some days
   heavier than others. Anything in between is partly each.
 - **Activity mix** and **Traffic mix** are bars that always add up to 100%: they split the total
-  between searches, following links and DNS, and between a real browser, plain HTTP and `.onion` sites.
+  between searches, following links and DNS, and between a real browser, direct HTTPS fetches without a browser and `.onion` sites.
 
 | Level | Searches an hour | Over a 15-hour day |
 |---|---|---|
@@ -506,7 +506,7 @@ The **Remote** tab (web dashboard and desktop app) runs the same kind of noise o
 | Stop | Ends the runner. It also ends by itself if the connection drops, and Panic or quitting the app stops all of them. |
 | Remove | Stops it and deletes the folder it created (needs the password or key to be available). |
 
-Needs `pip install legalprivacy[remote]` (installs `paramiko`) on the computer running the app, and **Python 3 on the remote machine**; no root, no display and no service there. With a headless Chromium, Chrome or Firefox installed, some visits use it; otherwise everything is plain HTTP. Downloads are read and thrown away (never written to disk), links found on visited pages are used, and you may add your own `https://` addresses. The runner only connects to public internet addresses, never to private, loopback or link-local ones.
+Needs `pip install legalprivacy[remote]` (installs `paramiko`) on the computer running the app, and **Python 3 on the remote machine**; no root, no display and no service there. With a headless Chromium, Chrome or Firefox installed, some visits use it; otherwise everything is fetched without a browser (still HTTPS). Downloads are read and thrown away (never written to disk), links found on visited pages are used, and you may add your own `https://` addresses. The runner only connects to public internet addresses, never to private, loopback or link-local ones.
 
 Tested: Linux, against a real SSH server (paramiko's server side, on loopback) with the real runner. Windows OpenSSH/PowerShell commands are built from documented behaviour and only exercised against a fake machine. The headless-browser flags are standard but not exercised against a real browser in the tests.
 

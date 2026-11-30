@@ -221,7 +221,7 @@ class SettingsTab(Tab):
     def build_ua(self) -> None:
         c = self.card("ua", "User agent", "web", help="The user agent is the line every browser sends that says what browser "
                                                      "and system it is. Noise that claims a different browser than yours can "
-                                                     "stand out. This sets how the plain-HTTP noise sends it; the real "
+                                                     "stand out. This sets how the no-browser noise sends it; the real "
                                                      "browser always sends its own.")
         c.note("Mix (recommended) sends your own browser's user agent most of the time and a random one the rest, so the "
                "noise looks like you and also like other machines; it keeps working when your browser randomises its own "
@@ -475,11 +475,11 @@ class SettingsTab(Tab):
         c = self.card("realism", "Realism and sources", "proof")
         r = c.row()
         c.lbl(r, "Browse with a real browser").pack(side="left")
-        self.f_combo(r, "browser", [("auto", "Auto (recommended)"), ("on", "Always"), ("off", "Off: plain HTTP")], 22).pack(side="left", padx=8)
+        self.f_combo(r, "browser", [("auto", "Auto (recommended)"), ("on", "Always"), ("off", "Off: no browser (direct HTTPS fetches)")], 22).pack(side="left", padx=8)
         self.browser_info = c.lbl(r, "", True)
         self.browser_info.pack(side="left")
         c.note("A real Chrome/Edge/Chromium scrolls, pauses to read, moves the mouse, clicks or taps search results and now "
-               "and then downloads a file (discarded). Plain HTTP cannot do any of that and is easier to spot.")
+               "and then downloads a file (discarded). A fetch without a browser cannot do any of that and is easier to spot.")
         r = c.row()
         c.lbl(r, "Browser engine").pack(side="left")
         self.f_combo(r, "engine", [("mine", "Your own Firefox, with your add-ons (recommended)"),

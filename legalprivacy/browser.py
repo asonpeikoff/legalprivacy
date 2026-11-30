@@ -1,6 +1,6 @@
 """Real-browser transport: a genuine Chrome/Edge/Chromium driven like a person.
 
-Why: a plain HTTP client fetches HTML only — no JavaScript, images or CSS, no
+Why: a non-browser HTTPS client fetches HTML only — no JavaScript, images or CSS, no
 scrolling, and a TLS/HTTP2 fingerprint that is not a browser's no matter what
 User-Agent it claims. Sites (and anyone watching traffic) can tell. Driving a
 real browser gives the real network fingerprint plus everything HumanDriver does:
@@ -13,7 +13,7 @@ emulation, a phone viewport and an Android UA built from the browser's real
 major version, with matching client-hint metadata.
 
 Optional: needs the `playwright` Python package and a Chromium-family browser.
-If either is missing, legalPrivacy falls back to the plain HTTP transport.
+If either is missing, legalPrivacy falls back to fetching without a browser (still HTTPS).
 """
 from __future__ import annotations
 
