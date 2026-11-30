@@ -756,7 +756,7 @@ class SettingsTab(Tab):
                                          "(unencrypted) DNS, like most lookups; the encryption requirement is a quality bar "
                                          "for the servers.")
         b = st.get("browser") or {}
-        self.browser_info.configure(text=("✓ using " + str(b.get("detail", "")).replace("\\", "/").split("/")[-1]) if b.get("active")
+        self.browser_info.configure(text=("✓ in use: " + str(b["summary"]) if b.get("summary") else "✓ available") if b.get("active")
                                     else "off" if b.get("setting") == "off" else "⚠ " + str(b.get("detail", "")))
         rows = [L.feed_row(f) for f in st.get("feeds") or []]
         sig = repr(rows)
