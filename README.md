@@ -57,6 +57,7 @@ existing settings, start-up commands (`cricket`, `cricket-launch`) and `CRICKET_
 | You have | Do this |
 |---|---|
 | The AppImage (Linux, any distribution; recommended) | Download `legalprivacy-x86_64.AppImage` from the [latest release](https://github.com/asonpeikoff/legalprivacy/releases/latest), `chmod +x` it, then run it. It carries its own Python and everything else it needs, and keeps itself up to date. |
+| A .rpm or .deb (Fedora, Ubuntu and relatives) | From the [latest release](https://github.com/asonpeikoff/legalprivacy/releases/latest): `sudo dnf install ./legalprivacy-*.x86_64.rpm` or `sudo apt install ./legalprivacy_*_amd64.deb`, then `legalprivacy` or the applications menu. In the background at boot, as you: `sudo systemctl enable --now legalprivacy@$USER`. |
 | A release download (Linux for now) | `chmod +x legalprivacy-launch-linux`, then run it. Windows and macOS downloads are still under development (see below). |
 | The source (Python 3.10+) | Double-click `Start-legalPrivacy.bat` (Windows) or `start-legalprivacy.command` (macOS/Linux). The first run sets up a private environment. |
 | pip | `pip install .` then `legalprivacy-launch` (or `python -m legalprivacy`) |

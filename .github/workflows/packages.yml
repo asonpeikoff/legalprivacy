@@ -1,6 +1,6 @@
 name: Linux packages
 
-# Builds the AppImage (and checks that it starts) on every change to the packaging, and by hand from the Actions tab.
+# Builds the AppImage, .deb and .rpm (and checks that they start / install) on every change to the packaging, and by hand from the Actions tab.
 # Nothing is published here: releases are made by release.yml.
 on:
   pull_request:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  appimage:
+  linux:
     runs-on: ubuntu-22.04          # an older glibc, so the program runs on older distributions too
     timeout-minutes: 30
     steps:
@@ -35,7 +35,26 @@ jobs:
           out=$(APPIMAGE_EXTRACT_AND_RUN=1 timeout 120 dist/legalprivacy-x86_64.AppImage --url)
           echo "$out"
           case "$out" in http://127.0.0.1:*) ;; *) echo "the AppImage did not start"; exit 1 ;; esac
+      - name: Build the .deb and .rpm
+        run: |
+          curl -fsSL https://github.com/goreleaser/nfpm/releases/download/v2.41.1/nfpm_2.41.1_Linux_x86_64.tar.gz | tar xz nfpm
+          export VERSION=$(python -c "import legalprivacy;print(legalprivacy.__version__)")
+          ./nfpm package -f packaging/linux/nfpm.yaml -p deb -t dist/
+          ./nfpm package -f packaging/linux/nfpm.yaml -p rpm -t dist/
+          ls -la dist
+      - name: Check the .deb installs and starts, and the .rpm holds the right files
+        run: |
+          sudo apt-get install -y ./dist/legalprivacy_*.deb
+          out=$(HOME=$(mktemp -d) timeout 120 /usr/bin/legalprivacy --url); echo "$out"     # the installed one (pip put a different legalprivacy on PATH)
+          case "$out" in http://127.0.0.1:*) ;; *) echo "the installed program did not start"; exit 1 ;; esac
+          test -f /usr/lib/systemd/system/legalprivacy@.service && systemd-analyze verify legalprivacy@runner.service
+          sudo apt-get remove -y legalprivacy
+          sudo apt-get install -y rpm
+          rpm -qlp dist/legalprivacy-*.rpm | tee /dev/stderr | grep -q /opt/legalprivacy/legalprivacy
       - uses: actions/upload-artifact@v4
         with:
-          name: legalprivacy-x86_64.AppImage
-          path: dist/legalprivacy-x86_64.AppImage
+          name: linux-packages
+          path: |
+            dist/legalprivacy-x86_64.AppImage
+            dist/*.deb
+            dist/*.rpm
