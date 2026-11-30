@@ -692,6 +692,27 @@ class TorTab(Tab):
         self.log.configure(state="disabled")
 
     # -- Tor DNS (optional) --------------------------------------------------
+    def _dns_confirm(self) -> None:
+        """Ticking Tor DNS on needs the typed acknowledgement, word for word (the controller checks it too)."""
+        from tkinter import simpledialog
+        from .controller import TOR_DNS_ACK, tor_dns_ack_ok
+        ctl = self.app.ctl
+        if not self.dns_chk.get() or ctl.profile.transports["tor"].dns_port or getattr(self, "_dns_asking", False):
+            return
+        self._dns_asking = True
+        try:
+            typed = simpledialog.askstring(
+                "Tor DNS: not recommended",
+                "Tor DNS sends ordinary website-name lookups through Tor exit relays: strangers see every name, and it is "
+                f"slower.\n\nTo turn it on anyway, type exactly:\n{TOR_DNS_ACK}", parent=self) or ""
+            if tor_dns_ack_ok(typed):
+                ctl.pending_dns_ack = typed
+            else:
+                self.dns_chk.set(False)
+                self.app.flash("Tor DNS stays off.")
+        finally:
+            self._dns_asking = False
+
     def _build_dns(self, f, row: int) -> None:
         app = self.app
         dc = Card(f, app, "Advanced, not recommended: Tor as a name resolver for other programs", "web",
@@ -738,6 +759,7 @@ class TorTab(Tab):
                 "Tor DNS is slower than normal DNS and handles only A, AAAA and PTR lookups.", pady=(8, 0))
         self.dns_addrs: list[str] | None = None
         self.dns_chk.trace_add("write", lambda *_a: self._dns_layout())
+        self.dns_chk.trace_add("write", lambda *_a: self._dns_confirm())
         self.dns_lan_chk.trace_add("write", lambda *_a: self._dns_layout())
 
     def values(self) -> dict:
