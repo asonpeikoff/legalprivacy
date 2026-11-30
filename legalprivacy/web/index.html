@@ -534,7 +534,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="row" id="tExt" style="display:none">SOCKS <input type="text" id="tSocks" size="16"> Control <input type="text" id="tCtl" size="16"></div>
     <div class="row"><button id="tSave" style="display:none" class="pri">Save Tor settings</button><span class="small mute" id="tSaved"></span></div>
   </div>
-  <div class="card"><h3>Circuits: <span id="cCount">0 built</span></h3>
+  <div class="card"><h3>Circuits: <span id="cCount" class="live">—</span></h3>
     <div class="scroll" style="max-height:240px"><table><thead><tr><th>ID</th><th>Status</th><th>Purpose</th><th>Path</th></tr></thead><tbody id="cBody"></tbody></table></div>
     <div class="small mute">Purposes starting with HS_CLIENT are onion-service connections.</div>
   </div>
@@ -2383,7 +2383,7 @@ $$('#nav button[data-t]').forEach(b=>b.addEventListener('click',()=>{const g=b.c
 // page titles = menu labels; a list of each tab's cards under the tab you are on; a button that hides the menu completely
 (()=>{const sh=$('#shell'),K='lp_nav2';let st={};try{st=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}
   const save=()=>{try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}};
-  const text=h=>{const c=h.cloneNode(true);c.querySelectorAll('details,svg,.ibtn,button').forEach(x=>x.remove());return c.textContent.replace(/\s+/g,' ').trim()};
+  const text=h=>{const c=h.cloneNode(true);c.querySelectorAll('details,svg,.ibtn,button,.live').forEach(x=>x.remove());return c.textContent.replace(/\s+/g,' ').trim().replace(/:$/,'')}   // .live: a figure that changes (it would freeze in the menu);
   $$('#nav button[data-t]').forEach(b=>{const t=b.dataset.t,sec=$('#t-'+t);if(!sec)return;
     if(!sec.querySelector(':scope>.pgt')){const h=document.createElement('h2');h.className='pgt';h.textContent=b.title||b.textContent.trim();sec.prepend(h)}
     const heads=[...sec.querySelectorAll(':scope>.card>h3,:scope>details.hp>summary,:scope>div>.card>h3')].filter(h=>text(h).length>1);
