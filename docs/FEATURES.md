@@ -118,7 +118,9 @@ never your real screen size. The dashboard names the browsers in use and whether
   The service starts through the script (via `/usr/bin/bash`, which Fedora's SELinux allows), so changed requirements
   are installed before every start. Any run of the script with the service installed rewrites the service file if it
   is out of date (sudo only then), restarts it, and prints the link only once the dashboard answers.
-- **Downloads**: the AppImage (any Linux, own Python inside, updates itself) and the plain one-file program.
+- **Downloads**: the AppImage (any Linux, own Python inside, updates itself), the plain one-file program, and .rpm /
+  .deb packages (own Python inside; /opt/legalprivacy, `legalprivacy` command, menu entry, `legalprivacy@<user>` service
+  that runs as that user; updated through the package).
 - **Updating**: `./start-legalprivacy.sh --update` (git pull, requirements, service file, restart, link). The
   downloaded Linux program updates itself (checksum checked).
 - **After an update** (a new version, or a git pull that changed the code) the app asks once: keep your settings, or

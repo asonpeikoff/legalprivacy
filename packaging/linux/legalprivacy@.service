@@ -1,0 +1,22 @@
+# Installed by the legalPrivacy package. Runs legalPrivacy as the account after the @ (not root), headless, and starts it
+# at boot. Turn it on for your account with:   sudo systemctl enable --now legalprivacy@$USER
+[Unit]
+Description=legalPrivacy for %i (background noise, dashboard on 127.0.0.1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=%i
+Environment=LEGALPRIVACY_SERVICE=1
+ExecStart=/opt/legalprivacy/legalprivacy --service
+NotifyAccess=main
+Restart=always
+RestartSec=15
+TimeoutStopSec=30
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

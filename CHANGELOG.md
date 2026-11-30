@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **.rpm and .deb packages.** Each release now also has `legalprivacy-<version>.x86_64.rpm` (Fedora, RHEL, openSUSE) and `legalprivacy_<version>_amd64.deb` (Debian, Ubuntu, Mint). Like the AppImage they carry their own Python, so they need nothing else. They install the program in /opt/legalprivacy, a `legalprivacy` command, a menu entry, and a service you switch on for your own account with `sudo systemctl enable --now legalprivacy@$USER` (it runs as you, not root; any local account can start, stop or restart it without sudo). Removing the package stops that service. They are updated by installing the newer package; the in-app updater leaves them alone.
+
 - **AppImage.** Each release now also has `legalprivacy-x86_64.AppImage`: one file that runs on any Linux distribution, with its own Python and everything else it needs (nothing to install; Tor and, if you have none, a browser are still fetched on first use). It keeps itself up to date like the plain program, replacing the .AppImage file itself (checksum checked). Built on an older Ubuntu so it also runs on older distributions; a new "Linux packages" workflow builds it and checks that it starts on every packaging change.
 
 - **Go through every setting.** Settings has a new "Go through every setting…" button (web dashboard and desktop app). It walks through each setting on the Settings and Tor tabs one at a time, saying what it does and its default; you change it right there, and each change saves and goes live as usual. "Skip card" jumps ahead, "Stop for now" closes it, and next time it carries on where you stopped. The quick first-run questions stay as they were and point to it at the end.

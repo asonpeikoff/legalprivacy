@@ -1,0 +1,37 @@
+# .deb and .rpm from the one-file program (dist/legalprivacy-launch). It carries its own Python and libraries, so the
+# packages need nothing else installed. Build:  VERSION=2.25.0 nfpm package -f packaging/linux/nfpm.yaml -p deb|rpm -t dist/
+name: legalprivacy
+arch: amd64
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: 1
+section: net
+priority: optional
+maintainer: legalPrivacy <noreply@github.com>
+description: |
+  Believable background browsing, searches and DNS lookups, so bulk analysis
+  of your traffic tells much less about you. Dashboard on 127.0.0.1.
+homepage: https://github.com/asonpeikoff/legalprivacy
+license: GPL-3.0
+contents:
+  - src: dist/legalprivacy-launch
+    dst: /opt/legalprivacy/legalprivacy
+    file_info: {mode: 0755}
+  - src: /opt/legalprivacy/legalprivacy
+    dst: /usr/bin/legalprivacy
+    type: symlink
+  - src: packaging/linux/legalprivacy.desktop
+    dst: /usr/share/applications/legalprivacy.desktop
+  - src: packaging/linux/legalprivacy.png
+    dst: /usr/share/icons/hicolor/128x128/apps/legalprivacy.png
+  - src: packaging/linux/legalprivacy@.service
+    dst: /usr/lib/systemd/system/legalprivacy@.service
+  - src: packaging/linux/49-legalprivacy.rules
+    dst: /usr/share/polkit-1/rules.d/49-legalprivacy.rules
+  - src: LICENSE
+    dst: /usr/share/doc/legalprivacy/LICENSE
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+  preremove: packaging/linux/preremove.sh
+  postremove: packaging/linux/postremove.sh

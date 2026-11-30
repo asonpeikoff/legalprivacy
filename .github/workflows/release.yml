@@ -68,6 +68,23 @@ jobs:
           name: legalprivacy-x86_64.AppImage
           path: dist/legalprivacy-x86_64.AppImage
 
+      - name: Build the .deb and .rpm
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://github.com/goreleaser/nfpm/releases/download/v2.41.1/nfpm_2.41.1_Linux_x86_64.tar.gz | tar xz nfpm
+          export VERSION=$(python -c "import legalprivacy;print(legalprivacy.__version__)")
+          ./nfpm package -f packaging/linux/nfpm.yaml -p deb -t dist/
+          ./nfpm package -f packaging/linux/nfpm.yaml -p rpm -t dist/
+
+      - name: Upload the .deb and .rpm
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: |
+            dist/*.deb
+            dist/*.rpm
+
       - name: Rename artifact (Linux/macOS)
         if: runner.os != 'Windows'
         run: mv dist/legalprivacy-launch dist/${{ matrix.rename }}
@@ -122,7 +139,12 @@ jobs:
             | Linux (any distribution, recommended) | `legalprivacy-x86_64.AppImage` | `chmod +x legalprivacy-x86_64.AppImage && ./legalprivacy-x86_64.AppImage` |
             | Linux (plain program) | `legalprivacy-launch-linux` | `chmod +x legalprivacy-launch-linux && ./legalprivacy-launch-linux` |
 
-            Both carry their own Python and everything legalPrivacy needs, and keep themselves up to date (checksum checked).
+            | Fedora, RHEL, openSUSE | `legalprivacy-*.x86_64.rpm` | `sudo dnf install ./legalprivacy-*.x86_64.rpm`, then `legalprivacy` or the applications menu |
+            | Debian, Ubuntu, Mint | `legalprivacy_*_amd64.deb` | `sudo apt install ./legalprivacy_*_amd64.deb`, then `legalprivacy` or the applications menu |
+
+            All carry their own Python and everything legalPrivacy needs. The AppImage and the plain program keep themselves up
+            to date (checksum checked); the .rpm and .deb are updated by installing the newer package. To run the packaged
+            version in the background at boot, as your own account: `sudo systemctl enable --now legalprivacy@$USER`.
 
             **Windows and macOS:** ready-made downloads are still under development and are not part of this release.
             On those systems, run from source (see the README: `Start-legalPrivacy.bat` on Windows, `start-legalprivacy.command` on macOS)
@@ -140,5 +162,7 @@ jobs:
           files: |
             dist/legalprivacy-launch-linux/legalprivacy-launch-linux
             dist/legalprivacy-x86_64.AppImage/legalprivacy-x86_64.AppImage
+            dist/linux-packages/*.deb
+            dist/linux-packages/*.rpm
           draft: false
           prerelease: false
