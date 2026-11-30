@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=legalPrivacy
+GenericName=Privacy noise
+Comment=Believable background browsing, so bulk analysis of your traffic tells much less about you
+Exec=legalprivacy
+Icon=legalprivacy
+Categories=Network;Security;
+Terminal=false
+StartupNotify=false

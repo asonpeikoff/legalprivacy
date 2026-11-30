@@ -26,6 +26,7 @@ from pathlib import Path
 REPO = "asonpeikoff/legalprivacy"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"
 ASSET = "legalprivacy-launch-linux"
+APPIMAGE_ASSET = "legalprivacy-x86_64.AppImage"
 MAX_BYTES = 400_000_000
 CHECK_EVERY = 6 * 3600
 MIN_GAP = 24 * 3600
@@ -43,14 +44,24 @@ def vkey(v: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", v))
 
 
+def program() -> tuple[Path, str]:
+    """The file that is this program, and its name among the release files. Run as an AppImage, that is the .AppImage
+    file itself (sys.executable is inside its read-only mount); otherwise the downloaded program."""
+    img = os.environ.get("APPIMAGE")
+    if img and getattr(sys, "frozen", False):
+        return Path(img), APPIMAGE_ASSET
+    return Path(sys.executable), ASSET
+
+
 def can_self_update() -> bool:
-    """Only the downloaded Linux program, in a folder we may write to."""
-    exe = Path(sys.executable)
-    return bool(getattr(sys, "frozen", False) and sys.platform.startswith("linux") and exe.name.startswith("legalprivacy")
+    """Only the downloaded Linux program or AppImage, in a folder we may write to (a .rpm or .deb install in /opt is
+    updated by the package manager instead)."""
+    exe, _asset = program()
+    return bool(getattr(sys, "frozen", False) and sys.platform.startswith("linux") and exe.name.lower().startswith("legalprivacy")
                 and os.access(exe.parent, os.W_OK))
 
 
-def newest(current: str, http=_get) -> dict | None:
+def newest(current: str, http=_get, asset: str | None = None) -> dict | None:
     """The newest release's file if it is newer than `current`: {version, url, size, sha256}; else None."""
     rel = json.loads(http(API))
     if rel.get("draft") or rel.get("prerelease"):
@@ -59,7 +70,7 @@ def newest(current: str, http=_get) -> dict | None:
     if not re.fullmatch(r"\d+(?:\.\d+){1,3}", tag) or vkey(tag) <= vkey(current):
         return None
     for a in rel.get("assets", []):
-        if a.get("name") == ASSET:
+        if a.get("name") == (asset or program()[1]):
             url, digest = str(a.get("browser_download_url", "")), str(a.get("digest", ""))
             if not url.startswith(f"https://github.com/{REPO}/releases/download/") or not digest.startswith("sha256:"):
                 return None                                                # no published digest: refuse
@@ -117,7 +128,7 @@ def run_once(ctl, current: str, http=_get, apply=download_and_swap, restart=None
         return None
     ctl.log.info("app", f"legalPrivacy {rel['version']} is out (this is {current}). Downloading it and checking its checksum…")
     try:
-        apply(rel, Path(sys.executable), log=ctl.log)
+        apply(rel, program()[0], log=ctl.log)
     except Exception as exc:
         ctl.log.warn("app", f"Could not update to {rel['version']}: {exc}")
         return None
@@ -144,7 +155,7 @@ def install_now(ctl, current: str, http=_get, apply=download_and_swap, restart=N
         return {"ok": True, "version": current, "installed": False, "note": "You already have the newest version."}
     ctl.log.info("app", f"Installing legalPrivacy {rel['version']} (this is {current}). Downloading it and checking its checksum…")
     try:
-        apply(rel, Path(sys.executable), log=ctl.log)
+        apply(rel, program()[0], log=ctl.log)
     except Exception as exc:
         ctl.log.warn("app", f"Could not update to {rel['version']}: {exc}")
         raise RuntimeError(f"Could not install {rel['version']}: {exc}") from None
@@ -175,7 +186,8 @@ def _restart(ctl) -> None:
     env = dict(os.environ)
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"   # the new program unpacks itself afresh instead of reusing the old one's folder
     try:
-        os.execve(sys.executable, [sys.executable, *sys.argv[1:]], env)
+        exe = str(program()[0])
+        os.execve(exe, [exe, *sys.argv[1:]], env)
     except OSError as exc:
         try:
             ctl.log.error("app", f"Could not restart on the new version ({exc}). The old one keeps running; restart it by hand.")

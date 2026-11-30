@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **AppImage.** Each release now also has `legalprivacy-x86_64.AppImage`: one file that runs on any Linux distribution, with its own Python and everything else it needs (nothing to install; Tor and, if you have none, a browser are still fetched on first use). It keeps itself up to date like the plain program, replacing the .AppImage file itself (checksum checked). Built on an older Ubuntu so it also runs on older distributions; a new "Linux packages" workflow builds it and checks that it starts on every packaging change.
+
 - **Go through every setting.** Settings has a new "Go through every setting…" button (web dashboard and desktop app). It walks through each setting on the Settings and Tor tabs one at a time, saying what it does and its default; you change it right there, and each change saves and goes live as usual. "Skip card" jumps ahead, "Stop for now" closes it, and next time it carries on where you stopped. The quick first-run questions stay as they were and point to it at the end.
 
 - **Remote machines find your SSH keys.** Private keys in `~/.ssh` (id_ed25519 first, then the other usual names) fill in the key path and choose key login; the path can still be changed (a list offers the others). Only each file's first line is read, to tell a private key from other files; the key itself is never read, kept, logged or sent by this.
