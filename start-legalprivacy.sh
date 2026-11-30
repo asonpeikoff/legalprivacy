@@ -141,6 +141,10 @@ POLEOF
     rm -f "$TMPU" "$TMPP"
     remove_old_user_service
     is_running && ! service_active && { killall legalprivacy 2>/dev/null; sleep 2; }
+    if ! systemctl cat legalprivacy.service >/dev/null 2>&1; then    # the file is there but systemd hasn't read it
+      echo "Telling systemd about the service file (needs your password for sudo)…"
+      sudo systemctl daemon-reload && sudo systemctl enable legalprivacy.service >/dev/null 2>&1
+    fi
     sctl restart legalprivacy.service \
       || { echo "It did not start. See why:  journalctl -u legalprivacy -n 50"; exit 1; }
   else
@@ -201,8 +205,8 @@ case "${1:-}" in
     echo "The legalPrivacy service was removed."
     exit 0 ;;
 esac
-if [ "$(uname -s)" = "Linux" ] && has_service; then
-  # Installed as a service: refresh its file if this version writes it differently (sudo only then), restart it, and
+if [ "$(uname -s)" = "Linux" ] && command -v systemctl >/dev/null 2>&1 && { [ -f "$UNIT" ] || [ -f "$OLD_UNIT" ]; }; then
+  # Installed as a service (or the older per-login one): refresh its file if this version writes it differently (sudo only then), restart it, and
   # check the dashboard answers. Never a second copy beside it.
   install_service
   exit 0
