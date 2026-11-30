@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.25.0
 
 - **.rpm and .deb packages.** Each release now also has `legalprivacy-<version>.x86_64.rpm` (Fedora, RHEL, openSUSE) and `legalprivacy_<version>_amd64.deb` (Debian, Ubuntu, Mint). Like the AppImage they carry their own Python, so they need nothing else. They install the program in /opt/legalprivacy, a `legalprivacy` command, a menu entry, and a service you switch on for your own account with `sudo systemctl enable --now legalprivacy@$USER` (it runs as you, not root; any local account can start, stop or restart it without sudo). Removing the package stops that service. They are updated by installing the newer package; the in-app updater leaves them alone.
 
