@@ -56,6 +56,7 @@ APP_DEFAULTS = {"migrated_ason": False, "migrated_share": False, "migrated_tb_la
                 "log_keep_days": 7,              # …this many days (0 = clear everything)
                 "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False,
                 "migrated_anon_off": False, "migrated_tor_dns_off": False,
+                "alarm": True,                    # on: the page flashes red and whines while the noise is down when it should run
                 "keep_settings_on_update": False,  # off: an update (a new version, or a git pull) resets settings to the defaults
                 "settings_version": ""}          # the build that last saved these settings (an update asks keep or reset)
 
@@ -544,7 +545,7 @@ class Controller:
 
     def update_app(self, raw: dict[str, Any]) -> None:
         for k in ("autostart", "open_browser", "auto_refresh_sources", "ml_auto", "observe", "clear_logs_on_restart", "update_check", "auto_update",
-                  "keep_settings_on_update"):
+                  "keep_settings_on_update", "alarm"):
             if k in raw:
                 self.app[k] = bool(raw[k])
         if "log_keep_days" in raw:
@@ -2348,7 +2349,8 @@ class Controller:
         return {
             "spray": self.spray.state(),
             "version": __version__, "first_run": self.first_run, "running": self.running,
-            "alarm": self._keepalive.alarm(), "resume_in": max(0.0, self.resume_at - time.time()) if self.resume_at else 0,
+            "alarm": self._keepalive.alarm() if self.app.get("alarm", True) is not False else None,
+            "restarting": bool(self._keepalive.alarm()), "resume_in": max(0.0, self.resume_at - time.time()) if self.resume_at else 0,
             "upgrade": self.upgrade_pending,
             "paused": stats.get("paused", False), "uptime": stats.get("uptime", 0) if self.running else 0,
             "current": stats.get("current") if self.running else None,

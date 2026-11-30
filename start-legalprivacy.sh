@@ -20,6 +20,24 @@
 #   ./start-legalprivacy.sh --uninstall-service   remove that service again
 #   ./start-legalprivacy.sh --url              print the dashboard link (for the service, or a running copy)
 cd "$(dirname "$0")" || exit 1
+# Run as yourself, never as root: with sudo the service, its settings and the git checkout would end up owned by root
+# (then a later git pull fails with "insufficient permission"). Give the files back and start again as you.
+if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+  if find . -xdev -user 0 -print -quit 2>/dev/null | grep -q .; then
+    chown -R "$SUDO_USER":"$(id -gn "$SUDO_USER")" . && echo "Gave the files in $(pwd) back to $SUDO_USER (some were owned by root)."
+  fi
+  echo "No need for sudo: running as $SUDO_USER (it asks for your password itself when it needs it)."
+  exec sudo -u "$SUDO_USER" -H bash "$0" "$@"
+fi
+# Which version is this? (and a warning when a git pull could not have updated it)
+if [ -d .git ] && command -v git >/dev/null 2>&1; then
+  BR=$(git rev-parse --abbrev-ref HEAD 2>/dev/null); REV=$(git rev-parse --short HEAD 2>/dev/null)
+  echo "legalPrivacy from git: ${REV:-?} on branch ${BR:-?}"
+  case "$BR" in master|main) ;; *) echo "  Note: this is branch '$BR', not master. To get updates:  git checkout master && git pull" ;; esac
+  if find .git -xdev ! -user "$(id -u)" -print -quit 2>/dev/null | grep -q .; then
+    echo "  Note: some files in .git belong to another account (root?), so git pull may fail. Fix:  sudo chown -R $(id -un): $(pwd)"
+  fi
+fi
 PY=$(command -v python3 || command -v python) || { echo "Python 3.10+ is required."; read -r -p "Press Enter…"; exit 1; }
 NEED=0
 if [ ! -x .venv/bin/python ]; then
@@ -91,7 +109,21 @@ stop_running() {
   sleep 1
   ! is_running
 }
+# After writing the file and daemon-reload, systemd must know the service; if it still doesn't, say exactly why.
+ensure_known() {
+  systemctl cat legalprivacy.service >/dev/null 2>&1 && return 0
+  echo "systemd still does not see $UNIT. What is there:"
+  ls -lZ "$UNIT" 2>/dev/null | sed 's/^/  /' || echo "  (no such file)"
+  sudo systemd-analyze verify "$UNIT" 2>&1 | head -5 | sed 's/^/  /'
+  echo "Please send these lines. Nothing was started."
+  exit 1
+}
 install_service() {
+  # Inside a toolbox/distrobox container, /etc/systemd is the container's, not your computer's ("Unit ... not found").
+  if [ -f /run/.toolboxenv ] || [ -n "${DISTROBOX_ENTER_PATH:-}" ]; then
+    echo "This terminal is inside a toolbox/distrobox container, where the service can't be managed. Run this script from a normal terminal."
+    exit 1
+  fi
   BASH_BIN=$(command -v bash); BASH_BIN=$(readlink -f "$BASH_BIN" 2>/dev/null || echo "$BASH_BIN")
   command -v systemctl >/dev/null 2>&1 || { echo "systemd was not found: --service needs a Linux system with systemd."; exit 1; }
   TMPU=$(mktemp); TMPP=$(mktemp)
@@ -143,18 +175,25 @@ POLEOF
     is_running && ! service_active && { killall legalprivacy 2>/dev/null; sleep 2; }
     if ! systemctl cat legalprivacy.service >/dev/null 2>&1; then    # the file is there but systemd hasn't read it
       echo "Telling systemd about the service file (needs your password for sudo)…"
-      sudo systemctl daemon-reload && sudo systemctl enable legalprivacy.service >/dev/null 2>&1
+      command -v restorecon >/dev/null 2>&1 && sudo restorecon "$UNIT" "$POLKIT" 2>/dev/null
+      sudo systemctl daemon-reload
+      ensure_known
+      sudo systemctl enable legalprivacy.service >/dev/null 2>&1
     fi
     sctl restart legalprivacy.service \
       || { echo "It did not start. See why:  journalctl -u legalprivacy -n 50"; exit 1; }
   else
     echo "Installing the service file in /etc/systemd/system (needs your password for sudo; only when the file is new or changed)…"
-    sudo install -m 0644 "$TMPU" "$UNIT" || { rm -f "$TMPU" "$TMPP"; echo "Could not write $UNIT"; exit 1; }
-    if [ -d /etc/polkit-1/rules.d ]; then sudo install -m 0644 "$TMPP" "$POLKIT"; fi
+    # tee writes in place, so the file gets the label systemd may read (SELinux); restorecon makes sure of it.
+    sudo tee "$UNIT" <"$TMPU" >/dev/null && sudo chmod 0644 "$UNIT" || { rm -f "$TMPU" "$TMPP"; echo "Could not write $UNIT"; exit 1; }
+    if [ -d /etc/polkit-1/rules.d ]; then sudo tee "$POLKIT" <"$TMPP" >/dev/null && sudo chmod 0644 "$POLKIT"; fi
+    command -v restorecon >/dev/null 2>&1 && sudo restorecon "$UNIT" "$POLKIT" 2>/dev/null
     rm -f "$TMPU" "$TMPP"
     remove_old_user_service
     is_running && ! service_active && { killall legalprivacy 2>/dev/null; sleep 2; }   # a background copy would hold the port
-    sudo systemctl daemon-reload && sudo systemctl enable legalprivacy.service >/dev/null 2>&1 && sudo systemctl restart legalprivacy.service \
+    sudo systemctl daemon-reload
+    ensure_known
+    sudo systemctl enable legalprivacy.service >/dev/null 2>&1; sudo systemctl restart legalprivacy.service \
       || { echo "The service file is in place but it did not start. See why:  journalctl -u legalprivacy -n 50"; exit 1; }
   fi
   echo

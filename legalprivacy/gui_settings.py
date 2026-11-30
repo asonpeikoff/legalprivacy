@@ -638,6 +638,9 @@ class SettingsTab(Tab):
                      "downloads it, checks its SHA-256 against the digest GitHub publishes for that file, swaps it in (the old one "
                      "is kept as .previous) and restarts on it. The Tor the app runs is kept current the same way (signature "
                      "checked). Off for pip and git copies, which keep the update notice.")
+        self.f_check(c, "alarm", "Alarm when the noise stops",
+                     "On by default. While the noise is down when it should be running, the window flashes red and beeps "
+                     "until it is back. The app brings the noise back by itself either way.")
         self.f_check(c, "keep_settings_on_update", "Keep my settings when legalPrivacy updates",
                      "Off by default. After an update (a new version, or a git pull that changed the code) the app asks; with "
                      "this off, no answer in 3 minutes means everything goes back to the new defaults (old settings saved as "
