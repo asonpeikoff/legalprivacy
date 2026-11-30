@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The side menu no longer says "Circuits: 0 built".** Under the Tor tab, the menu lists the tab's cards by their titles, and it copied the Circuits card's title once, when the page opened, count included, so it stayed at "0 built". The menu now just says "Circuits"; the live count stays on the card itself.
+
 - **A plain `./start-legalprivacy.sh` always finds the service.** If systemd has not read the service file yet (it says "Unit legalprivacy.service not found" even though the file is there), the script now reloads systemd and enables the service before restarting it. A copy that still has only the older per-login service is moved to the system service the same way. It does not run git pull; do that yourself first.
 
 - **Ready for the default branch to be called `main`.** The update check asks GitHub for the default branch's newest commit by "HEAD" instead of the name `master`, so it keeps working after the rename (and before it); the Tests and Android workflows run on pushes to `main` or `master`.
