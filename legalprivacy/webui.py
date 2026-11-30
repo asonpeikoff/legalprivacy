@@ -521,6 +521,9 @@ def run_ui(profile_path: str | None = None, port: int | None = None, open_browse
         print_fn(f"\n  ⚖️ legalPrivacy dashboard: {srv.url}\n  (running in the background; stop it with: killall legalprivacy)\n")
     else:
         print_fn(f"\n  ⚖️ legalPrivacy dashboard: {srv.url}\n  (keep this window open; use Quit in the page, or Ctrl+C, to stop)\n")
+    if os.environ.get("INVOCATION_ID"):                       # under systemd: the link on `systemctl status` and in the journal
+        from .service import notify_status
+        notify_status(f"Dashboard: {srv.url}")
     _stop_on_sigterm()
     ctl.log.info("app", f"Dashboard listening on 127.0.0.1:{srv.port}")
     start_services(ctl)

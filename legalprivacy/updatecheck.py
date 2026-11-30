@@ -77,6 +77,13 @@ def _vkey(v: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", v))
 
 
+def update_command() -> str:
+    """What to run to update a git copy: the start script does the pull, the requirements, the service and the restart."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    return "./start-legalprivacy.sh --update" if (root / "start-legalprivacy.sh").exists() else "git pull"
+
+
 def check(version: str, http: Callable[[str], bytes] = _get, commit: str | None = None) -> dict[str, Any]:
     """Returns {status: current|behind|unknown, behind_by, latest, ...}. Raises on network trouble."""
     commit = commit if commit is not None else local_commit()
@@ -84,7 +91,7 @@ def check(version: str, http: Callable[[str], bytes] = _get, commit: str | None 
     latest = head["sha"]
     info = {"status": "unknown", "behind_by": 0, "local": commit, "latest": latest,
             "latest_message": (head.get("commit", {}).get("message") or "").split("\n")[0][:140],
-            "version": version, "how": "git pull" if commit else None, "at": time.time()}
+            "version": version, "how": update_command() if commit else None, "at": time.time()}
     if commit:
         if commit == latest:
             info["status"] = "current"
