@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 REPO = "asonpeikoff/legalprivacy"
-BRANCH = "master"
+BRANCH = "HEAD"                # the default branch, whatever it is called (main, or master before the rename)
 API = f"https://api.github.com/repos/{REPO}/"
 RAW_INIT = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/legalprivacy/__init__.py"
 _SHA = re.compile(r"[0-9a-f]{40}")

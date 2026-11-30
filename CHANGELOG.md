@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Ready for the default branch to be called `main`.** The update check asks GitHub for the default branch's newest commit by "HEAD" instead of the name `master`, so it keeps working after the rename (and before it); the Tests and Android workflows run on pushes to `main` or `master`.
+
 - **A running reference of every feature: `docs/FEATURES.md`.** Every feature and how it decides (defaults, chances, safety rules, where the code is), for the README, the docs and an infographic; AGENTS.md now says to update it in the same pull request as any feature change. The README links it and describes the system service, `--update` and the settings reset.
 
 - **Running `./start-legalprivacy.sh` repairs the service by itself.** With the service installed, a plain run (like `--update` and `--service`) now rewrites the service file when this version writes it differently, for example an older one that SELinux blocked, then restarts it and checks the dashboard answers. Your password is asked only when the file changes.

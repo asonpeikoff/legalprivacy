@@ -104,7 +104,7 @@ ruff check .                    # CI runs this too; rules in pyproject.toml
 
 ## Git and pull requests
 
-- Work on a branch, open a PR against `master`, and let CI (Tests: ruff and pytest) go green.
+- Work on a branch, open a PR against `main` (the default branch; it was `master` before Nov 30, 2026), and let CI (Tests: ruff and pytest) go green.
 - The owner merges, or asks for a merge; do not merge on your own.
 - Version numbers live in `pyproject.toml` and `legalprivacy/__init__.py`; releases are cut by
   `.github/workflows/release.yml`, so leave them alone unless asked to cut a release.
