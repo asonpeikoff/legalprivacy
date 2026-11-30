@@ -484,3 +484,24 @@ def test_trad_logo_choices_are_packaged():
     web = Path(gui.__file__).parent / "web"
     for _key, _label, fname in gui.TRAD_LOGOS:
         assert (web / fname).is_file(), fname
+
+
+def test_go_through_every_setting_window(tk_app, monkeypatch, tmp_path):
+    app = tk_app
+    app.pump_for(1.0)
+    st = _tab(app, "Settings")
+    items = st._tour_items()
+    kinds = {k for _t, (k, *_r) in items}
+    assert len(items) > 30 and {"check", "radio", "combo"} <= kinds
+    from legalprivacy import gui
+    saved = {}
+    monkeypatch.setattr(gui, "load_prefs", lambda: dict(saved))
+    monkeypatch.setattr(gui, "save_prefs", lambda p: saved.update(p))
+    before = set(app.root.winfo_children())
+    st._tour_start()
+    win = next(w for w in app.root.winfo_children() if w not in before)
+    btns = {b.cget("text"): b for b in win.winfo_children()[0].winfo_children()[-1].winfo_children()}
+    btns["Next"].invoke()
+    btns["Next"].invoke()
+    assert saved["tour_at"] == 2                                 # carries on from here next time
+    btns["Stop for now"].invoke()

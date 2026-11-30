@@ -346,6 +346,7 @@ body.loading .big,body.loading .kpi b{display:block;width:min(100%,5ch);color:tr
 /* dashboard: banner, quick controls, compact stats, info buttons */
 .banner{display:flex;align-items:center;gap:10px;padding:12px 16px;border-radius:var(--r-md,10px);font-weight:600;font-size:15px;margin-bottom:10px;border:1px solid var(--line);background:var(--raise)}
 .banner .bi{font-size:18px}
+#tour{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(620px,calc(100vw - 32px));z-index:60;background:var(--raise);color:var(--ink);border:2px solid var(--acc);border-radius:12px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.25)}#tour[hidden]{display:none}#tourQ{font-weight:700;margin:4px 0}#tourWhy{color:var(--mute);max-height:22vh;overflow:auto}.tourbar{height:4px;background:var(--line);border-radius:2px;margin-top:8px}#tourBar{height:4px;background:var(--acc);border-radius:2px;width:0}.touron{outline:3px solid var(--acc);outline-offset:4px;border-radius:6px;background:var(--acc2)}body.touring main{padding-bottom:45vh}
 #alarmBar{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:12px;padding:10px 16px;background:#c62828;color:#fff;font-weight:700;font-size:15px;animation:alarmFlash 1s steps(1) infinite}#alarmBar[hidden]{display:none}#alarmBar button:first-of-type{margin-left:auto}#alarmBar button{background:#fff;color:#7f0000;border:0;font-weight:700}@keyframes alarmFlash{50%{background:#7f0000}}body.alarming{box-shadow:inset 0 0 0 6px #c62828;animation:alarmEdge 1s steps(1) infinite}@keyframes alarmEdge{50%{box-shadow:inset 0 0 0 6px transparent}}@media (prefers-reduced-motion:reduce){#alarmBar,body.alarming{animation:none}}
 .banner.ok{background:color-mix(in srgb,var(--acc) 14%,var(--panel));border-color:var(--acc)}
 .banner.warn{background:color-mix(in srgb,var(--warn) 16%,var(--panel));border-color:var(--warn)}
@@ -626,6 +627,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
   <div class="card"><h3>Logo</h3><div class="row"><label class="small" for="logoPick">Header logo</label><select id="logoPick"><option value="">Red, white and blue (default)</option><option value="01-pop-type">Pop colours</option><option value="04-painted">Painted</option><option value="07-terminal">Terminal</option><option value="02-pop-shadow">Pop, shadowed</option></select></div><label class="chk"><input type="checkbox" id="logoFollow"><span>Change the logo as I change tabs</span></label></div>
   <div class="card"><h3>Setup questions</h3>
     <div class="row"><span class="small mute">The questions from first-time setup (how much noise, Tor). Your current answers are filled in.</span><span class="sp"></span><button id="sSetup">Review setup questions…</button></div>
+    <div class="row"><span class="small mute">Or go through <b>every</b> setting, one at a time, with what each does and its default. You can stop any time and carry on later.</span><span class="sp"></span><button id="sTour">Go through every setting…</button></div>
   </div>
   <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-set"/></svg>Amount of noise</h3>
     <div><b>How much</b> <span class="small mute">— the average amount. It applies however random you make it.</span></div>
@@ -1154,9 +1156,18 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <h2 style="margin-top:0">3 of 3</h2><p><b>The noise runs whenever legalPrivacy is open.</b></p>
     <input type="radio" name="auto" value="1" checked hidden>
     <p class="mute">It starts by itself, comes back by itself if anything stops it, and Stop or Pause last only 3 seconds. Quit the app to end it.</p>
+    <p class="small mute">Want to choose every setting yourself? Afterwards, <b>Settings › Go through every setting</b> walks you through each one, with what it does and its default.</p>
   </div>
   <div class="row" style="justify-content:space-between;margin-top:16px"><button id="wBack">Back</button><button id="wCancel" style="display:none">Cancel</button><button id="wNext" class="pri">Next</button></div>
 </div></div>
+<div id="tour" role="dialog" aria-modal="false" aria-labelledby="tourQ" hidden>
+  <div class="small mute"><span id="tourWhere"></span> · <span id="tourN"></span></div>
+  <div id="tourQ"></div><div id="tourWhy" class="small"></div>
+  <div class="tourbar"><div id="tourBar"></div></div>
+  <div class="row" style="justify-content:space-between;margin-top:8px;flex-wrap:wrap;gap:6px">
+    <span><button id="tourBack">Back</button> <button id="tourSkipCard" title="Skip the rest of this card">Skip card</button></span>
+    <span><button id="tourStop" title="Close; next time it carries on from here">Stop for now</button> <button id="tourNext" class="pri">Next</button></span></div>
+</div>
 <div id="toast"></div>
 
 <script>
@@ -2401,6 +2412,51 @@ $$('#nav button[data-t]').forEach(b=>b.addEventListener('click',()=>{const g=b.c
   const bg=$('#navBurger');if(st.hid)sh.classList.add('hid');
   if(bg)bg.onclick=()=>{sh.classList.toggle('hid');st.hid=sh.classList.contains('hid');save()};
 })();
+
+// ---------- "go through every setting": a guided tour of the real controls on the Settings and Tor tabs, one at a time.
+// The controls themselves are used (so every change saves and goes live as usual); the panel says what each one is.
+(()=>{const K='lp_tour';let items=[],i=0,cur=null;
+  const clean=el=>{const c=el.cloneNode(true);c.querySelectorAll('details,svg,button,select,datalist,script').forEach(x=>x.remove());return c.textContent.replace(/\s+/g,' ').trim()};
+  const why=el=>{const d=el.querySelector('details.why div');return d?d.textContent.replace(/\s+/g,' ').trim():''};
+  function collect(){const out=[],seen=new Set();
+    for(const t of ['set','tor']){const sec=$('#t-'+t);if(!sec)continue;
+      sec.querySelectorAll('input,select,textarea').forEach(inp=>{
+        if(inp.type==='hidden'||inp.type==='password'||inp.type==='file'||inp.closest('#tour,#wiz,datalist'))return;
+        let box=inp.closest('label.chk')||inp.closest('.row')||inp.closest('label')||inp.parentElement;
+        if(inp.type==='radio'&&inp.name){const all=[...sec.querySelectorAll('input[type=radio][name="'+inp.name+'"]')];   // one step for a group
+          while(box&&box!==sec&&!all.every(r=>box.contains(r)))box=box.parentElement;if(!box||box===sec)box=inp.closest('.card')||inp.parentElement}
+        if(!box||seen.has(box))return;seen.add(box);const card=box.closest('.card');
+        out.push({tab:t,box,cardEl:card,card:card&&card.querySelector('h3')?clean(card.querySelector('h3')):'',inp})})}
+    return out}
+  function question(it){const b=it.box.querySelector('b');let lead=(b?b.textContent:'').replace(/\s+/g,' ').trim();const all=clean(it.box);
+    if(!lead)lead=all.split(/[—(.]/)[0].trim();
+    if(it.inp.type==='radio'&&!it.box.matches('label'))lead=it.card||lead;
+    if(lead.split(' ').length<2)lead=(it.inp.getAttribute('aria-label')||it.inp.title||'').split(/[.(]/)[0].trim()||it.card||lead;
+    lead=lead.replace(/[:.?]$/,'');
+    return {q:it.inp.type==='checkbox'?lead+'?':lead+':',w:all}}
+  function visible(it){return !!(it.box.offsetParent||it.box.getClientRects().length)}
+  function show(dir){if(cur)cur.box.classList.remove('touron');
+    while(i>=0&&i<items.length){const it=items[i];const nb=$('#nav button[data-t="'+it.tab+'"]');if(nb&&!nb.classList.contains('on'))nb.click();
+      it.box.closest('details:not(.why)')&&(it.box.closest('details:not(.why)').open=true);
+      if(visible(it))break;i+=dir||1}
+    if(i<0)i=0;if(i>=items.length)return finish();
+    cur=items[i];const {q,w}=question(cur),c=cur.card&&cur.card!==q.replace(/[?:]$/,'')?cur.card:'';
+    $('#tourWhere').textContent=(cur.tab==='tor'?'Tor':'Settings')+(c?' › '+c:'');$('#tourN').textContent=`${i+1} of ${items.length}`;
+    $('#tourQ').textContent=q;const ex=why(cur.box)||(cur.cardEl&&cur.cardEl.querySelector('h3')&&cur===items.find(x=>x.cardEl===cur.cardEl)?why(cur.cardEl.querySelector('h3')):'');
+    $('#tourWhy').textContent=(w&&w!==q.replace(/[?:]$/,'')?w:'')+(ex?(w?' ':'')+ex:'')||'Change it here if you like, or press Next to keep it as it is.';
+    $('#tourBar').style.width=Math.round(100*(i+1)/items.length)+'%';$('#tourBack').disabled=i===0;
+    $('#tourNext').textContent=i===items.length-1?'Finish':'Next';
+    cur.box.classList.add('touron');cur.box.scrollIntoView({behavior:'smooth',block:'center'});
+    try{localStorage.setItem(K,String(i))}catch(e){}}
+  function finish(){stop();try{localStorage.removeItem(K)}catch(e){}toast('That was every setting. Each change was saved as you went.');label()}
+  function stop(){if(cur)cur.box.classList.remove('touron');cur=null;$('#tour').hidden=true;document.body.classList.remove('touring');label()}
+  function label(){let n=0;try{n=+(localStorage.getItem(K)||0)}catch(e){}const b=$('#sTour');if(b)b.textContent=n>0?`Carry on going through every setting (from ${n+1})…`:'Go through every setting…'}
+  function start(){items=collect();let n=0;try{n=+(localStorage.getItem(K)||0)}catch(e){}i=n>0&&n<items.length?n:0;
+    $('#tour').hidden=false;document.body.classList.add('touring');show(1);$('#tourNext').focus()}
+  $('#sTour').onclick=start;$('#tourNext').onclick=()=>{i++;show(1)};$('#tourBack').onclick=()=>{i--;show(-1)};$('#tourStop').onclick=()=>{stop();toast('Stopped. "Go through every setting" carries on from here.')};
+  $('#tourSkipCard').onclick=()=>{const c=cur&&cur.cardEl;do{i++}while(i<items.length&&items[i].cardEl===c);show(1)};
+  document.addEventListener('keydown',e=>{if(!$('#tour').hidden&&e.key==='Escape')$('#tourStop').click()});
+  window.lpTour=start;label()})();
 // 1. tabs: tablist / tab / tabpanel with a roving tabindex and arrow-key navigation
 const nav=$('nav'),tabs=$$('#nav button[data-t]');
 nav.setAttribute('role','tablist');nav.setAttribute('aria-label','Sections');nav.setAttribute('aria-orientation','vertical');

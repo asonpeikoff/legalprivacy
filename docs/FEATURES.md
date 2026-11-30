@@ -125,6 +125,16 @@ never your real screen size. The dashboard names the browsers in use and whether
   history, My List, sign-ins and the relay's identity are always kept. "Keep my settings when legalPrivacy updates"
   (off) skips the question. **Reset all settings to defaults** is in Settings > General.
 - **Keep-alive**: the noise never stops while the app is open; a watchdog restarts a stopped or stuck run.
+- **Alarm**: while the noise is down when it should run (15 s or more), the page flashes red and whines. "Silence
+  sound" mutes it once; "Turn the alarm off" (or Settings > General, "Alarm when the noise stops", on) switches it off.
+- **Setup**: three quick questions on first run; **Settings > Go through every setting** walks through each setting
+  on the Settings and Tor tabs one at a time (what it does, its default), using the real controls, and resumes where
+  you stopped.
+- **The start script** prints the commit and branch it runs and warns when a pull could not have updated it. Run with
+  sudo, it hands the files back to you and runs as you. If systemd still can't see the service after writing it, it
+  prints `ls -Z` and `systemd-analyze verify` output instead of a bare "not found".
+- **Remote machines** (Settings group): SSH keys in `~/.ssh` fill in the key path (usual names first); only each file's
+  first line is read to recognise a key.
 
 ## 10. Wording
 
