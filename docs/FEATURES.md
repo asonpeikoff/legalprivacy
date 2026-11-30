@@ -1,0 +1,132 @@
+# legalPrivacy: every feature and how it decides
+
+A running reference for the README, the docs and an infographic. Every change that adds or changes a feature updates
+this file in the same pull request. Defaults are given in **bold**. Code pointers are in `code` so the logic can be
+checked against the source.
+
+## 1. What it makes
+
+| Kind of noise | Engine | Route | Default |
+|---|---|---|---|
+| Web searches on real engines (DuckDuckGo ~70%, Google 12%, Bing, Brave, Startpage, Ecosia, Mojeek, Qwant) | `search` | clearnet | **on** |
+| Visits to websites, following links like a reader | `crawl` | clearnet | **on** |
+| DNS lookups, with the burst of lookups a page load makes | `dns` | clearnet (own resolvers) | **on** |
+| Package installs (pip, npm), removed again | `packages` | clearnet | **auto** (techy personas) |
+| Downloads of real public files (and uploads of random bytes), thrown away | `files` | clearnet only | **on** |
+| Visits to `.onion` sites from the vetted list, and files those pages link to (thrown away) | `onion` | Tor only | **on** when Tor is on |
+| Made-up chats on duck.ai, sometimes with a made-up picture | part of long sessions | clearnet | **on** |
+| Spray and Pray: fast lookups for hundreds to thousands of domains | side stream | DNS | off |
+
+Lanes (`scheduler.build_lanes`): **clearnet** (real browser), **clearnet-plain** (no browser, direct HTTPS fetches; 0% by
+default), **tor** (onion engine only).
+
+## 2. Hard safety rules (never configurable)
+
+- **The Tor lane visits `.onion` addresses only.** `config.active_engines("tor")` is `["onion"]`; `TorTransport.hit`
+  and the Tor Browser lane refuse any non-.onion address; redirects are followed only to other `.onion` addresses; if
+  the Tor Browser is led to an ordinary website it goes back. Ordinary web noise, DNS, package installs and file
+  downloads never leave through a Tor exit.
+- **No exit relay, ever.** The relay is a middle relay or bridge (`RelayConfig.mode`), never an exit.
+- **Government address ranges are avoided** (US DoD blocks, Virginia), and Tor avoids US relays by default
+  (`exclude_nodes: {us}`) (`geoban.py`).
+- **The scraper follows robots.txt and never logs in.** Signed-in accounts are a separate opt-in feature.
+- **Nothing is kept after the noise stops**: logs live in memory; your Firefox copy, downloads and cookie jars are
+  deleted; no telemetry.
+
+## 3. The browser
+
+Order of choice (`controller._clearnet_transport`):
+
+1. **Your own Firefox** (`browser_engine: mine`, default): your installed Firefox on a private copy of your profile:
+   settings, add-ons and bookmarks; never cookies, logins, history or sessions (`realfirefox.py`). Driven with Selenium.
+2. If your Firefox can't be used (no Selenium, Snap/Flatpak build, no profile, it fails to start), **the app's own
+   browsers**: Playwright's Firefox and a Chromium-family browser (Chrome, Edge, Brave, Chromium) mixed, one engine per
+   identity (`MixedBrowserTransport`); Firefox leads when installed and is installed by itself when missing. With no
+   Chromium-family browser, the app's Firefox alone.
+3. With no browser at all: direct HTTPS fetches without a browser (`ClearnetTransport`).
+
+With user agent **Mix**, identities that don't use your own browser's user agent, and phones, browse in the app's own
+browsers, so the noise also looks like other machines. The window is **hidden (headless)**; it is never maximised and
+never your real screen size. The dashboard names the browsers in use and whether the window is hidden
+(`browser.describe_transport`, `browser_summary`).
+
+## 4. Behaving like a person
+
+- **Reading a page** (`humanize.HumanDriver`): scrolls in bursts, pauses to read, scrolls back up, moves the mouse,
+  selects text, sometimes clicks a link or a search result. Every visit in Requests says what it did ("12 scrolls, 64%
+  depth, 48s on page, 1 scroll-back"); click a row to read all of it.
+- **Search pages** are read one of three ways: a quick glance, half a screen and a pause, or one smooth skim.
+- **Searches lead to visits**: a result is clicked right after the search, not at random later.
+- **Second tabs** (`multi_tab`, **on**): now and then a link opens in a new tab, the first page is read, then the new
+  one is glanced at.
+- **Browsing habits** (clearnet): each lane takes a habit for 5 to 25 minutes, then picks again:
+  **wander** (half the time; mostly new sites, about one visit in eight goes back to a site from earlier),
+  **multitask** (a quarter; 2 or 3 sites open, switching between them about 45% of the time) and
+  **focused** (a quarter; staying on one site, about half the visits). `scheduler._habit_due`.
+- **Long sessions** (`long_sessions`, **on**): about one visit in ten turns into coming back to the same page for
+  ~15 minutes to 2 hours alongside everything else; rarely a page is left open for 0.5 to 2 hours and returned to.
+  For the default persona, many are duck.ai chats. On Tor, about one onion visit in seven becomes a 20 to 30 minute
+  session (searching on DuckDuckGo's onion, or reading page after page).
+- **Identities** last 35 minutes to 2 hours, then a new browser fingerprint (and on Tor a new circuit).
+- **Cookies** are kept about a day (each jar 60 to 140% of that), so sites see returning visitors.
+- **Typos** in searches (off), **interest personas** (off), **a virtual household** (off).
+
+## 5. How much, and when
+
+- **Amount**: a 1 to 10 level, with **random** variation by the hour (or steady) (`rate.py`).
+- **Daily rhythm**: busier by day, quieter at night; **Adjust to my rhythm** (Proof tab) corrects the hourly plan
+  toward your own activity.
+- **Active hours** (off), a **daily data cap** (off), **low-data mode** (off: images, video and fonts skipped).
+- **Polite** (off): at least a minute between visits to the same site.
+- **Nudge the mix** (Dashboard): move one part of the mix up or down 10 points, live.
+
+## 6. DNS
+
+- **Mix** (default): your normal DNS most of the time (85%), switching in 10 to 60 minute blocks to the secure resolvers
+  (OpenNIC, no logs, DNSSEC, **DNS over TLS**).
+- Lookups look like a browser's: A, AAAA and HTTPS records, and the burst that follows a page load.
+- **Tor DNS** (answering other programs' ordinary lookups through Tor exit relays) is **off**, never recommended, and
+  turning it on needs a typed acknowledgement; while it is on, a red banner shows at the top of every page. For your
+  own lookups, the Health tab recommends encrypted DNS to a resolver you trust.
+
+## 7. Tor
+
+- The app runs its own private Tor (installs the official bundle by itself), with **obfs4 bridges** by default and an
+  automatic fallback to bridges.
+- **Use a real Tor browser** (off): onion visits run in the real Tor Browser through the app's Tor (scrolling and
+  reading like a person; opens a window). Off: onion pages are fetched over Tor with Tor Browser's headers.
+- **Relay** (on): a public middle relay that starts with the app; never an exit.
+- **Onion list**: 37 vetted built-in sites (`onion.BUILTIN_ONION_SEEDS`) plus your own; the walk never follows links to
+  sites that are not on the list.
+
+## 8. Proof, ML and checks
+
+- **Proof**: your traffic against the noise, minute by minute; a "looks like you" score with p-values; off vs on.
+- **ML**: can a classifier tell your traffic from the noise?
+- **Health**: what is installed and working, with one-click fixes.
+- **Tools**: privacy check, DNS leak check, speed test, data estimate, MAC address, ClamAV, scraper, load tester,
+  proxy tester.
+
+## 9. Running it
+
+- **Dashboard**: `http://127.0.0.1:8765/?t=<token>` (local only, token-protected). Order: the "Protection is on" banner
+  beside the browser line; today's counts; Quick controls; Nudge the mix; hits per minute; each route.
+- **Background** (`./start-legalprivacy.sh`): detached, always exactly one copy.
+- **System service** (`./start-legalprivacy.sh --service`): `/etc/systemd/system/legalprivacy.service`, runs as you
+  (not root), starts at boot, controllable from any local account with `systemctl start|stop|restart|status
+  legalprivacy` (polkit rule). The dashboard link is on the `systemctl status` line and in `journalctl -u legalprivacy`.
+  The service starts through the script (via `/usr/bin/bash`, which Fedora's SELinux allows), so changed requirements
+  are installed before every start. Any run of the script with the service installed rewrites the service file if it
+  is out of date (sudo only then), restarts it, and prints the link only once the dashboard answers.
+- **Updating**: `./start-legalprivacy.sh --update` (git pull, requirements, service file, restart, link). The
+  downloaded Linux program updates itself (checksum checked).
+- **After an update** (a new version, or a git pull that changed the code) the app asks once: keep your settings, or
+  start from the new defaults. **With no answer in 3 minutes, the defaults are used**; old settings go to a backup file;
+  history, My List, sign-ins and the relay's identity are always kept. "Keep my settings when legalPrivacy updates"
+  (off) skips the question. **Reset all settings to defaults** is in Settings > General.
+- **Keep-alive**: the noise never stops while the app is open; a watchdog restarts a stopped or stuck run.
+
+## 10. Wording
+
+"Without a browser" pages are fetched over HTTPS (almost every site has it). The app says HTTP only where it means
+unencrypted HTTP.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A running reference of every feature: `docs/FEATURES.md`.** Every feature and how it decides (defaults, chances, safety rules, where the code is), for the README, the docs and an infographic; AGENTS.md now says to update it in the same pull request as any feature change. The README links it and describes the system service, `--update` and the settings reset.
+
 - **Running `./start-legalprivacy.sh` repairs the service by itself.** With the service installed, a plain run (like `--update` and `--service`) now rewrites the service file when this version writes it differently, for example an older one that SELinux blocked, then restarts it and checks the dashboard answers. Your password is asked only when the file changes.
 
 - **The old noisyCricket files are gone.** The 2016 Java prototype (`legacy-src/noisyCricket`) and its NetBeans project files (`nbproject/`, `build.xml`, `manifest.mf`) were removed; they are still in the git history. What still says "cricket" is only there so older installs keep working: the old settings folder is still found, `CRICKET_*` environment variables and the `cricket` / `cricket-launch` commands still work, and an old `cricket.log` is deleted.
