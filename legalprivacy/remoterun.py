@@ -434,7 +434,7 @@ class RemoteManager:
             with m.lock:
                 m.info, m.platform, m.state = info, plat, "idle"
             m.add_log(f"Test OK: {info['os']}, python {info['python_path']}, "
-                      f"browser {info['browser'] or 'none (plain HTTP lane)'}")
+                      f"browser {info['browser'] or 'none (no-browser lane, HTTPS)'}")
             return {"ok": True, "status": "ok", **info, "message": "Connected, and the machine can run the noise."}
         except HostKeyUnknown as exc:
             with m.lock:
@@ -644,7 +644,7 @@ def facts_text(m: dict) -> str:
     if m.get("python"):
         bits.append("python: " + str(m["python"]))
     if m.get("os"):
-        bits.append("browser: " + (m.get("browser") or "none (plain HTTP)"))
+        bits.append("browser: " + (m.get("browser") or "none (direct HTTPS fetches)"))
     bits.append("host key: " + (m["host_key"] if m.get("host_key") else "not trusted yet"))
     bits.append(("key: " + (m.get("key_path") or "")) if m.get("auth") == "key" else "password login")
     if m.get("uptime"):

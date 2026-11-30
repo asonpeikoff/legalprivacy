@@ -684,7 +684,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="small mute">In the real browser, a phone gets that phone's screen size, touch input and its own browser's user agent (Safari for iPhones, with no Chrome-only headers). It still runs on this computer's Chromium underneath, so a site that checks deeply can tell.</div>
   </div>
   <div class="card" id="uaCard"><h3>User agent</h3>
-    <div class="small mute">The user agent is the line every browser sends that says what browser and system it is. Noise that claims a different browser than yours can stand out. Pick how the plain-HTTP noise sets it.</div>
+    <div class="small mute">The user agent is the line every browser sends that says what browser and system it is. Noise that claims a different browser than yours can stand out. Pick how the no-browser noise sets it.</div>
     <div class="small" style="margin-top:8px"><b>Advice</b>
       <ul style="margin:4px 0 0 18px">
         <li><b>Mix</b> (recommended, default) sends your own browser's user agent most of the time and a random one the rest, so the noise looks like you and also like other machines. It keeps working when your browser itself randomises its user agent with an add-on.</li>
@@ -766,9 +766,9 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
   </div>
   <div class="card"><h3>Realism</h3>
     <div class="row">Browse with a real browser
-      <select id="sBrowser"><option value="auto">Auto (recommended, default)</option><option value="on">Always</option><option value="off">Off — plain HTTP</option></select>
+      <select id="sBrowser"><option value="auto">Auto (recommended, default)</option><option value="on">Always</option><option value="off">Off: no browser (direct HTTPS fetches)</option></select>
       <span class="small" id="sBrowserInfo"></span></div>
-    <div class="small mute">A real Chrome/Edge/Chromium scrolls, pauses to read, moves the mouse, clicks or taps search results and now and then downloads a file (discarded). Plain HTTP can't do any of that and is easier to spot.</div>
+    <div class="small mute">A real Chrome/Edge/Chromium scrolls, pauses to read, moves the mouse, clicks or taps search results and now and then downloads a file (discarded). A fetch without a browser can't do any of that and is easier to spot.</div>
     <div class="row">Browser engine <select id="sEngine">
       <option value="mine">Your own Firefox, with your add-ons (recommended, default)</option>
       <option value="mix">The app's own browsers, Chromium and Firefox mixed</option>
@@ -816,7 +816,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
 
 <!-- REMOTE MACHINES -->
 <section id="t-remote" class="tab">
-  <div class="card" id="remCard"><h3><svg class="ic" aria-hidden="true"><use href="#i-remote"/></svg>Remote machines <details class="why"><summary>ⓘ</summary><div>Runs the same kind of noise (page visits, searches, DNS lookups, downloads) on other computers you log in to over SSH. The app copies one small file into a private folder in your account on that computer (<code>~/.cache/legalprivacy</code>), starts it, shows its log here, and deletes the folder when you remove the machine. No root, no service, no display needed: a headless Linux server works (a headless browser is used if one is installed, otherwise plain HTTP). Each machine draws its own random identities, rhythm, daily peak, budgets and sites, so no two follow the same schedule. It stops when this app closes or the connection drops. The machine needs Python 3.</div></details></h3>
+  <div class="card" id="remCard"><h3><svg class="ic" aria-hidden="true"><use href="#i-remote"/></svg>Remote machines <details class="why"><summary>ⓘ</summary><div>Runs the same kind of noise (page visits, searches, DNS lookups, downloads) on other computers you log in to over SSH. The app copies one small file into a private folder in your account on that computer (<code>~/.cache/legalprivacy</code>), starts it, shows its log here, and deletes the folder when you remove the machine. No root, no service, no display needed: a headless Linux server works (a headless browser is used if one is installed, otherwise direct HTTPS fetches). Each machine draws its own random identities, rhythm, daily peak, budgets and sites, so no two follow the same schedule. It stops when this app closes or the connection drops. The machine needs Python 3.</div></details></h3>
     <div class="note warn" id="remAuth"><b>Only add computers you own or are authorised to use.</b> This app logs in to them and makes web, search, DNS and download traffic from them.</div>
     <div class="note" id="remMissing" style="display:none">Remote machines need the <code>paramiko</code> package, which is not installed. Install it with <code>pip install "paramiko&gt;=3.4"</code> (or <code>pip install legalprivacy[remote]</code>) and restart the app.</div>
     <p class="small mute" id="remSecretNote"></p>
@@ -833,7 +833,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     </div>
     <details style="margin-top:8px"><summary class="small"><b>What this machine does</b></summary>
       <div class="row small" style="margin-top:6px">Intensity <select id="remInt"><option value="light">Light (about 10 actions an hour)</option><option value="normal" selected>Normal (about 30)</option><option value="busy">Busy (about 80)</option></select>
-        Browser <select id="remBrowser"><option value="auto">Headless browser if installed</option><option value="off">Plain HTTP only</option></select>
+        Browser <select id="remBrowser"><option value="auto">Headless browser if installed</option><option value="off">No browser: direct HTTPS fetches only</option></select>
         Daily data limit <input type="number" id="remMb" min="1" max="2000" value="200" style="width:80px"> MB</div>
       <div class="row small"><label class="opt"><input type="checkbox" id="remVisits" checked> Page visits</label><label class="opt"><input type="checkbox" id="remSearches" checked> Searches</label>
         <label class="opt"><input type="checkbox" id="remDns" checked> DNS lookups</label><label class="opt"><input type="checkbox" id="remDownloads" checked> Downloads <span class="mute">(read and thrown away, never saved)</span></label>
@@ -1502,7 +1502,7 @@ $('#harHosts').onclick=async()=>{try{await api('/api/har/forget',{what:'hosts'})
 
 // ---------- render
 // Nudge the mix: a few buttons that move one part of the traffic mix up or down a step, live.
-const NUDGE=[['browser','Web pages in a real browser'],['plain','Web pages over plain HTTP'],['onion','Tor .onion sites'],['phones','Share that is a phone']];
+const NUDGE=[['browser','Web pages in a real browser'],['plain','Web pages without a browser (HTTPS)'],['onion','Tor .onion sites'],['phones','Share that is a phone']];
 let nudging=false;
 function renderNudge(){
   const m=S&&S.mix,box=$('#nudgeRows');if(!m||!box)return;
@@ -1516,7 +1516,7 @@ function renderNudge(){
 }
 $('#nudgeRows').onclick=async e=>{const b=e.target.closest('button[data-n]');if(!b||nudging)return;
   nudging=true;renderNudge();
-  try{S.mix=await api('/api/nudge',{what:b.dataset.n,direction:parseInt(b.dataset.d)});toast(S.mix.note||'Mix nudged',/plain HTTP|nothing changed/.test(S.mix.note||''));await poll();fillSettings(true)}
+  try{S.mix=await api('/api/nudge',{what:b.dataset.n,direction:parseInt(b.dataset.d)});toast(S.mix.note||'Mix nudged',/without a browser|nothing changed/.test(S.mix.note||''));await poll();fillSettings(true)}
   catch(err){toast(err.message||'Could not nudge the mix',true)}
   finally{nudging=false;renderNudge()}};
 function render(){
@@ -1600,7 +1600,7 @@ function renderAct(){
   const ln=$('#aLane').value,en=$('#aEng').value,er=$('#aErr').checked,q=$('#aQ').value.toLowerCase();
   const rows=hits.filter(h=>(!ln||h.lane===ln)&&(!en||h.engine===en)&&(!er||!h.ok)&&(!q||h.url.toLowerCase().includes(q))).slice(-400).reverse();
   $('#aCount').textContent=rows.length+' shown / '+hits.length;
-  const lane=l=>l==='tor'?'🧅 tor':l==='clearnet-plain'?'plain HTTP':'clearnet';
+  const lane=l=>l==='tor'?'🧅 tor':l==='clearnet-plain'?'no browser':'clearnet';
   const onP=s=>!s?'':s<60?Math.round(s)+' s':s<3600?Math.floor(s/60)+' m '+Math.round(s%60)+' s':'1 h+';
   $('#aBody').innerHTML=rows.map(h=>`<tr><td>${fmtT(h.ts)}</td><td class="acol">${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${esc(shortUrl(h.url))}</td>${(b=>`<td class="small beh" title="${esc(b)}">${esc(b)}</td>`)([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}<td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error'))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
   $$('#aBody tr').forEach(tr=>tr.onclick=()=>tr.classList.toggle('open'));
@@ -1994,7 +1994,7 @@ function fillSettings(force){
   $('#xOnionOff').style.display=torOn2?'none':'';window._trOnion=tr.onion??15;
   window._trMix=MixBar($('#xMix'),[
     {key:'browser',label:'Web pages in a real browser',value:tr.browser??100,hint:'(recommended: most of it — runs pages and scrolls like a person)'},
-    {key:'plain',label:'Web pages over plain HTTP',value:tr.plain??0,hint:'(0% recommended — no JavaScript or scrolling; used anyway when no browser is installed)'},
+    {key:'plain',label:'Web pages without a browser (HTTPS)',value:tr.plain??0,hint:'(0% recommended — no JavaScript or scrolling; used anyway when no browser is installed)'},
     ...(torOn2?[{key:'onion',label:'Tor .onion sites',value:tr.onion??15,hint:'(about 10–15% recommended)'}]:[])]);
   $('#xMobile').value=Math.round((tr.mobile_share??0.10)*100);$('#xDevice').value=tr.device||'iPhone 13';
   $('#xDevice').onchange=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'};
@@ -2204,7 +2204,7 @@ $('#mlAuto').onchange=()=>act('/api/app',{ml_auto:$('#mlAuto').checked});
 $('#mlPred').onclick=async()=>{try{const d=await api('/api/ml/predict?site='+encodeURIComponent($('#mlSite').value)+'&hour='+$('#mlHour').value+'&weekday='+$('#mlDay').value);
   $('#mlPredOut').innerHTML=`<b>${d.noise_probability}%</b> likely to be noise — <code>${esc(d.site)}</code> on ${DAYS[d.weekday]} at ${h12(d.hour)}`}catch(e){$('#mlPredOut').textContent=e.message}};
 $('#toolEst').onclick=async()=>{try{const d=await api('/api/tools/estimate');
-  $('#toolEstOut').innerHTML=`About <b>${d.mb_per_day} MB a day</b> (≈${d.gb_per_month} GB a month): ≈${d.actions_per_hour} actions an hour for ${d.hours_per_day} hours${d.real_browser?(d.low_data?', real browser without images':', real browser with images'):', plain HTTP'}${d.cap_mb?`, capped at ${d.cap_mb} MB a day`:''}.`}catch(e){$('#toolEstOut').textContent=e.message}};
+  $('#toolEstOut').innerHTML=`About <b>${d.mb_per_day} MB a day</b> (≈${d.gb_per_month} GB a month): ≈${d.actions_per_hour} actions an hour for ${d.hours_per_day} hours${d.real_browser?(d.low_data?', real browser without images':', real browser with images'):', no browser (HTTPS)'}${d.cap_mb?`, capped at ${d.cap_mb} MB a day`:''}.`}catch(e){$('#toolEstOut').textContent=e.message}};
 $('#toolPriv').onclick=async()=>{try{const d=await api('/api/tools/privacy');const ic={ok:'✅',warn:'⚠️',info:'ℹ️'};
   $('#toolPrivOut').innerHTML='<table><tbody>'+d.checks.map(c=>`<tr><td>${ic[c.status]||''} <b>${esc(c.name)}</b></td><td>${esc(c.detail)}${c.advice?`<div class="mute">${esc(c.advice)}</div>`:''}</td></tr>`).join('')+'</tbody></table>'}catch(e){$('#toolPrivOut').textContent=e.message}};
 $('#toolMac').onclick=async()=>{const o=$('#toolMacOut');o.textContent='Checking…';
@@ -2516,7 +2516,7 @@ function rmFill(d,m){
   const f=k=>d.querySelector('[data-f='+k+']');
   f('title').textContent=(m.label&&m.label!==m.target?m.label+' · ':'')+m.target;
   const p=rmPill[m.state]||[m.state,''];f('pill').textContent=p[0];f('pill').className='pill '+p[1];
-  const bits=[m.os?m.os:null,m.python?'python: '+m.python:null,m.os?'browser: '+(m.browser||'none (plain HTTP)'):null,m.host_key?'host key: '+m.host_key:'host key: not trusted yet',m.auth==='key'?'key: '+(m.key_path||''):'password login',m.uptime?'up '+Math.floor(m.uptime/60)+' min':null].filter(Boolean);
+  const bits=[m.os?m.os:null,m.python?'python: '+m.python:null,m.os?'browser: '+(m.browser||'none (direct HTTPS fetches)'):null,m.host_key?'host key: '+m.host_key:'host key: not trusted yet',m.auth==='key'?'key: '+(m.key_path||''):'password login',m.uptime?'up '+Math.floor(m.uptime/60)+' min':null].filter(Boolean);
   f('facts').textContent=bits.join(' · ');f('err').textContent=m.error||'';
   const up=['starting','running','stopping','testing'].includes(m.state);
   d.querySelector('[data-a=start]').disabled=up;d.querySelector('[data-a=test]').disabled=up;d.querySelector('[data-a=del]').disabled=m.state==='stopping';d.querySelector('[data-a=stop]').disabled=!['starting','running'].includes(m.state);

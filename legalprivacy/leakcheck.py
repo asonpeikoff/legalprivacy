@@ -122,9 +122,9 @@ def build_checks(f: dict[str, Any]) -> list[dict]:
     # 6. noise browser looks like yours
     if f.get("real_browser") is not None:
         out.append(_c("browser", "Noise runs in a real browser", "Real browser",
-                      "Real browser" if f["real_browser"] else "Plain HTTP only",
+                      "Real browser" if f["real_browser"] else "No browser: direct HTTPS fetches only",
                       "ok" if f["real_browser"] else "bad",
-                      "" if f["real_browser"] else "Plain HTTP can't scroll or run pages and is easier to tell apart. "
+                      "" if f["real_browser"] else "A fetch without a browser (still HTTPS) can't scroll or run pages and is easier to tell apart. "
                                                    "Install Chrome/Edge and the Playwright package."))
     if f.get("own_ua") is not None:
         out.append(_c("ua", "Noise looks like your own browser", "Same browser and version as yours",

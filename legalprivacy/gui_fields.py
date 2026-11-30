@@ -298,7 +298,7 @@ def packages_on(extras) -> bool:
 def traffic_items(traffic: dict, tor_on: bool) -> list[dict]:
     items = [{"key": "mix_browser", "label": "Web pages in a real browser", "value": traffic.get("mix_browser", 100),
               "hint": "recommended: most of it; runs pages and scrolls like a person"},
-             {"key": "mix_plain", "label": "Web pages over plain HTTP", "value": traffic.get("mix_plain", 0),
+             {"key": "mix_plain", "label": "Web pages without a browser (HTTPS)", "value": traffic.get("mix_plain", 0),
               "hint": "0% recommended: no JavaScript or scrolling"}]
     if tor_on:
         items.append({"key": "mix_onion", "label": "Tor .onion sites", "value": traffic.get("mix_onion", 15),
@@ -406,7 +406,7 @@ def weight_from_rank(i: int, n: int, bookmarks: bool = False) -> int:
 
 def estimate_text(d: dict) -> str:
     kind = (("real browser without images" if d.get("low_data") else "real browser with images")
-            if d.get("real_browser") else "plain HTTP")
+            if d.get("real_browser") else "no browser (HTTPS)")
     return (f"About {d['mb_per_day']} MB a day (≈{d['gb_per_month']} GB a month): ≈{d['actions_per_hour']} actions "
             f"an hour for {d['hours_per_day']:g} hours, {kind}"
             + (f", capped at {d['cap_mb']:g} MB a day" if d.get("cap_mb") else "") + ".")

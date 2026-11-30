@@ -436,7 +436,7 @@ class Agent:
                 emit("visit", "%s (headless browser)" % url)
                 self._after_visit()
                 return
-            emit("visit", "browser lane failed (%s); using plain HTTP for this one" % why, "warn")
+            emit("visit", "browser lane failed (%s); fetching this one without a browser (HTTPS)" % why, "warn")
         status, html, n = self.net.fetch(url, self.ident, referer)
         self._spent(n)
         self.counts["visit"] += 1
