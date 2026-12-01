@@ -66,11 +66,22 @@ BUILTIN_ONION_SEEDS: list[tuple[str, str]] = [
     ("Stem (Tor library)", "http://mf34jlghauz5pxjcmdymdqbe5pva4v24logeys446tdrgd5lpsrocmqd.onion/"),
     ("Nyx (Tor monitor)", "http://3ewfgrt4gzfccp6bnquhqb266r3zepiqpnsk3falwygkegtluwuyevid.onion/"),
     ("Tor Style Guide", "http://7khzpw47s35pwo3lvtctwf2szvnq3kgglvzc22elx7of2awdzpovqmqd.onion/"),
-    ("ExoneraTor", "http://pm46i5h2lfewyx6l7pnicbxhts2sxzacvsbmqiemqaspredf2gm3dpad.onion/"),
     ("Tor Project GitLab", "http://eweiibe6tdjsdprb4px6rqrzzcsi22m4koia44kc5pcjr7nec2rlxyad.onion/"),
     ("Tails", "http://tzoz3bensgxyzs7da7lpgsn3a74h7hlbm4wa6ytq2tg6ktd57w22vqqd.onion/"),
     ("The Onion Router (history)", "http://tttyx2vwp7ihml3vkhywwcizv6nbwrikpgeciy3qrow7l7muak2pnhad.onion/"),
+    # Added after ExoneraTor was removed. These three pass the v3 checksum, but NOT yet the Onion-Location check above
+    # (that needs a Tor connection): run tools/verify_onion_seeds.py before trusting them.
+    ("Kicksecure", "http://w5j6stm77zs6652pgsij4awcjeel3eco7kvipheu6mtr623eyyehj4yd.onion/"),
+    ("Brave", "https://brave4u7jddbv7cyviptqjc7jusxh72uik7zt6adtckl5f4nwy2v72qd.onion/"),
+    ("SecureDrop directory", "http://sdolvtfhatvsysc6l34d65ymdwxcujausv7k5jk4cy5ttzhjoi6fzvyd.onion/"),
 ]
+
+# Addresses that must never be visited, whatever a saved config, a user list or a link on a page says.
+# ExoneraTor (the Tor Project's "was this IP a relay?" service) answered with a redirect to an ordinary clearnet
+# site, which the lane correctly refuses to follow; it stays out for good.
+BANNED_ONION_HOSTS: frozenset[str] = frozenset({
+    "pm46i5h2lfewyx6l7pnicbxhts2sxzacvsbmqiemqaspredf2gm3dpad.onion",
+})
 
 def _host(url: str) -> str:
     return (urllib.parse.urlparse(url).hostname or "").lower()
@@ -167,8 +178,14 @@ def is_onion_url(url: str) -> bool:
     return host.endswith(".onion") and is_valid_v3_onion(host)
 
 
+def is_banned_onion(url_or_host: str) -> bool:
+    """True for an address on BANNED_ONION_HOSTS (a URL or a bare host, any subdomain)."""
+    h = (_host(url_or_host) if "://" in url_or_host else url_or_host.strip().lower()).rstrip(".")
+    return any(h == b or h.endswith("." + b) for b in BANNED_ONION_HOSTS)
+
+
 def clean_seed_list(urls: list[str]) -> tuple[list[str], list[str]]:
-    """Split user-supplied seeds into (valid, rejected)."""
+    """Split user-supplied seeds into (valid, rejected). Banned addresses are always rejected."""
     good, bad = [], []
     for raw in urls:
         u = raw.strip()
@@ -176,7 +193,7 @@ def clean_seed_list(urls: list[str]) -> tuple[list[str], list[str]]:
             continue
         if "://" not in u:
             u = "http://" + u
-        (good if is_onion_url(u) else bad).append(u)
+        (good if is_onion_url(u) and not is_banned_onion(u) else bad).append(u)
     return good, bad
 
 
@@ -211,7 +228,7 @@ class OnionTargetFactory:
         return self.rng.uniform(150, 360)
 
     def make(self, identity=None) -> Target:
-        return Target(url=self.rng.choice(self.seeds), timeout=self.timeout, dwell=self._dwell())
+        return Target(url=self.rng.choice([u for u in self.seeds if not is_banned_onion(u)] or self.seeds), timeout=self.timeout, dwell=self._dwell())
 
     def next_from(self, html: str, current_url: str) -> Target | None:
         parser = _LinkExtractor()
@@ -224,7 +241,7 @@ class OnionTargetFactory:
         for href in parser.links:
             absu = urllib.parse.urljoin(current_url, href)
             p = urllib.parse.urlparse(absu)
-            if p.scheme not in ("http", "https") or not is_onion_url(absu):
+            if p.scheme not in ("http", "https") or not is_onion_url(absu) or is_banned_onion(absu):
                 continue
             host = (p.hostname or "").lower()
             if host != base_host and not (self.follow_offsite and host in self.allowed_hosts):

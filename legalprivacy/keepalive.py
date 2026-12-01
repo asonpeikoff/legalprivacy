@@ -7,6 +7,8 @@
   * it is STUCK (the main loop has not moved for twenty minutes) or SILENT (nothing sent for half an hour while some is
     due this hour, or for an hour and a half at all): it is stopped and started;
   * TOR went down (crashed, or failed to start) while onion noise is on: Tor is started again, again with a growing wait.
+  * TOR is up but no onion page has loaded: after 5 minutes a test page is loaded at once, after 8 a new identity, after 11 Tor is
+    restarted, and at 15 minutes the alarm goes off (the restarts go on every 10 minutes until a page loads);
 
 While the noise is down when it should not be, `alarm()` says why; both windows then flash red and whine until it is back.
 After the computer wakes from sleep the stuck and silent checks wait two minutes first, so a lid that was closed overnight
@@ -19,9 +21,14 @@ import time
 STALL_SECONDS = 20 * 60
 SILENT_SECONDS = 30 * 60          # nothing sent although some of this hour's plan is still to do
 SILENT_ANYWAY_SECONDS = 90 * 60   # nothing sent at all: every hour gets a new plan, so this is never right
-TOR_FAILING_SECONDS = 4 * 60      # Tor is up, onion visits are being tried and none has worked for this long
-TOR_SILENT_SECONDS = 10 * 60      # Tor is up and none was even tried for this long (while some are due)
-TOR_RESTART_EVERY = 30 * 60       # Tor itself is restarted at most this often while it is up but not working
+# The Tor ladder: how long (seconds) the Tor lane may go without ONE successful onion page before each step.
+TOR_PROBE_AT = 5 * 60             # 1. load a test page now, whatever the pacing says
+TOR_NEWID_AT = 8 * 60             # 2. still nothing: ask for a new identity, then test again
+TOR_RESTART_AT = 11 * 60          # 3. still nothing: restart Tor completely, then test again
+TOR_ALARM_AT = 15 * 60            # 4. still nothing: the alarm (red bar and whine); the restarts go on
+TOR_RESTART_AGAIN = 10 * 60       # while the alarm is on, Tor is restarted again this often
+TOR_RETEST_AFTER_NEWID = 20.0     # seconds to let the new circuits build before the test page
+TOR_RETEST_AFTER_RESTART = 30.0   # seconds before the test page after a restart (it also waits for Tor to be ready)
 TICK_SECONDS = 5
 PAUSE_SECONDS = 3                 # how long Stop and Pause last
 BACKOFF_FIRST, BACKOFF_MAX = 5.0, 300.0
@@ -40,9 +47,14 @@ class KeepAlive:
         self._next_try = 0.0
         self._last_tick = clock()
         self._grace_until = 0.0
-        self._tor_nudged_at = 0.0
-        self._tor_restart_at = -1e9
-        self._tor_nudges = 0
+        self.wall = time.time              # wall clock for "last onion page" (the runner stamps it with time.time())
+        self._expected_since: float | None = None   # since when onion pages have been expected (the lane open, budget left)
+        self._lad_step = 0                 # 0 nothing done yet, 1 test page, 2 new identity, 3 restart
+        self._lad_last_ok = 0.0            # the last_onion_ok this episode started from
+        self._lad_restart_at = -1e9
+        self._lad_probe_at: float | None = None     # when the next test page is due
+        self._lad_probe: dict | None = None         # {"done", "ok"} of a test page running in a thread
+        self._tor_alarm_since: float | None = None
         self._tor_tries, self._tor_next = 0, 0.0
         self._down_since: float | None = None
         self._why = ""
@@ -85,8 +97,17 @@ class KeepAlive:
         """{"reason", "since"} while the noise is down when it should not be (for ALARM_AFTER seconds or more), else None."""
         now = self.clock()
         if self._down_since is None or now - self._down_since < ALARM_AFTER:
-            return None
+            return self._tor_alarm()
         return {"reason": self._why, "since": self._down_since, "next_try": max(0.0, self._next_try - now)}
+
+    def _tor_alarm(self) -> dict | None:
+        """The Tor lane is up but no onion page has loaded for TOR_ALARM_AT seconds (the ladder keeps trying meanwhile)."""
+        if self._tor_alarm_since is None:
+            return None
+        mins = int((self.wall() - self._tor_alarm_since) // 60) + TOR_ALARM_AT // 60
+        return {"reason": f"No Tor page has loaded for {mins} minutes", "since": self._tor_alarm_since, "next_try": 0.0,
+                "kind": "tor", "message": f"\u26a0  No Tor page has loaded for {mins} minutes. Restarting Tor by itself and "
+                                          "testing again. This bar goes away once a Tor page loads."}
 
     @staticmethod
     def _last_sent(r) -> float:
@@ -130,34 +151,92 @@ class KeepAlive:
         return "tor"
 
     def _tor_check(self, r, now: float) -> str | None:
-        """Tor says it is connected but onion visits are not working: after 4 minutes of failures (or 10 minutes in which none was
-        even tried while some are due) ask Tor for fresh circuits; if that does not help 4 minutes later, restart Tor (not more
-        than every 30 minutes). Never stops anything."""
+        """The Tor ladder. Tor says it is connected but no onion page loads. Measured from the last page that loaded:
+        after 5 minutes load one test page at once (ignoring the pacing); after 8 ask for a new identity and test again;
+        after 11 restart Tor completely and test again; at 15 raise the alarm, and keep restarting every 10 minutes.
+        Any page that loads (a normal visit or a test) ends the episode. Never stops the noise."""
+        wall = self.wall()
         lane = next((ln for ln in r.lanes if ln.name == "tor"), None)
-        if lane is None or not lane.open or "onion" not in lane.engines or lane.budgets["onion"].exhausted \
-                or not getattr(r, "hour_target", 0):
+        expected = lane is not None and lane.open and "onion" in lane.engines and not lane.budgets["onion"].exhausted \
+            and bool(getattr(r, "hour_target", 0))
+        tm = getattr(self.ctl, "tor", None)
+        if not expected or tm is None or getattr(tm, "state", "ready") in ("stopped", "error"):
+            self._expected_since = None                   # nothing is expected now (or Tor is down: _tor_down handles that)
+            self._lad_reset()
             return None
-        idle = time.time() - max(getattr(r, "last_onion_ok", 0.0), getattr(r, "started_at", 0.0))
-        limit = TOR_FAILING_SECONDS if getattr(r, "onion_streak", 0) > 0 else TOR_SILENT_SECONDS
-        if idle < limit:
-            self._tor_nudges = 0
-            return None
-        if now - self._tor_nudged_at < limit:
-            return None
-        level = 1 if self._tor_nudges == 0 else 2
-        if level == 2 and now - self._tor_restart_at < TOR_RESTART_EVERY:
-            level = 1                                    # a restart was done recently: fresh circuits only
-        self._tor_nudged_at = now
-        self._tor_nudges += 1
-        if level == 2:
-            self._tor_restart_at = now
-        self.ctl.log.warn("tor", f"Tor is connected but no onion visit has worked for {int(idle // 60)} minutes; "
-                                 + ("asking for fresh circuits." if level == 1 else "restarting Tor."))
+        if self._expected_since is None:
+            self._expected_since = wall
+        ok_at = float(getattr(r, "last_onion_ok", 0.0) or 0.0)
+        if ok_at > self._lad_last_ok:                     # a page loaded since: all clear
+            self._lad_last_ok = ok_at
+            self._lad_reset()
+        idle = wall - max(ok_at, float(getattr(r, "started_at", 0.0) or 0.0), self._expected_since)
+        did = None
+        probe = self._lad_probe
+        if probe is not None and probe["done"]:
+            self._lad_probe = None
+            if probe["ok"]:                               # the test page loaded: Tor works
+                r.last_onion_ok, r.onion_streak = wall, 0
+                self._lad_last_ok = r.last_onion_ok
+                self.ctl.log.info("tor", "The Tor test page loaded: Tor is working. Back to normal.")
+                self._lad_reset()
+                return "tor"
+        busy = self._lad_probe is not None
+        if idle >= TOR_ALARM_AT:
+            if self._tor_alarm_since is None:
+                self._tor_alarm_since = wall - (idle - TOR_ALARM_AT)
+                self.ctl.log.warn("tor", f"No Tor page has loaded for {int(idle // 60)} minutes: alarm.")
+            if self._lad_step >= 3 and wall - self._lad_restart_at >= TOR_RESTART_AGAIN and not busy:
+                self._lad_step = 2                       # go round again: restart Tor
+        if self._lad_probe_at is not None and now >= self._lad_probe_at and not busy:
+            self._lad_probe_at = None
+            self._start_probe()
+            did = "tor"
+        elif idle >= TOR_RESTART_AT and self._lad_step < 3 and not busy and self._lad_probe_at is None:
+            self._lad_step, self._lad_restart_at = 3, wall
+            self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes and a new identity did not help: restarting Tor.")
+            self._tor_fix(2)
+            self._lad_probe_at = now + TOR_RETEST_AFTER_RESTART
+            did = "tor"
+        elif idle >= TOR_NEWID_AT and self._lad_step < 2 and not busy and self._lad_probe_at is None:
+            self._lad_step = 2
+            self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes: asking for a new identity.")
+            self._tor_fix(1)
+            self._lad_probe_at = now + TOR_RETEST_AFTER_NEWID
+            did = "tor"
+        elif idle >= TOR_PROBE_AT and self._lad_step < 1 and not busy and self._lad_probe_at is None:
+            self._lad_step = 1
+            self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes: loading a test page now.")
+            self._start_probe()
+            did = "tor"
+        return did
+
+    def _lad_reset(self) -> None:
+        self._lad_step, self._lad_probe_at = 0, None
+        if self._tor_alarm_since is not None:
+            self.ctl.log.info("tor", "A Tor page has loaded: the Tor alarm is off.")
+        self._tor_alarm_since = None
+
+    def _tor_fix(self, level: int) -> None:
         try:
             self.ctl._tor_trouble(level)
         except Exception as exc:
             self.ctl.log.warn("tor", f"Could not fix Tor: {exc}")
-        return "tor"
+
+    def _start_probe(self) -> None:
+        """Load a test onion page in a thread (it can take a minute) and note the result for the next tick."""
+        res = {"done": False, "ok": False}
+        self._lad_probe = res
+
+        def go():
+            try:
+                res["ok"] = bool(self.ctl.tor_probe())
+            except Exception as exc:
+                self.ctl.log.warn("tor", f"The Tor test page failed: {exc}")
+            finally:
+                res["done"] = True
+        import threading
+        threading.Thread(target=go, daemon=True, name="tor-probe").start()
 
     # ── the check ─────────────────────────────────────────────────────────────
     def tick(self) -> str | None:
@@ -166,6 +245,7 @@ class KeepAlive:
         gap, self._last_tick = now - self._last_tick, now
         if gap > 120:                                   # the computer was asleep: give the loop time to catch up
             self._grace_until = now + 120
+            self._expected_since = None                 # the Tor clock starts afresh too: Tor was asleep, not broken
         if not getattr(ctl, "wanted_running", False):   # the app is quitting (or has not started the noise yet)
             self._down_since = None
             return None
@@ -204,7 +284,7 @@ class KeepAlive:
         if now < self._grace_until:
             self._up(now)
             return None
-        wall = time.time()
+        wall = self.wall()
         why = None
         if wall - r.last_beat > STALL_SECONDS:
             why = f"The noise looks stuck (nothing moved for {STALL_SECONDS // 60} minutes)."

@@ -89,6 +89,25 @@ def lane_label(name: str) -> str:
     return LANE_LABELS.get(name, name)
 
 
+def _ago(ts, now=None) -> str:
+    import time as _t
+    d = max(0.0, (now or _t.time()) - float(ts))
+    return f"{d:.0f} s ago" if d < 90 else f"{d / 60:.0f} min ago" if d < 5400 else f"{d / 3600:.1f} h ago"
+
+
+def result_text(ln: dict, now=None) -> str:
+    """'success 12:03:10 (3 min ago); last error: <what> 11:50:02 (13 min ago), 4 in the last hour' (the Last result column)."""
+    import time as _t
+    if not ln.get("last_result"):
+        return (ln.get("last_error") or "")[:60]
+    out = f"{ln['last_result']} {_t.strftime('%H:%M:%S', _t.localtime(ln['last_result_ts']))} ({_ago(ln['last_result_ts'], now)})"
+    if ln.get("last_error_kept"):
+        n = int(ln.get("errors_last_hour") or 0)
+        out += (f"; last error: {ln['last_error_kept'][:70]} {_t.strftime('%H:%M:%S', _t.localtime(ln['last_error_ts']))} "
+                f"({_ago(ln['last_error_ts'], now)}), {n} in the last hour")
+    return out
+
+
 def lanes_rows(state: dict) -> list[tuple]:
     """Rows for the Dashboard lanes table: (lane, engines, hits, failures, budgets, last problem)."""
     rows = []
@@ -99,7 +118,7 @@ def lanes_rows(state: dict) -> list[tuple]:
                             for e, b in eng.items()) or "—"
         status = lane_label(ln.get("name", "")) + ("" if ln.get("open", True) else " (waiting)")
         rows.append((status, names, ln.get("hits", 0), ln.get("failures", 0), budgets,
-                     (ln.get("last_error") or "")[:60]))
+                     result_text(ln)))
     return rows
 
 
@@ -278,7 +297,9 @@ def run_status(state: dict) -> tuple[str, str]:
 
 
 def alarm_text(alarm: dict) -> str:
-    """The red bar while the noise is down when it should be running."""
+    """The red bar while the noise is down when it should be running (or no Tor page has loaded for 15 minutes)."""
+    if alarm.get("message"):
+        return alarm["message"]
     why = (alarm.get("reason") or "The noise is not running.").rstrip(".")
     nxt = alarm.get("next_try") or 0
     return (f"⚠  {why}. Bringing it back by itself" + (f" (next try in {nxt:.0f} s)." if nxt >= 1 else "…")

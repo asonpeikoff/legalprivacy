@@ -338,3 +338,27 @@ def test_bridge_lines_cannot_inject_torrc_settings():
     tm.socks_host, tm.socks_port, tm.control_host, tm.control_port = "127.0.0.1", 1, "127.0.0.1", 2
     text = tm._write_torrc(Path("/tmp/x")).read_text()
     assert "/bin/sh" not in text and text.count("\nBridge ") == len(good)
+
+
+def test_exonerator_is_banned_everywhere():
+    from legalprivacy.onion import (BANNED_ONION_HOSTS, BUILTIN_ONION_SEEDS, OnionTargetFactory, clean_seed_list,
+                                    is_banned_onion, is_valid_v3_onion)
+    host = "pm46i5h2lfewyx6l7pnicbxhts2sxzacvsbmqiemqaspredf2gm3dpad.onion"
+    assert host in BANNED_ONION_HOSTS and is_valid_v3_onion(host)
+    assert not any(is_banned_onion(u) for _n, u in BUILTIN_ONION_SEEDS)
+    good, bad = clean_seed_list([f"http://{host}/", f"http://www.{host}/x"])
+    assert good == [] and len(bad) == 2                              # a saved or typed list cannot bring it back
+    import random
+    f = OnionTargetFactory(random.Random(1))
+    other = BUILTIN_ONION_SEEDS[0][1]
+    f.seeds.append(f"http://{host}/")                                # even if one got into the list some other way
+    for _ in range(200):
+        assert not is_banned_onion(f.make().url)
+    assert f.next_from(f'<a href="http://{host}/">x</a>', other) is None
+
+
+def test_every_builtin_seed_is_a_valid_v3_address_and_the_list_has_no_duplicates():
+    from legalprivacy.onion import BUILTIN_ONION_SEEDS, is_onion_url
+    urls = [u for _n, u in BUILTIN_ONION_SEEDS]
+    assert all(is_onion_url(u) for u in urls)
+    assert len({u.split("//")[1].split("/")[0] for u in urls}) == len(urls)

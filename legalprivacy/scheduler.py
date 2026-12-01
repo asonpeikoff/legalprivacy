@@ -9,7 +9,7 @@ import threading
 import time
 import urllib.parse
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from collections.abc import Callable
 
 from .config import Profile
@@ -26,6 +26,13 @@ def _onion_offline(result) -> bool:
     return any(k in e for k in ("host unreachable", "ttl expired", "general socks server failure",
                                 "0x04", "0x06", "0x01", "connection refused", "timed out", "timeout",
                                 "sslerror", "ssl:", "certificate", "wrong version number"))   # a broken certificate: unusable too
+
+
+def _no_descriptor(result) -> bool:
+    """Tor could not fetch the onion service's descriptor (SOCKS 0xF0, "no HSDir available"): when it happens for several
+    different sites in a row the fault is the hidden-service-directory lookup on this Tor, not those sites."""
+    e = (result.error or "").lower()
+    return any(k in e for k in ("0xf0", "hsdir", "hidden service director", "descriptor", "address not found"))
 
 
 class MaxFailuresExceeded(RuntimeError):
@@ -58,9 +65,22 @@ class Lane:
     failures_total: int = 0
     last_error: str | None = None
     last_hit_ts: float | None = None
+    last_result_ok: bool | None = None        # how the latest visit went (True = worked), with its time
+    last_result_ts: float | None = None
+    err_kept: str | None = None               # the latest error, kept after later successes so you can see how long ago it was
+    err_kept_ts: float | None = None
+    err_times: list = field(default_factory=list)   # when errors happened (last hour only), for the count
     last_latency_ms: float | None = None
     pending_visit: Target | None = None       # a site we are searching for; the search's click goes to it
     linger: dict | None = None                # a long session on one page: {mode, url, engine, until, next_at}
+
+    def note_result(self, ok: bool, error: str | None = None) -> None:
+        now = time.time()
+        self.last_result_ok, self.last_result_ts = ok, now
+        if not ok:
+            self.err_kept, self.err_kept_ts = error or "failed", now
+            self.err_times.append(now)
+        self.err_times = [t for t in self.err_times if now - t < 3600][-500:]
 
     @property
     def open(self) -> bool:
@@ -155,6 +175,8 @@ class Runner:
         self.last_beat = time.time()    # the main loop's heartbeat, for the keep-alive watchdog
         self.last_onion_ok = time.time()  # the last successful onion visit, for the keep-alive watchdog
         self.onion_streak = 0           # onion hits failed in a row (across different sites)
+        self.nodesc_streak = 0          # of those, how many in a row could not fetch the site's descriptor (no HSDir)
+        self._nodesc_fix_at: float = 0.0
         self.on_tor_trouble = None      # callback(level): 1 = ask Tor for fresh circuits, 2 = restart Tor
         self._tor_fix_at: list[float] = []
         self.hour: int | None = None
@@ -200,6 +222,10 @@ class Runner:
                 "dimmed": bool(getattr(lane.transport, "dimmed", False)),
                 "hits": lane.hits_total, "failures": lane.failures_total,
                 "last_error": lane.last_error, "last_hit_ts": lane.last_hit_ts,
+                "last_result": (None if lane.last_result_ok is None else "success" if lane.last_result_ok else "fail"),
+                "last_result_ts": lane.last_result_ts,
+                "last_error_kept": lane.err_kept, "last_error_ts": lane.err_kept_ts,
+                "errors_last_hour": sum(1 for t in lane.err_times if time.time() - t < 3600),
                 "latency_ms": lane.last_latency_ms,
                 "linger": (lane.linger or {}).get("mode"),
                 "identity": (lane.identity.persona if lane.identity and hasattr(lane.identity, "persona") else None),
@@ -461,6 +487,27 @@ class Runner:
             return True
         a, b = int(ex.active_from), int(ex.active_to)
         return (a <= hour < b) if a < b else (hour >= a or hour < b) if a > b else True
+
+    def _onion_nodesc(self) -> None:
+        """Several different onion sites in a row could not be looked up ("no HSDir available"). Retry quickly instead of
+        waiting for the slower general rule: 2 in a row = fresh circuits (new identity); 4 in a row, and 90 s after that, =
+        restart Tor. At most one step every 90 s. Never stops the noise."""
+        self.nodesc_streak += 1
+        if self.on_tor_trouble is None or self.nodesc_streak < 2:
+            return
+        now = self.clock()
+        if now - self._nodesc_fix_at < 90:
+            return
+        level = 2 if self.nodesc_streak >= 4 and self._nodesc_fix_at else 1
+        self._nodesc_fix_at = now
+        if level == 2:
+            self.nodesc_streak = 0
+        self._emit("warn", "tor", f"{self.nodesc_streak or 4} onion sites in a row could not be looked up (no hidden-service "
+                   f"directory answered): {'restarting Tor' if level == 2 else 'asking Tor for fresh circuits'}.")
+        try:
+            self.on_tor_trouble(level)
+        except Exception as exc:
+            self._emit("warn", "scheduler", f"Could not fix Tor: {exc!r}")
 
     def _onion_trouble(self) -> None:
         """Many onion hits failing in a row: one dead site is normal (the walk simply moves to another), but a long run of
@@ -732,6 +779,7 @@ class Runner:
             budget.record_hit(self.clock())
             if eng_name == "onion":
                 self.onion_streak = 0
+                self.nodesc_streak = 0
                 self.last_onion_ok = time.time()
                 self._onion_seen_alive(target.url)
                 try:                                       # remember what the site calls itself, for Tor Browser's bookmarks
@@ -744,6 +792,7 @@ class Runner:
             lane.consecutive_failures = 0
             lane.last_hit_ts = time.time()
             lane.last_error = None
+            lane.note_result(True)
             if getattr(lane.transport, "dimmed", False):
                 lane.transport.dimmed = False
             self._settle(lane, eng_name, target, result)
@@ -753,6 +802,7 @@ class Runner:
             budget.record_failure(self.clock())
             lane.failures_total += 1
             lane.last_error = result.error or f"HTTP {result.status}"
+            lane.note_result(False, lane.last_error)
             lane.consecutive_failures += 1
             pacer.on_failure(max(1, budget.failures))
             # Rotate identity & request new circuit if failing repeatedly
@@ -770,6 +820,10 @@ class Runner:
         if not result.ok:
             if eng_name == "onion":
                 self.day_onion_failures += 1
+                if _no_descriptor(result):
+                    self._onion_nodesc()
+                else:
+                    self.nodesc_streak = 0
                 self._onion_trouble()
             else:
                 self.day_failures += 1
@@ -1245,10 +1299,12 @@ class Runner:
                     budget.record_hit(self.clock())
                     lane.hits_total += 1
                     lane.last_hit_ts = time.time()
+                    lane.note_result(True)
                 else:
                     budget.record_failure(self.clock())
                     lane.failures_total += 1
                     lane.last_error = result.error or f"HTTP {result.status}"
+                    lane.note_result(False, lane.last_error)
                     self.day_failures += 1
                 self._record_hit(lane, eng_name, lane.identity, target, result)
                 if self._data_capped():

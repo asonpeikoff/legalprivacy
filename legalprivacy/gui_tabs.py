@@ -81,7 +81,7 @@ class DashboardTab(Tab):
         cols = ("lane", "does", "hits", "fails", "budget", "problem")
         self.tree = ttk.Treeview(lc.body, columns=cols, show="headings", height=3, selectmode="none")
         for c, t, w in (("lane", "Lane", 120), ("does", "What it does", 200), ("hits", "Hits", 60), ("fails", "Failed", 60),
-                        ("budget", "Today (done / allowed)", 300), ("problem", "Last problem", 160)):
+                        ("budget", "Today (done / allowed)", 300), ("problem", "Last result / last error", 360)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=w, anchor="e" if c in ("hits", "fails") else "w", stretch=c in ("budget", "problem"))
         self.tree.pack(fill="x")

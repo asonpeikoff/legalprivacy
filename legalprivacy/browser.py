@@ -356,14 +356,42 @@ class BrowserTransport(Transport):
         if getenv("NO_SANDBOX") == "1" or (hasattr(os, "geteuid") and os.geteuid() == 0):
             args.append("--no-sandbox")                    # Chromium refuses to sandbox as root
         try:
-            self._browser = self._pw.chromium.launch(executable_path=self.executable, headless=self.headless,
-                                                     args=args, proxy={"server": self.proxy} if self.proxy else None)
+            self._browser = self._launch_chromium(args)
         except Exception:
             self._drop_driver()
             raise
         self._major = (self._browser.version or "0").split(".")[0]
         self.on_event("info", f"Real browser started: {Path(self.executable).name} {self._browser.version}"
                               f" ({'headless' if self.headless else 'off-screen window' if self.offscreen else 'visible'})")
+
+    def _launch_chromium(self, args: list[str]):
+        """Launch Chromium. "BrowserType.launch: Target page, context or browser has been closed" means the browser process
+        died at once; the reason is in the lines Playwright appends ("Browser logs"), which used to be cut off. Those are
+        logged, and the launch is retried with what usually fixes it: no window when there is no display (a server), then
+        no sandbox, no GPU and no shared-memory use (small containers). The first launch that works is remembered."""
+        proxy = {"server": self.proxy} if self.proxy else None
+        has_display = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) or not sys.platform.startswith("linux")
+        plan = [(self.headless, list(getattr(self, "_extra_args", [])))]
+        if not self.headless and not has_display:
+            plan.insert(0, (True, []))                      # a visible browser cannot start with no screen
+        plan += [(True, ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"]),
+                 (True, ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--single-process", "--no-zygote"])]
+        last = None
+        for i, (headless, extra) in enumerate(plan):
+            use = args + [a for a in extra if a not in args]
+            try:
+                b = self._pw.chromium.launch(executable_path=self.executable, headless=headless, args=use, proxy=proxy)
+                if i:
+                    self.on_event("warn", "The browser only started with changed settings "
+                                          f"({'no window' if headless != self.headless else 'same window'}"
+                                          f"{', ' + ' '.join(extra) if extra else ''}); using those from now on.")
+                    self.headless, self._extra_args = headless, extra
+                return b
+            except Exception as exc:
+                last = exc
+                why = " ".join(str(exc).split())[:700]
+                self.on_event("warn", f"The browser failed to start (try {i + 1} of {len(plan)}): {why}")
+        raise last
 
     def _drop_driver(self) -> None:
         """A failed launch must not leave Playwright's driver process behind: every retry would start another."""
