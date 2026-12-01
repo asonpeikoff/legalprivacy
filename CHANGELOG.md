@@ -2,6 +2,11 @@
 
 ## v2.26.0
 
+- **The noise browser retries a failed start.** "BrowserType.launch: Target page, context or browser has been closed" means Chromium died at launch. The real reason (Playwright's "Browser logs") is now written to the log, and the start is retried: with no window when there is no display, then with no sandbox, no GPU and no shared memory. Settings that work are kept.
+- **"No HSDir available" recovery.** Two different onion sites in a row that cannot be looked up: fresh circuits; four in a row: Tor is restarted (at most one step every 90 s).
+- **Status shows the last result.** Each lane shows "last result: success/fail" with its time, then "last error" with its time and how many errors in the last hour (web and desktop app); an error stays visible after later successes.
+- **Signed apt and DNF repository tooling** (`tools/repo/`, `docs/REPOS.md`): one script sets up a signed repo on your own server and publishes each release; the doc lists the public routes (COPR, PPA, Fedora, Debian) and what each needs from you.
+
 - **Tor alarm and self-repair.** The red bar used to come on only when the noise itself stopped; a Tor lane that was up but loading no pages never raised it. Now, measured from the last onion page that loaded: after 5 minutes one test page is loaded at once (ignoring the pacing), after 8 a new identity is requested and the test repeats, after 11 Tor is restarted completely and the test repeats, and at 15 minutes the alarm goes off ("No Tor page has loaded for N minutes"; web and desktop app). While it is on, Tor is restarted again every 10 minutes. Any page that loads, a normal visit or a test, ends it. It is not counted while no onion visits are expected (the day's onion allowance used up, nothing planned this hour, Tor stopped or the computer asleep).
 - **ExoneraTor removed for good.** Its onion answered with a redirect to an ordinary clearnet site, which the lane (rightly) refuses to follow. Its address is now on a ban list that a saved list, a typed list, a page link or the built-in list cannot bring back. Three replacement sites (Kicksecure, Brave, SecureDrop directory) were added; they pass the address checksum but were not fetched over Tor from the build machine, so run `tools/verify_onion_seeds.py` before relying on them.
 
