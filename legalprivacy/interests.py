@@ -120,6 +120,18 @@ CATEGORIES: dict[str, dict] = {
                        "topics": ["dungeon crawler carl", "litrpg", "dirty bomb", "studio mistral", "election results",
                                   "Atlas Shrugged Part II", "Juan Williams", "Arye Gross", "twister movie streaming",
                                   "ayn rand courses", "ai avatar video", "wearable habit device"]},
+    # Bookmarks: public pages of sites from the app's author's own bookmarks (home, product or article pages only: never an
+    # account, sign-in, admin or personal page). Weights follow how often such sites are visited; parler.com was bookmarked
+    # four times, so it leads. Every domain was checked against a search result for the bookmark's title.
+    "Bookmarks": {"sites": {"www.parler.com": 8, "nano-gpt.com": 6, "savethecat.com": 5, "www.buffaloarms.com": 4,
+                            "www.synthesia.io": 4, "americanguncraft.com/products/": 3, "www.usps.com": 3,
+                            "medvidi.com/services/adhd-treatment/": 2, "www.pasadenapawnandgun.com": 2,
+                            "www.booksbutterfly.com/bookpromotion/buybookpromotionslot/": 2,
+                            "www.digimetmetronomes.com": 1, "tympanus.net/Development/RepeatingImageTransition/": 1,
+                            "xeniaioannou.substack.com/p/labour-does-not-create-profit": 1},
+                  "queries": ["{t}", "{t} review", "{t} price", "{t} explained"],
+                  "topics": ["save the cat beat sheet", "story structure", "lever action rifle", "ai video avatar",
+                             "chat models pay per use", "book promotion", "band metronome", "css image transition"]},
     "Authors and readers": {"sites": {"www.bookbub.com": 5, "reedsy.com": 5, "www.royalroad.com": 4, "www.goodreads.com": 4,
                                       "www.thestorygraph.com": 2, "www.wattpad.com": 2, "www.draft2digital.com": 3,
                                       "www.bookfunnel.com": 3, "storyoriginapp.com": 2, "booksprout.com": 2,
@@ -354,7 +366,8 @@ PERSONAS: dict[str, dict[str, float]] = {
         # Objectivism: 22%
         "Objectivism": 0.22,
         # a regular person: 48% (news light: mostly seen in passing)
-        "Everyday": 0.11, "Web 2.0": 0.11, "Wikipedia": 0.07, "Shopping": 0.05, "My own corners": 0.04,
+        "Everyday": 0.09, "Web 2.0": 0.08, "Wikipedia": 0.07, "Shopping": 0.05, "My own corners": 0.04,
+        "Bookmarks": 0.05,
         "Authors and readers": 0.04, "Books": 0.03, "News": 0.02, "Science": 0.01},
     "Developer": {"Technology": 0.6, "Data science": 0.2, "Science": 0.1, "Books": 0.1},
     "Sports fan": {"Sports": 0.7, "Fitness": 0.15, "Movies & TV": 0.15},

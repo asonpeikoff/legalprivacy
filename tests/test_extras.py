@@ -479,3 +479,13 @@ def test_duckduckgo_is_the_main_engine_with_a_little_google_and_the_rest_unless_
     finally:
         engines._ENGINE_HITS.clear()
         engines.configure_search({})
+
+
+def test_bookmarks_theme_is_public_pages_only_and_the_default_mix_still_sums_to_one():
+    from legalprivacy.interests import CATEGORIES, PERSONAS
+    sites = CATEGORIES["Bookmarks"]["sites"]
+    assert "www.parler.com" in sites and max(sites, key=sites.get) == "www.parler.com"     # bookmarked four times
+    for s in sites:
+        assert not any(w in s.lower() for w in ("login", "signin", "sign-in", "account", "admin", "portal", "console", "drive.google"))
+    mix = PERSONAS["Default mix"]
+    assert "Bookmarks" in mix and abs(sum(mix.values()) - 1.0) < 1e-9

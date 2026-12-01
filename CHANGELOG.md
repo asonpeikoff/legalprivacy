@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.26.1
+
+- **More of your own bookmarks in the default persona.** A new "Bookmarks" theme (5% of the Default mix, taken from Everyday and Web 2.0) visits the public pages of 13 sites from your bookmarks, weighted by how often such sites are used (parler.com, bookmarked four times, most). Only home, product or article pages: never an account, sign-in, admin or personal page. Each domain was matched to its bookmark by a search; bookmarks that could not be identified, personal pages, and sites selling prescription drugs without a prescription or pirated content were left out.
+
 ## v2.26.0
 
 - **The noise browser retries a failed start.** "BrowserType.launch: Target page, context or browser has been closed" means Chromium died at launch. The real reason (Playwright's "Browser logs") is now written to the log, and the start is retried: with no window when there is no display, then with no sandbox, no GPU and no shared memory. Settings that work are kept.
