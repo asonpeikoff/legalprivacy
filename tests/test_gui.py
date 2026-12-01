@@ -505,3 +505,12 @@ def test_go_through_every_setting_window(tk_app, monkeypatch, tmp_path):
     btns["Next"].invoke()
     assert saved["tour_at"] == 2                                 # carries on from here next time
     btns["Stop for now"].invoke()
+
+
+def test_lane_result_text_shows_last_result_then_last_error_with_count():
+    import time
+    now = time.time()
+    ln = {"last_result": "success", "last_result_ts": now - 30, "last_error_kept": "boom", "last_error_ts": now - 600,
+          "errors_last_hour": 4}
+    t = L.result_text(ln, now)
+    assert t.startswith("success ") and "30 s ago" in t and "last error: boom" in t and "10 min ago" in t and "4 in the last hour" in t

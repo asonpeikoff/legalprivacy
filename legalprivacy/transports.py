@@ -254,7 +254,7 @@ TOR_BROWSER_HEADERS = {
 
 
 _TOR_ERRORS = [   # SOCKS5 reply codes from Tor, in plain English
-    ("0xf0", "onion address not found — the site is offline or has moved"),
+    ("0xf0", "onion address not found (no hidden-service directory had it) — the site is offline or moved, or Tor could not reach a directory"),
     ("0xf1", "onion address is invalid"), ("0xf2", "onion site didn't respond (introduction failed)"),
     ("0xf3", "onion site didn't respond (rendezvous failed)"), ("0xf4", "onion site requires client authorization"),
     ("0xf5", "onion address is malformed"), ("0xf6", "onion connection timed out — onion sites are often slow"),

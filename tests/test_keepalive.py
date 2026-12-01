@@ -340,3 +340,32 @@ def test_a_restart_whose_start_fails_is_never_mistaken_for_an_end(tmp_path, monk
         assert c._keepalive.tick() == "restarted" and c.running
     finally:
         c.stop(quitting=True)
+
+
+def test_no_hsdir_errors_for_several_sites_trigger_fresh_circuits_then_a_restart():
+    r = _runner({})
+    calls = []
+    r.on_tor_trouble = calls.append
+    now = [1000.0]
+    r.clock = lambda: now[0]
+    r._emit = lambda *a, **k: None
+    r._onion_nodesc()
+    assert calls == []                      # one site alone is just a dead site
+    r._onion_nodesc()
+    assert calls == [1]                     # two different sites in a row: new circuits
+    for _ in range(3):
+        r._onion_nodesc()
+    assert calls == [1]                     # not again within 90 s
+    now[0] += 100
+    r._onion_nodesc()
+    assert calls == [1, 2]                  # still failing: restart Tor
+
+
+def test_a_lane_keeps_its_last_error_after_a_later_success():
+    from legalprivacy.scheduler import Lane
+    ln = Lane.__new__(Lane)
+    ln.last_result_ok = ln.last_result_ts = ln.err_kept = ln.err_kept_ts = None
+    ln.err_times = []
+    ln.note_result(False, "timed out")
+    ln.note_result(True)
+    assert ln.last_result_ok is True and ln.err_kept == "timed out" and len(ln.err_times) == 1
