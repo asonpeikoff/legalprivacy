@@ -2217,6 +2217,44 @@ class Controller:
         self.stop()
         self.start(reason="it looked stuck (keep-alive)")
 
+    def tor_probe(self, tries: int = 2, ready_wait: float = 120.0) -> bool:
+        """Load one onion page through Tor right now (the keep-alive ladder's test page; it ignores the pacing and the
+        budgets). Tries up to `tries` different sites. True if one answered; onion-to-onion redirects are followed,
+        anything that leaves the onion network is refused, the same as the lane does."""
+        import urllib.parse as up
+
+        import requests
+
+        from .onion import BUILTIN_ONION_SEEDS, is_banned_onion, is_onion_url
+        tm = self.tor
+        if tm is None:
+            return False
+        end = time.time() + ready_wait
+        while not tm.ready and time.time() < end:        # a restart is under way: wait for Tor
+            time.sleep(2)
+        if not tm.ready:
+            return False
+        proxies = {"http": f"socks5h://probe:{random.random():.12f}@{tm.socks_addr}",
+                   "https": f"socks5h://probe:{random.random():.12f}@{tm.socks_addr}"}
+        pool = [u for _n, u in BUILTIN_ONION_SEEDS if not is_banned_onion(u)]
+        random.shuffle(pool)
+        for url in pool[:max(1, tries)]:
+            try:
+                for _hop in range(4):
+                    r = requests.get(url, proxies=proxies, timeout=45, allow_redirects=False)
+                    if 300 <= r.status_code < 400 and r.headers.get("Location"):
+                        url = up.urljoin(url, r.headers["Location"])
+                        if not is_onion_url(url) or is_banned_onion(url):
+                            break                       # leaves the onion network: refused
+                        continue
+                    if r.status_code < 400:
+                        self.log.info("tor", f"Test page loaded ({up.urlparse(url).hostname[:10]}\u2026 {r.status_code}).")
+                        return True
+                    break
+            except Exception as exc:
+                self.log.info("tor", f"Test page did not load: {str(exc)[:80]}")
+        return False
+
     def _tor_trouble(self, level: int) -> None:
         """Many onion visits failed in a row. Level 1: ask Tor for fresh circuits. Level 2: restart Tor, if this app runs it.
         The noise itself carries on either way (a dead onion site is no reason to stop)."""

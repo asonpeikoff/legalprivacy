@@ -278,7 +278,9 @@ def run_status(state: dict) -> tuple[str, str]:
 
 
 def alarm_text(alarm: dict) -> str:
-    """The red bar while the noise is down when it should be running."""
+    """The red bar while the noise is down when it should be running (or no Tor page has loaded for 15 minutes)."""
+    if alarm.get("message"):
+        return alarm["message"]
     why = (alarm.get("reason") or "The noise is not running.").rstrip(".")
     nxt = alarm.get("next_try") or 0
     return (f"⚠  {why}. Bringing it back by itself" + (f" (next try in {nxt:.0f} s)." if nxt >= 1 else "…")

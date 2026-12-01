@@ -204,30 +204,92 @@ class _TorLane:
     budgets = {"onion": _Budget()}
 
 
-def test_tor_that_is_connected_but_not_working_gets_fresh_circuits_then_a_restart():
-    from legalprivacy.keepalive import TOR_FAILING_SECONDS as FAIL
+def _ladder_setup(probe_ok=False):
+    from legalprivacy import keepalive as K
     r = _runner({})
     r.lanes = list(r.lanes) + [_TorLane()]
     r.hour_target = 5.0
-    r.onion_streak = 3                                            # visits are being tried and failing
-    r.last_onion_ok = r.started_at = time.time() - 3600   # it has run for an hour and nothing worked
-    r.hit_log.append({"ts": time.time() + 3600})                 # failed visits are still being sent
+    wall = [1_000_000.0]
+    r.started_at = r.last_onion_ok = wall[0]
+    r.last_beat = wall[0]
     ctl = _Ctl(r)
-    levels = []
-    ctl._tor_trouble = levels.append
+    ctl.tor = type("T", (), {"state": "ready"})()
+    steps, probes = [], []
+    ctl._tor_trouble = steps.append
+
+    def probe():
+        probes.append(wall[0])
+        return probe_ok
+    ctl.tor_probe = probe
+    ctl.log = _Log() if "_Log" in globals() else ctl.log
     now = [10_000.0]
-    ka = KeepAlive(ctl, clock=lambda: now[0])
-    r.last_beat = time.time()
-    assert ka.tick() == "tor" and levels == [1]
-    now[0] += 60
-    assert ka.tick() is None and levels == [1]                  # not again at once
-    now[0] += FAIL
-    r.last_beat = time.time()
-    assert ka.tick() == "tor" and levels == [1, 2]              # still idle: restart Tor
-    r.last_onion_ok = time.time()                                # an onion visit worked: all clear
-    now[0] += FAIL + 60
-    r.last_beat = time.time()
-    assert ka.tick() is None and ka._tor_nudges == 0
+    ka = K.KeepAlive(ctl, clock=lambda: now[0])
+    ka.wall = lambda: wall[0]
+
+    ka.tick()                                                       # the watchdog is already ticking before the quiet starts
+
+    def advance(sec):
+        while sec > 60:                                             # ticks come every few seconds, never a gap that looks like sleep
+            wall[0] += 60
+            now[0] += 60
+            sec -= 60
+            r.last_beat = wall[0]
+            ka.tick()
+        wall[0] += sec
+        now[0] += sec
+        r.last_beat = wall[0]
+        ka.tick()
+        for t in __import__("threading").enumerate():          # let a test-page thread finish
+            if t.name == "tor-probe":
+                t.join(2)
+        ka.tick()
+    return ka, r, ctl, steps, probes, advance, wall
+
+
+def test_the_tor_ladder_tests_then_new_identity_then_restart_then_alarms_at_15_minutes():
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=False)
+    advance(4 * 60)
+    assert not probes and not steps and ka.alarm() is None
+    advance(70)                                                     # 5 min: one test page, pacing or not
+    assert len(probes) == 1 and not steps
+    advance(3 * 60)                                                 # 8 min: new identity
+    assert steps == [1]
+    advance(30)                                                     # then a test page
+    assert len(probes) == 2
+    advance(2 * 60 + 40)                                            # 11+ min: full restart
+    assert steps == [1, 2]
+    advance(60)
+    assert len(probes) == 3 and ka.alarm() is None                  # still under 15 minutes
+    advance(4 * 60)                                                 # 15+ min: the alarm
+    al = ka.alarm()
+    assert al and al["kind"] == "tor" and "No Tor page has loaded" in al["message"]
+    advance(11 * 60)                                                # still nothing: it restarts again
+    assert steps.count(2) >= 2 and ka.alarm()
+
+
+def test_a_successful_test_page_or_visit_clears_the_ladder_and_the_alarm():
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=True)
+    advance(5 * 60 + 5)
+    assert len(probes) == 1 and steps == []                         # the test page worked: nothing else is done
+    assert r.last_onion_ok == wall[0] and ka.alarm() is None
+    ka2, r2, ctl2, steps2, probes2, advance2, wall2 = _ladder_setup(probe_ok=False)
+    advance2(16 * 60)
+    assert ka2.alarm()
+    r2.last_onion_ok = wall2[0]                                     # a normal visit loaded
+    advance2(5)
+    assert ka2.alarm() is None
+
+
+def test_no_ladder_or_alarm_while_no_onion_pages_are_expected():
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup()
+    r.hour_target = 0                                               # nothing planned this hour
+    advance(30 * 60)
+    assert not probes and not steps and (ka.alarm() or {}).get('kind') != 'tor'
+    lane = next(ln for ln in r.lanes if ln.name == "tor")
+    lane.budgets["onion"].spent = lane.budgets["onion"].per_day     # the day's onion allowance is used up: not a fault
+    r.hour_target = 5.0
+    advance(30 * 60)
+    assert not probes and (ka.alarm() or {}).get('kind') != 'tor'
 
 
 def _controller(tmp_path, monkeypatch):

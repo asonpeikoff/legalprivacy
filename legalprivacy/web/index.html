@@ -1248,8 +1248,8 @@ document.addEventListener('click',()=>{if(alarmAudio&&alarmAudio.c.state==='susp
 function renderAlarm(s){
   const a=s&&s.alarm,bar=$('#alarmBar');bar.hidden=!a;document.body.classList.toggle('alarming',!!a);
   if(a){const why=(a.reason||'The noise is not running.').replace(/\.$/,'');
-    $('#alarmTx').textContent=`${why}. Bringing it back by itself${a.next_try>=1?' (next try in '+Math.round(a.next_try)+' s)':'…'} This goes away once it is sending again.`;
-    document.title=(Date.now()/1000|0)%2?'⚠ NOISE STOPPED · legalPrivacy':'legalPrivacy'}
+    $('#alarmTx').textContent=a.message||`${why}. Bringing it back by itself${a.next_try>=1?' (next try in '+Math.round(a.next_try)+' s)':'…'} This goes away once it is sending again.`;
+    document.title=(Date.now()/1000|0)%2?(a.kind==='tor'?'⚠ NO TOR PAGE · legalPrivacy':'⚠ NOISE STOPPED · legalPrivacy'):'legalPrivacy'}
   else if(alarmWas){document.title='legalPrivacy';alarmMuted=false;$('#alarmMute').textContent='Silence sound'}
   alarmSound(!!a);alarmWas=!!a}
 
