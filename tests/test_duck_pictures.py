@@ -72,11 +72,11 @@ def test_a_picture_is_attached_only_through_a_file_button_that_the_page_has():
     assert b._attach_picture(_Page(0)) is False                    # no file button: nothing is invented
 
 
-def test_the_chat_noise_is_on_by_default_and_a_heavy_user():
+def test_the_chat_noise_is_off_by_default_for_now_but_a_heavy_user_when_switched_on():
     from legalprivacy.config import Profile
     from legalprivacy.scheduler import Runner
     ex = Profile(name="d").extras
-    assert ex.duck_chat is True and ex.duck_images is True
+    assert ex.duck_chat is False and ex.duck_images is True      # off for now: duck.ai is visited like any other site
     assert Runner.DUCK_AI_CHANCE >= 0.5
 
 

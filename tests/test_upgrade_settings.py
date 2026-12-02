@@ -49,7 +49,7 @@ def test_starting_from_the_defaults_keeps_history_and_your_own_data_and_backs_up
     nick = c.profile.relay.nickname
     r = c.resolve_upgrade(False)
     p = c.profile
-    assert p.extras.typos is False and p.extras.duck_chat is True                   # options: defaults again
+    assert p.extras.typos is False and p.extras.duck_chat is False                  # options: defaults again
     assert p.mylist.sites == ["example.org"] and p.mylist.weights == {"example.org": 7}
     assert p.transports["tor"].bridges and p.relay.nickname == nick
     assert c.app["ml_history"] == [{"at": 1, "score": 0.5}]                         # history stays
@@ -115,3 +115,13 @@ def test_switching_duck_chat_off_now_sticks_across_restarts(tmp_path, monkeypatc
     c.apply_config({"extras": {"duck_chat": False}})
     assert "migrated_defaults_v4" in controller_mod.APP_DEFAULTS
     assert Controller(str(path)).profile.extras.duck_chat is False
+
+
+def test_duck_chat_is_moved_off_once_and_then_stays_as_you_set_it():
+    from legalprivacy.config import Profile
+    from legalprivacy.controller import move_old_defaults_v8
+    p = Profile(name="d")
+    p.extras.duck_chat = True
+    assert move_old_defaults_v8(p) and p.extras.duck_chat is False
+    p.extras.duck_chat = True                                   # switched on again by you: the move does not run again
+    assert p.extras.duck_chat is True

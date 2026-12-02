@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.26.2
+
+- **SecureDrop newsroom sites join the Tor list.** 19 landing pages from the official SecureDrop directory (securedrop.org, run by Freedom of the Press Foundation): The Guardian, The New York Times, The Washington Post, ProPublica, Der Spiegel, CBC, Bloomberg, the Financial Times and others. Pages are only opened, never submitted to, and each is picked about a quarter as often as an ordinary site on the list. Individual journalists and leak or whistleblower services in that directory are left out. All 19 addresses pass the v3 checksum; none was fetched over Tor from the build machine.
+- **duck.ai chats are off for now** (the chat method does not work yet): duck.ai is visited like any other site. An install that had the chat switched on is moved off once; switching "Chat noise on duck.ai" on again in Settings keeps it on. The test that drove the chat in a real browser was removed.
+
 ## v2.26.1
 
 - **More of your own bookmarks in the default persona.** A new "Bookmarks" theme (5% of the Default mix, taken from Everyday and Web 2.0) visits the public pages of 13 sites from your bookmarks, weighted by how often such sites are used (parler.com, bookmarked four times, most). Only home, product or article pages: never an account, sign-in, admin or personal page. Each domain was matched to its bookmark by a search; bookmarks that could not be identified, personal pages, and sites selling prescription drugs without a prescription or pirated content were left out.
