@@ -132,6 +132,15 @@ def move_old_defaults_v6(profile) -> list[str]:
     return [f"DNS: mix, {round(float(profile.dns.system_share) * 100)}% on your normal DNS"]
 
 
+def move_old_defaults_v8(profile) -> list[str]:
+    """duck.ai chats are off for now (the chat method does not work yet): duck.ai is visited like any other site. Moves once;
+    switch "Chat noise on duck.ai" on again in Settings and it stays on."""
+    if profile.extras.duck_chat:
+        profile.extras.duck_chat = False
+        return ["chat noise on duck.ai: off for now (duck.ai is visited like any other site)"]
+    return []
+
+
 def move_old_defaults_v7(profile) -> list[str]:
     """The recommended secure resolvers changed (Nov 2026): only OpenNIC servers with no logs, DNSSEC and DNSCrypt, DoH and
     DoT, and the app can now use them encrypted. A saved copy of the old list, unchanged, moves to the new one once."""
@@ -340,6 +349,9 @@ class Controller:
             if not self.app.get("migrated_defaults_v7"):
                 self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v7(self.profile)
                 self.app["migrated_defaults_v7"] = True
+            if not self.app.get("migrated_defaults_v8"):
+                self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v8(self.profile)
+                self.app["migrated_defaults_v8"] = True
             if not self.app.get("migrated_anon_off"):
                 tor = self.profile.transports.get("tor")
                 if tor is not None and tor.anon_os == "auto":

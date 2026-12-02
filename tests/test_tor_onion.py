@@ -362,3 +362,17 @@ def test_every_builtin_seed_is_a_valid_v3_address_and_the_list_has_no_duplicates
     urls = [u for _n, u in BUILTIN_ONION_SEEDS]
     assert all(is_onion_url(u) for u in urls)
     assert len({u.split("//")[1].split("/")[0] for u in urls}) == len(urls)
+
+
+def test_securedrop_newsroom_sites_are_listed_but_picked_rarely():
+    import random
+    from collections import Counter
+
+    from legalprivacy.onion import BUILTIN_ONION_SEEDS, LOW_WEIGHT_NAME_PREFIX, OnionTargetFactory, is_onion_url
+    sd = {u for n, u in BUILTIN_ONION_SEEDS if n.startswith(LOW_WEIGHT_NAME_PREFIX)}
+    assert len(sd) >= 15 and all(is_onion_url(u) for u in sd)
+    f = OnionTargetFactory(random.Random(3))
+    n = Counter(f.make().url in sd for _ in range(6000))
+    others = len(BUILTIN_ONION_SEEDS) - len(sd)
+    expected = len(sd) * 0.25 / (len(sd) * 0.25 + others)
+    assert abs(n[True] / 6000 - expected) < 0.03                    # about a quarter of an ordinary site's share each
