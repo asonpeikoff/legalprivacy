@@ -143,7 +143,9 @@ def test_launcher_prints_the_dashboard_link_and_the_start_script_can_install_a_s
     svc = sh.split("install_service() {", 1)[1].split("\n}\n", 1)[0]
     assert "systemctl restart legalprivacy.service" in svc and "show_url" in svc     # it restarts and prints the link
     upd = sh.split("  --update)", 1)[1].split(";;", 1)[0]
-    assert upd.index("git pull --ff-only") < upd.index("--service")
+    assert upd.index("pull --ff-only") < upd.index("--service")
+    assert "URL=$(public_url)" in upd and "GIT_TERMINAL_PROMPT=0" in upd                 # never a login
+    assert 'echo "https://github.com/${u#git@github.com:}"' in sh
 
 
 def test_health_recommends_bridges_but_never_tor_dns(tmp_path, monkeypatch):
