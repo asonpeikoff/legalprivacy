@@ -700,6 +700,16 @@ class SettingsTab(Tab):
                      "downloads it, checks its SHA-256 against the digest GitHub publishes for that file, swaps it in (the old one "
                      "is kept as .previous) and restarts on it. The Tor the app runs is kept current the same way (signature "
                      "checked). Off for pip and git copies, which keep the update notice.")
+        self.f_check(c, "update_check", "Check GitHub for a newer legalPrivacy",
+                     "On by default. Asks GitHub when the app opens and every six hours whether a newer version is out, "
+                     "and shows a notice on the Dashboard when one is. It sends nothing about you, needs no GitHub account "
+                     "and installs nothing by itself.")
+        r = c.row()
+        self.b_upd = self.app.btn(r, "Check for updates now", "refresh", "secondary", self._check_updates,
+                                  "Asks GitHub right now. Sends nothing about you and installs nothing.")
+        self.b_upd.pack(side="left")
+        self.upd_msg = c.lbl(r, "", True)
+        self.upd_msg.pack(side="left", padx=8)
         self.f_check(c, "alarm", "Alarm when the noise stops",
                      "On by default. While the noise is down when it should be running, the window flashes red and beeps "
                      "until it is back. The app brings the noise back by itself either way.")
@@ -817,6 +827,19 @@ class SettingsTab(Tab):
                                      "(modelled from release age, not measured).")
         self.ua_applies.configure(text=d.get("applies_to", ""))
         self._set_ua_pin(self.app.ctl.profile.identity.ua_pin)
+
+    def _check_updates(self) -> None:
+        self.b_upd.state(["disabled"])
+        self.upd_msg.configure(text="Checking GitHub…")
+
+        def done(u):
+            self.b_upd.state(["!disabled"])
+            self.upd_msg.configure(text=L.update_line(u))
+
+        def error(exc):
+            self.b_upd.state(["!disabled"])
+            self.upd_msg.configure(text=f"Could not check: {exc}")
+        self.app.work(self.app.ctl.update_check, done=done, error=error)
 
     def update_state(self, st: dict) -> None:
         dns = st.get("dns") or {}

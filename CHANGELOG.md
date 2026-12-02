@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Check for updates from the Dashboard.** A "Check for updates" button on the Dashboard (Quick controls) asks GitHub right away and says the answer next to it: up to date, a newer version is out, or why it could not check. The desktop app now has it too, with the same notice when a newer version exists and "Check for updates now" in Settings > General. The automatic check (when the app opens and every six hours) is unchanged: it uses GitHub's public API, needs no account or Git credentials, sends nothing about you and installs nothing.
+
 - **`./start-legalprivacy.sh --update` never needs a GitHub login.** It always pulls over public HTTPS, even from a copy cloned with an SSH address (`git@github.com:…`), so "Permission denied (publickey)" can no longer stop an update.
 
 - **Your own activity: two choices now.** By default the noise keeps your total traffic steady: the more you use the connection, the less noise, and the reverse, with timing still random. The other choice ignores you. "Mostly when I'm active" (it showed when you were away) and "Pause while I'm busy" are gone; a saved choice of either becomes the new default.

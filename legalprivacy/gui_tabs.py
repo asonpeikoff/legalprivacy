@@ -62,6 +62,21 @@ class DashboardTab(Tab):
         ttk.Label(head, textvariable=self.state_var, style="H1.TLabel").grid(row=0, column=0, sticky="w")
         self.now = Banner(head, L.now_text(None), "off", host=head)
         self.now.grid(row=0, column=1, sticky="ew", padx=(16, 0))
+        # A newer version: shown only while one exists (the check runs at start-up and every six hours)
+        self.upd_banner = Banner(head, "", "warn", host=head)
+        self.upd_banner.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.upd_banner.grid_remove()
+        qa = ttk.Frame(head)
+        qa.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.quick = qa
+        self.b_upd = app.btn(qa, "Check for updates", "refresh", "secondary", self.check_updates,
+                             "Asks GitHub whether a newer legalPrivacy is out. Sends nothing about you and installs nothing.")
+        self.b_upd.pack(side="left")
+        self.b_upd_install = app.btn(qa, "Install and restart", None, "primary", self.install_update,
+                                     "Downloads the newer version, checks it, swaps it in and restarts on it.")
+        self.upd_var = tk.StringVar(value="")
+        self._upd_at = 0.0
+        ttk.Label(qa, textvariable=self.upd_var, style="Muted.TLabel").pack(side="left", padx=(10, 0))
 
         kp = ttk.Frame(f)
         kp.grid(row=1, column=0, sticky="ew")
@@ -236,6 +251,49 @@ class DashboardTab(Tab):
         self.rand_msg.configure(text=F.rand_text(v))
         self.app.edited()
 
+    def check_updates(self) -> None:
+        self.b_upd.state(["disabled"])
+        self.upd_var.set("Checking GitHub…")
+
+        def done(u):
+            self.b_upd.state(["!disabled"])
+            self._upd_at = max(self._upd_at, float(u.get("at") or time.time()))
+            self._show_update(u)
+
+        def error(exc):
+            self.b_upd.state(["!disabled"])
+            self.upd_var.set(f"Could not check: {exc}")
+        self.app.work(self.app.ctl.update_check, done=done, error=error)
+
+    def install_update(self) -> None:
+        self.b_upd_install.state(["disabled"])
+        self.upd_var.set("Downloading the new version and checking it…")
+
+        def done(_r):
+            self.upd_var.set("Installed. The app is restarting on the new version.")
+
+        def error(exc):
+            self.b_upd_install.state(["!disabled"])
+            self.upd_var.set(f"Could not install it: {exc}")
+        self.app.work(self.app.ctl.update_install, done=done, error=error)
+
+    def _show_update(self, u: dict | None) -> None:
+        if not u:
+            return
+        self._upd_at = max(self._upd_at, float(u.get("at") or 0))
+        self.upd_var.set(L.update_line(u))
+        notice = L.update_notice(u)
+        if notice:
+            self.upd_banner.configure(text=notice)
+            self.upd_banner.grid()
+        else:
+            self.upd_banner.grid_remove()
+        if u.get("status") == "behind" and u.get("can_install"):
+            if not self.b_upd_install.winfo_ismapped():
+                self.b_upd_install.pack(side="left", padx=(6, 0), after=self.b_upd)
+        else:
+            self.b_upd_install.pack_forget()
+
     def test_hit(self) -> None:
         self.app.work(self.app.ctl.test_once, done=lambda _r: self.app.flash("Sent one test hit; see Requests."))
 
@@ -273,6 +331,9 @@ class DashboardTab(Tab):
     def update_state(self, st: dict) -> None:
         kind, text = L.run_status(st)
         self.state_var.set(text)
+        u = st.get("update") or {}
+        if not self.b_upd.instate(["disabled"]) and float(u.get("at") or 0) >= self._upd_at:
+            self._show_update(u)                       # an older answer still on its way never hides a newer one
         if st.get("mix") and not self.nudge_busy:
             self._show_nudge(st["mix"])
         lanes = st.get("lanes") or []

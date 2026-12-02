@@ -514,3 +514,25 @@ def test_lane_result_text_shows_last_result_then_last_error_with_count():
           "errors_last_hour": 4}
     t = L.result_text(ln, now)
     assert t.startswith("success ") and "30 s ago" in t and "last error: boom" in t and "10 min ago" in t and "4 in the last hour" in t
+
+
+def test_check_for_updates_answers_on_the_dashboard_and_in_settings(tk_app):
+    app = tk_app
+    dash = next(t for t in app.tabs if type(t).__name__ == "DashboardTab")
+    sett = next(t for t in app.tabs if hasattr(t, "_check_updates"))
+    app.work = lambda fn, done=None, error=None: done and done(fn())          # run inline for the test
+    real = app.ctl.update_check
+    app.ctl.update_check = lambda: real(lambda v: {"status": "behind", "behind_by": 2, "how": "git pull"})
+    dash.check_updates()
+    app.pump_for(0.2)
+    assert "A newer version is out" in dash.upd_var.get() and dash.upd_banner.winfo_ismapped()
+    assert "git pull" in dash.upd_banner.cget("text") and not dash.b_upd_install.winfo_ismapped()
+    sett._check_updates()
+    assert "A newer version is out" in sett.upd_msg.cget("text")
+    dash._show_update({"version": "2.0", "status": "behind", "can_install": True, "latest_version": "2.1"})
+    app.root.update()
+    assert dash.b_upd_install.winfo_ismapped()
+    dash._show_update({"version": "2.1", "status": "current"})
+    app.root.update()
+    assert not dash.upd_banner.winfo_ismapped() and not dash.b_upd_install.winfo_ismapped()
+    assert dash.upd_var.get().startswith("2.1 · Up to date.")

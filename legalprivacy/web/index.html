@@ -458,8 +458,10 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
       <button id="qDefSave" title="Remember the settings you have right now, so My settings can bring them back later.">Save these as my settings</button>
       <button id="qSetup" title="Go through the first-time questions again: how much noise, Tor, and starting automatically.">Setup questions…</button>
       <span class="sp"></span>
+      <button id="qUpd" title="Asks GitHub whether a newer legalPrivacy is out. Sends nothing about you and installs nothing.">Check for updates</button>
       <button id="bTest" title="Sends one noise request right now and shows it in Requests.">Send a test visit</button>
     </div>
+    <div class="small mute" id="qUpdTx" aria-live="polite"></div>
     <div class="row qlinks"><b class="small mute">Go to:</b>
       <button data-go="set" title="Change how much noise, when, and what kind">Settings</button>
       <button data-go="tor" title="Tor, bridges and your relay">Tor</button>
@@ -763,7 +765,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <label class="chk"><input type="checkbox" id="sAlarm"><span><b>Alarm when the noise stops</b> (on by default) — while the noise is down when it should be running, this page flashes red and makes a whining sound until it is back. The app brings the noise back by itself either way.</span></label>
     <label class="chk"><input type="checkbox" id="sKeepUpd"><span><b>Keep my settings when legalPrivacy updates</b> (off by default) — after an update (a new version, or a git pull that changed the code) the app asks whether to keep your settings; with this off, no answer in 3 minutes means everything goes back to the new defaults (your old settings are saved as a backup file; traffic history, My List, sign-ins and the relay's identity are always kept). Tick it to keep them without being asked.</span></label>
     <div class="row"><button id="sResetAll" class="danger" title="Put every setting back to its default. Your list, sign-ins and the relay's identity are kept.">Reset all settings to defaults…</button> <span class="small mute">Asks first. Your list, sign-ins and the relay's identity are kept; Tor DNS goes off.</span></div>
-    <label class="chk"><input type="checkbox" id="sUpd"><span>Check GitHub for a newer legalPrivacy when it opens, and twice a day (sends nothing about you) <button id="updNow" class="small" type="button">Check now</button> <span class="small mute" id="updInfo"></span></span></label>
+    <label class="chk"><input type="checkbox" id="sUpd"><span><b>Check GitHub for a newer legalPrivacy</b> (on by default) — when the app opens and every six hours; a notice shows on the Dashboard when one is out. It sends nothing about you, needs no GitHub account and installs nothing by itself. <button id="updNow" class="small" type="button">Check for updates now</button> <span class="small mute" id="updInfo"></span></span></label>
     <label class="chk"><input type="checkbox" id="sClearLogs"><span>Each time noise starts, clear App log and Requests entries older than <input type="number" id="sKeepDays" min="0" max="365" style="width:60px"> days <span class="mute">(recommended, default: 7; 0 clears everything)</span>. They're kept in memory only and always cleared when legalPrivacy quits.</span></label>
     <details style="margin-top:8px"><summary class="small"><b>Testing only</b></summary>
       <div class="row">Time compression <input type="number" id="sScale" step="0.5" min="0.01" style="width:90px">× <span class="small mute">leave at 1 for real use. Makes every wait this many times shorter, to watch a day's behaviour quickly. It does not change how much noise an hour: the level does.</span></div></details>
@@ -1800,8 +1802,11 @@ async function updRefresh(check){try{const u=await api(check?'/api/update/check'
   $('#updInstall').hidden=!(u.status==='behind'&&u.can_install);
   if(u.status==='behind')$('#updTx').textContent=u.can_install?`A newer legalPrivacy is available${u.latest_version?` (${u.latest_version})`:''}. Install it now: the app restarts by itself and this page reloads.`:'A newer legalPrivacy is available'+(u.behind_by?` (${u.behind_by} update${u.behind_by===1?'':'s'} ahead of yours)`:'')+(u.latest_message?`: “${u.latest_message}”`:'')+(u.how?'. To update, run: '+u.how:'. Download it from GitHub.');
   if(u.status!=='behind'&&u.error)$('#updTx').textContent=u.error+'. The app tries again every six hours.';
-  const t=u.status==='current'?'Up to date.':u.status==='behind'?'A newer version is out.':(u.error||'Not checked yet.');
-  $('#updInfo').textContent=`${u.version} · ${t}`;return u}catch(e){$('#updInfo').textContent=e.message}}
+  $('#updInfo').textContent=updLine(u);if(check||$('#qUpdTx').textContent)$('#qUpdTx').textContent=updLine(u);return u}catch(e){$('#updInfo').textContent=e.message;if(check)$('#qUpdTx').textContent='Could not check: '+e.message}}
+function updLine(u){const t=u.status==='current'?'Up to date.':u.status==='behind'?`A newer version is out${u.latest_version?` (${u.latest_version})`:''}.`:(u.error?u.error+'.':'Not checked yet.');
+  const when=u.at&&(u.status==='current'||u.status==='behind')?` Checked ${new Date(u.at*1000).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit',hour12:true})}.`:'';
+  return `${u.version} · ${t}${when}`}
+$('#qUpd').onclick=async()=>{const b=$('#qUpd');b.disabled=true;$('#qUpdTx').textContent='Checking GitHub…';await updRefresh(true);b.disabled=false};
 $('#updGo').onclick=async()=>{const u=await updRefresh(true);toast(!u?'Could not check.':u.status==='behind'?'A newer version is available.':u.error?u.error:'You have the newest version.',!!(u&&u.error))};
 $('#updNow').onclick=async()=>{await updRefresh(true)};
 $('#updInstall').onclick=async()=>{const btn=$('#updInstall');btn.disabled=true;
