@@ -229,7 +229,19 @@ case "${1:-}" in
   --update)
     if [ -d .git ]; then
       echo "Getting the newest version…"
-      git pull --ff-only || { echo "git pull did not work (see above). Nothing was restarted."; exit 1; }
+      # Always over public HTTPS: the repository is public, so an update never needs a GitHub login or SSH key,
+      # even when this copy was cloned with git@github.com:… (whose key the service or a new terminal may not have).
+      URL=$(git remote get-url origin 2>/dev/null)
+      case "$URL" in
+        git@github.com:*) URL="https://github.com/${URL#git@github.com:}" ;;
+        ssh://git@github.com/*) URL="https://github.com/${URL#ssh://git@github.com/}" ;;
+        https://github.com/*|http://github.com/*) ;;
+        *) URL="https://github.com/asonpeikoff/legalprivacy.git" ;;
+      esac
+      BR=$(git rev-parse --abbrev-ref HEAD 2>/dev/null); [ "$BR" = HEAD ] && BR=master
+      GIT_TERMINAL_PROMPT=0 git -c credential.helper= pull --ff-only "$URL" "$BR" \
+        || { echo "git pull did not work (see above). Nothing was restarted."; exit 1; }
+      git update-ref "refs/remotes/origin/$BR" HEAD 2>/dev/null   # so "git status" does not say you are behind
     fi
     # Run again on the new script, so its new requirements check and service file are the ones used.
     if has_service || [ -f "$OLD_UNIT" ]; then exec "$DIR/start-legalprivacy.sh" --service; fi

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`./start-legalprivacy.sh --update` never needs a GitHub login.** It always pulls over public HTTPS, even from a copy cloned with an SSH address (`git@github.com:…`), so "Permission denied (publickey)" can no longer stop an update.
+
 - **Your own activity: two choices now.** By default the noise keeps your total traffic steady: the more you use the connection, the less noise, and the reverse, with timing still random. The other choice ignores you. "Mostly when I'm active" (it showed when you were away) and "Pause while I'm busy" are gone; a saved choice of either becomes the new default.
 
 - **Privacy score, real resolver, public IP, real IP alarm.** "Is it working?" now starts with a privacy score (like Kodachi's). Instead of your router's LAN address it shows the resolver that really answers your lookups, its external IP and who runs it, and flags a government network or your own provider. Settings → DNS shows it too, with your public IP. New IPv6 privacy check. While Tor is up, an alarm goes off if Tor ever shows your real IP.
