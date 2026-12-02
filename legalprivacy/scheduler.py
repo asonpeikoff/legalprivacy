@@ -354,25 +354,24 @@ class Runner:
         if ex is None or ex.activity == "off":
             return False
         if not hasattr(self, "_netwatch"):
-            from .netwatch import NetWatch
+            from .netwatch import Balancer, NetWatch
             self._netwatch, self._nw_next, self._nw_bytes, self._nw_said = NetWatch(), 0.0, 0, ""
+            self._balancer, self._nw_at = Balancer(), time.monotonic()
         now = time.monotonic()
         if now >= self._nw_next:
-            self._netwatch.sample(self.bytes_today - self._nw_bytes)
-            self._nw_bytes, self._nw_next = self.bytes_today, now + 15
+            noise = self.bytes_today - self._nw_bytes
+            self._netwatch.sample(noise)
+            if hasattr(self, "_balancer"):
+                self._balancer.update(self._netwatch.rate_kbps, noise * 8 / 1000 / max(0.5, now - self._nw_at))
+            self._nw_bytes, self._nw_next, self._nw_at = self.bytes_today, now + 15, now
         nw = self._netwatch
-        if ex.activity == "backoff" and nw.rate_kbps > ex.busy_kbps:
-            if self._nw_said != "busy":
-                self._emit("info", "scheduler", f"You're using the connection ({nw.rate_kbps:.0f} kbit/s): "
-                                                "pausing noise until it quietens.")
-                self._nw_said = "busy"
-            self.sleep_fn(30.0)
-            return True
-        if ex.activity == "follow" and nw.idle_for() > 600 and self.rng.random() < 0.8:
-            if self._nw_said != "idle":
-                self._emit("info", "scheduler", "You've been idle for 10 minutes: noise slows down until you're back.")
-                self._nw_said = "idle"
-            self.sleep_fn(30.0)
+        if ex.activity == "balance" and hasattr(self, "_balancer") and self.rng.random() < self._balancer.skip:
+            if self._nw_said != "balance":
+                self._emit("info", "scheduler", f"You're using the connection ({nw.rate_kbps:.0f} kbit/s): less noise, "
+                                                "so your total traffic stays the same.")
+                self._nw_said = "balance"
+            lo, hi = getattr(self, "_pace", None) or (5.0, 15.0)
+            self.sleep_fn(self.rng.uniform(lo, hi))
             return True
         self._nw_said = ""
         return False

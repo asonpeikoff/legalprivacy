@@ -51,7 +51,7 @@ FIELDS: dict[str, tuple[tuple, str]] = {
     "interest_days": (("extras", "interest_rotate_days"), "int"),
     "interest_share": (("extras", "interest_share"), "pct"), "interest_list": (("extras", "interest_list"), "raw"),
     "household": (("extras", "household"), "bool"), "household_size": (("extras", "household_size"), "int"),
-    "activity": (("extras", "activity"), "str"), "busy_kbps": (("extras", "busy_kbps"), "int"),
+    "activity": (("extras", "activity"), "str"),
     "metrics": (("extras", "metrics"), "bool"), "search_engines": (("extras", "search_engines"), "raw"),
     "q_live": (("queries", "live"), "bool"), "q_dataset": (("queries", "dataset"), "bool"),
     "q_builtin": (("queries", "builtin"), "bool"), "q_words": (("queries", "words"), "bool"),
