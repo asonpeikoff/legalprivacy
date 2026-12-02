@@ -49,7 +49,7 @@ def wipe_old_log_files() -> None:
             pass
 
 
-APP_DEFAULTS = {"migrated_ason": False, "migrated_share": False, "migrated_tb_lane": False, "migrated_cookie_day": False, "observe": True, "update_check": True, "auto_update": True, "autostart": True, "open_browser": True, "port": 8765, "intensity": "normal",
+APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": False, "migrated_tb_lane": False, "migrated_cookie_day": False, "observe": True, "update_check": True, "auto_update": True, "autostart": True, "open_browser": True, "port": 8765, "intensity": "normal",
                 "auto_refresh_sources": False,   # off: use the snapshot shipped with the app (no lookups)
                 "ml_auto": False, "ml_history": [],
                 "clear_logs_on_restart": True,   # on start, clear App log and Requests entries older than…
@@ -186,6 +186,7 @@ def move_old_defaults_v4(profile) -> list[str]:
 
 
 MIX_HOLD_S = 2 * 3600        # how long a nudged traffic mix is held exactly as set
+MAX_TRAFFIC_RATE = {"mode": "steady", "level": 10.0, "auto_correct": False}   # what Max traffic sets (see set_max_traffic)
 FILE_MANAGERS = ("xdg-open", "gio", "nautilus", "thunar", "dolphin", "nemo", "caja", "pcmanfm", "pcmanfm-qt")
 
 
@@ -2329,6 +2330,49 @@ class Controller:
                 r.close()
         threading.Thread(target=_go, daemon=True, name="legalprivacy-once").start()
 
+    # ── Max traffic: one press for the most noise the settings allow, a second to go back ─────────────────
+    def max_traffic_status(self) -> dict:
+        mt = self.app.get("max_traffic") or {}
+        return {"on": bool(mt), "since": mt.get("since"), "was": mt.get("was")}
+
+    def set_max_traffic(self, on: bool | None = None) -> dict:
+        """Max traffic, like a car's Max A/C: the amount goes to the top of the slider (10), steady every hour, with
+        "Adjust to my rhythm" and "Your own activity" not holding it back. A second press puts back exactly what was
+        set before. The safety rails stay: daily budgets, the data cap, active hours, low-data mode, polite pacing and
+        the per-engine search limits all still apply, so it is the most noise the settings allow, not unlimited."""
+        cur = self.max_traffic_status()
+        on = (not cur["on"]) if on is None else bool(on)
+        if on == cur["on"]:
+            return dict(cur, note="Max traffic is already " + ("on." if on else "off."))
+        if on:
+            r, ex = self.profile.rate, self.profile.extras
+            was = {"rate": {"mode": r.mode, "level": float(r.level), "auto_correct": bool(r.auto_correct)},
+                   "extras": {"activity": ex.activity}}
+            self.app["max_traffic"] = {"since": time.time(), "was": was}
+            self.apply_config({"rate": dict(MAX_TRAFFIC_RATE), "extras": {"activity": "off"}})
+            self.log.info("app", "Max traffic on: the most noise your settings allow, steady, until you press it again.")
+        else:
+            was = (self.app.get("max_traffic") or {}).get("was") or {}
+            self.app.pop("max_traffic", None)
+            self.apply_config({"rate": dict(was.get("rate") or {}), "extras": dict(was.get("extras") or {})})
+            self.log.info("app", "Max traffic off: your own amount of noise is back.")
+        if self.running:
+            self.reapply()
+        out = self.max_traffic_status()
+        if on:
+            notes = []
+            if self.profile.extras.daily_data_mb:
+                notes.append(f"Your daily data cap ({self.profile.extras.daily_data_mb:g} MB) still applies.")
+            if self.profile.extras.active_hours:
+                notes.append("Your active hours still apply: outside them there is no noise.")
+            if getattr(self.profile.extras, "low_data", False):
+                notes.append("Low-data mode is on, so pages still skip images and video.")
+            if not self.running:
+                notes.append("The noise isn't running right now: it starts at this level when it does.")
+            if notes:
+                out["note"] = " ".join(notes)
+        return out
+
     # ── nudging the traffic mix ─────────────────────────────────────────────
     def mix_status(self) -> dict:
         """The traffic mix as percentages, for the nudge buttons. Onion only counts while Tor is on."""
@@ -2423,6 +2467,7 @@ class Controller:
             "accounts": self.accounts.status(),
             "mix": self.mix_status(),
             "update": self.update_state(),
+            "max_traffic": self.max_traffic_status(),
         }
 
     def _search_share(self) -> float:

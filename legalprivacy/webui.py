@@ -363,6 +363,9 @@ class UIServer:
                         return self._json(ctl.tor_action(path.rsplit("/", 1)[1]))
                     elif path == "/api/config":
                         return self._json(ctl.apply_config(body))
+                    elif path == "/api/maxtraffic":
+                        on = body.get("on")
+                        return self._json(ctl.set_max_traffic(None if on is None else bool(on)))
                     elif path == "/api/nudge":
                         return self._json(ctl.nudge_mix(str(body.get("what", "")), int(body.get("direction", 0))))
                     elif path == "/api/torbrowser/open":

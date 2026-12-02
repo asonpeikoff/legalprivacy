@@ -536,3 +536,18 @@ def test_check_for_updates_answers_on_the_dashboard_and_in_settings(tk_app):
     app.root.update()
     assert not dash.upd_banner.winfo_ismapped() and not dash.b_upd_install.winfo_ismapped()
     assert dash.upd_var.get().startswith("2.1 · Up to date.")
+
+
+def test_max_traffic_button_turns_it_on_shows_it_and_turns_it_off(tk_app):
+    app = tk_app
+    dash = next(t for t in app.tabs if type(t).__name__ == "DashboardTab")
+    app.work = lambda fn, done=None, error=None: done and done(fn())          # run inline for the test
+    app.ctl.apply_config({"rate": {"level": 4}})
+    dash.toggle_max()
+    app.root.update()
+    assert app.ctl.profile.rate.level == 10.0 and dash.b_max.cget("text") == "Max traffic: ON"
+    assert dash.max_banner.winfo_ismapped() and "Press it again" in dash.max_banner.cget("text")
+    dash.toggle_max()
+    app.root.update()
+    assert app.ctl.profile.rate.level == 4.0 and dash.b_max.cget("text") == "Max traffic"
+    assert not dash.max_banner.winfo_ismapped()

@@ -657,3 +657,11 @@ def update_notice(u: dict | None) -> str | None:
     if u.get("latest_message"):
         t += f": “{u['latest_message']}”"
     return t + (f". To update, run: {u['how']}" if u.get("how") else ". Download it from GitHub.")
+
+
+def max_traffic_text(m: dict | None) -> str:
+    """The notice while Max traffic is on (web and desktop say the same)."""
+    m = m or {}
+    since = f" since {clock12(m['since'])}" if m.get("since") else ""
+    return (f"Max traffic is on{since}: the most noise your settings allow, steady every hour, not held back by your "
+            "own activity. Press it again to go back to your own settings.")
