@@ -201,7 +201,7 @@ class Runner:
             from .engines import configure_search
             configure_search(ex.search_engines, ex.typos, ex.persona)
         from .engines import configure_dns
-        configure_dns(getattr(self.profile.dns, "encrypted", True))
+        configure_dns(True)       # away from your normal DNS, lookups are always encrypted
         self._ua = UaChooser(self.rng, self.profile.identity,
                              mobile=lambda: (self._mobile_now, tc.device if tc else "iPhone 13"))
         self._hour_end = 0.0

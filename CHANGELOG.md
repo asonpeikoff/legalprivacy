@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **DNS: no more "Encrypt the DNS lookups" checkbox.** It clashed with "Your normal DNS": lookups on your normal DNS always go exactly as your computer sends them (encrypted only if you set your system up that way), so they look like your own, and every lookup to any other resolver now always goes over DNS over TLS. The default stays Mix, 85% of the time on your normal DNS. A saved "off" no longer turns encryption off. Spray and Pray also leaves your own resolvers as they are.
+
 ## v2.26.2
 
 - **SecureDrop newsroom sites join the Tor list.** 19 landing pages from the official SecureDrop directory (securedrop.org, run by Freedom of the Press Foundation): The Guardian, The New York Times, The Washington Post, ProPublica, Der Spiegel, CBC, Bloomberg, the Financial Times and others. Pages are only opened, never submitted to, and each is picked about a quarter as often as an ordinary site on the list. Individual journalists and leak or whistleblower services in that directory are left out. All 19 addresses pass the v3 checksum; none was fetched over Tor from the build machine.

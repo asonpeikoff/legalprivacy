@@ -12,8 +12,9 @@ from legalprivacy.transports import TorTransport
 def test_mixed_dns_with_encryption_for_the_secure_part_is_the_default():
     p = Profile(name="d")
     assert p.dns.mode == "mix" and p.dns.system_share == 0.85 and p.dns.encrypted is True
-    apply_overrides(p, {"dns": {"encrypted": False}})
-    assert p.dns.encrypted is False
+    apply_overrides(p, {"dns": {"encrypted": False}})      # an old saved "off" no longer turns encryption off
+    p.dns.validate()
+    assert p.dns.encrypted is True
 
 
 class _FakeTLS:

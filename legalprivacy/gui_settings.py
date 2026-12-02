@@ -78,15 +78,13 @@ class SettingsTab(Tab):
     def build_dns(self) -> None:
         c = self.card("dns", "DNS lookups", "web")
         c.note("In Requests and the App log each lookup shows the site looked up and which resolver answered.")
-        self.f_check(c, "dns_encrypted", "Encrypt the DNS lookups (DNS over TLS)",
-                     "Recommended (maximum DNS security). Lookups to the secure resolvers go over TLS on port 853 with the "
-                     "resolver's certificate checked, never in plain text; a resolver that cannot do that is swapped for one "
-                     "that can (Quad9 or Cloudflare, both validate DNSSEC). Onion visits never use your own DNS at all: the "
-                     "name is looked up by Tor.")
+        c.note("Lookups on your normal DNS go exactly as your computer sends them (encrypted if you set it up that way), "
+               "so they look like your own. Every other lookup goes to the secure resolvers over TLS (port 853, certificate "
+               "checked), never in plain text. Onion visits never use DNS: Tor looks those up.")
         self.f_radios(c, "dns_mode", [
             ("system", "Your normal DNS", "Whatever your router, ISP, VPN or system already uses, so the noise lands exactly "
                                           "where your real lookups do."),
-            ("secure", "Secure resolvers only", "Only the resolvers listed below."),
+            ("secure", "Secure resolvers only", "Only the resolvers listed below, always encrypted."),
             ("mix", "Mix", "Recommended, the default: switch between the two in random 10-60 minute blocks.")])
         r = c.row()
         c.lbl(r, "In mix mode, spend").pack(side="left")
@@ -312,7 +310,7 @@ class SettingsTab(Tab):
                      "Off until you switch it on. Everything else stays the same; this adds one more layer: bursts of fast DNS "
                      "lookups (names only, no page is loaded) for hundreds to thousands of different domains a minute, mostly "
                      "popular sites with a long tail of random ones, from big public lists that pass the same safety filter as "
-                     "the rest of the app. It follows your DNS settings (encrypted by default) and slows down if the resolver "
+                     "the rest of the app. It follows your DNS settings (always encrypted away from your normal DNS) and slows down if the resolver "
                      "stops answering. It runs only while the noise runs.")
         self.f_radios(c, "spray_level", [("low", "Spray: low", "about 25 lookups a second"),
                                          ("medium", "Spray: medium", "about 120 lookups a second"),

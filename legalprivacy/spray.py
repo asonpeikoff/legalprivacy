@@ -96,6 +96,19 @@ class Spray:
             except Exception:
                 pass
 
+    def _system_ips(self) -> set:
+        """This computer's own resolvers, looked up at most once a minute (that lookup can be slow)."""
+        import time as _t
+        cached = getattr(self, "_sys_cache", None)
+        if cached is None or _t.time() - cached[0] > 60:
+            try:
+                from .dnsplan import system_resolvers
+                ips = set(system_resolvers() or [])
+            except Exception:
+                ips = set()
+            self._sys_cache = cached = (_t.time(), ips)
+        return cached[1]
+
     # -- sending -----------------------------------------------------------
     def _send(self, packets: list[bytes]) -> int:
         servers = self.resolvers_fn() or []
@@ -103,7 +116,8 @@ class Spray:
             return 0
         server = self.rng.choice(servers)
         from .engines import DNS_OPTIONS, DOT_HOSTS
-        if DNS_OPTIONS["encrypted"] and server in DOT_HOSTS:
+        # your normal DNS is used exactly as your computer uses it; every other resolver only over TLS
+        if DNS_OPTIONS["encrypted"] and server in DOT_HOSTS and server not in self._system_ips():
             return self._send_tls(server, packets)
         return self._send_udp(server, packets)
 

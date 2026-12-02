@@ -191,7 +191,7 @@ OLD_RECOMMENDED_IPS = ["80.152.203.134", "193.31.24.55", "80.153.146.105", "9.9.
 class DnsConfig:
     """Which resolver the DNS noise uses. See legalprivacy/dnsplan.py."""
     mode: str = "mix"             # mix (default: blocks on your normal DNS, system_share of the time, + the table) | secure | system
-    encrypted: bool = True        # DNS over TLS (port 853, certificate checked, never plain text) to the secure resolvers
+    encrypted: bool = True        # always on: every lookup that is not on your normal DNS goes over TLS (kept so old settings load)
     resolvers: list[dict] = field(default_factory=lambda: [dict(r) for r in RECOMMENDED_RESOLVERS])
     slow_ms: int = 250            # a primary slower than this counts as "not working fast"
     opennic: bool = False         # extra: the whole OpenNIC no-log directory as primaries
@@ -204,6 +204,7 @@ class DnsConfig:
         import ipaddress
         if self.mode not in ("system", "secure", "mix"):
             raise ConfigError("dns.mode must be system, secure or mix")
+        self.encrypted = True     # no longer a choice: lookups away from your normal DNS are always encrypted
         for ip in self.custom:
             try:
                 ipaddress.ip_address(ip.strip())
