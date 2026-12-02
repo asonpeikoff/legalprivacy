@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The "Avoid government addresses, and Virginia Tor relays" checkbox is gone: it is always on.
+
 - **DNS: no more "Encrypt the DNS lookups" checkbox.** It clashed with "Your normal DNS": lookups on your normal DNS always go exactly as your computer sends them (encrypted only if you set your system up that way), so they look like your own, and every lookup to any other resolver now always goes over DNS over TLS. The default stays Mix, 85% of the time on your normal DNS. A saved "off" no longer turns encryption off. Spray and Pray also leaves your own resolvers as they are.
 
 ## v2.26.2

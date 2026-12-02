@@ -71,3 +71,9 @@ def test_relays_and_tor_excludes(tmp_path):
 
 def test_default_on():
     assert ExtrasConfig().geoban is True
+
+
+def test_geoban_cannot_be_switched_off():
+    from legalprivacy.config import ExtrasConfig
+    ex = ExtrasConfig(); ex.geoban = False; ex.validate()
+    assert ex.geoban is True

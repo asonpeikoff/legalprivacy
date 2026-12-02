@@ -315,11 +315,8 @@ class SettingsTab(Tab):
         self.f_radios(c, "spray_level", [("low", "Spray: low", "about 25 lookups a second"),
                                          ("medium", "Spray: medium", "about 120 lookups a second"),
                                          ("high", "Spray: high", "about 400 lookups a second")])
-        self.f_check(c, "geoban", "Avoid government addresses, and Virginia Tor relays",
-                     "Recommended. Noise never visits a site, and free proxies and load tests never use an address, in a US "
-                     "Department of Defense block; Tor never uses a relay in a Defense block or one that a geolocation database "
-                     "places in Virginia (Virginia applies to Tor relays only). Geolocation is a best guess, so the Virginia "
-                     "part is broad rather than exact. Virginia list: IP Geolocation by DB-IP (db-ip.com), CC BY 4.0.")
+        c.note("Always on: noise, free proxies and load tests never use an address in a US Department of Defense block, "
+               "and Tor never uses a relay in one or in Virginia (best-guess geolocation by DB-IP, db-ip.com, CC BY 4.0).")
         c.note("Never stops: while the app is open the noise always runs. If it stops, pauses itself, gets stuck, goes "
                "quiet or loses Tor, it is brought back by itself, again and again, and the window flashes red and beeps "
                "until it is back. Stop and Pause last 3 seconds; Quit ends it. Only your daily data limit holds it until midnight.")

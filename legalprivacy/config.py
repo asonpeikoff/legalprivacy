@@ -272,7 +272,7 @@ class ExtrasConfig:
     file_transfers: bool = True   # now and then download a real file (photo, video, zip...) and throw it away, or upload random bytes
     duck_chat: bool = False       # made-up chats on duck.ai (off for now: the method does not work yet; duck.ai is visited like any site) (accepts duck.ai's terms for you; switch it off here if you do not want that)
     duck_images: bool = True      # in some of those chats, attach a made-up picture through the page's own file button and ask about it
-    geoban: bool = True           # avoid government address ranges everywhere, and Virginia Tor relays
+    geoban: bool = True           # always on: avoid government address ranges everywhere, and Virginia Tor relays (kept so old settings load)
     multi_tab: bool = True        # now and then open a link in a second tab, read the first, then glance at it
     long_sessions: bool = True    # now and then stay on one page a long time, or leave it open for hours and come back
     interest_salt: str = ""       # random, set on first use: keeps your themes yours
@@ -287,6 +287,7 @@ class ExtrasConfig:
     household_size: int = 3       # 2..5 people, member 1 = you
 
     def validate(self) -> None:
+        self.geoban = True   # always on
         from .engines import ENGINE_NAMES
         if self.spray_level not in ("low", "medium", "high"):
             raise ConfigError("extras.spray_level must be low, medium or high")
@@ -593,7 +594,7 @@ def apply_overrides(profile: Profile, raw: dict[str, Any]) -> Profile:
             persona=_persona_name(m.get("persona")), persona_share=float(m.get("persona_share", 0.8)),
             packages=str(m.get("packages") or "auto"))
         profile.extras.spray_level = str(m.get("spray_level") or "medium")
-        for _k, _d in (("long_sessions", True), ("multi_tab", True), ("duck_chat", False), ("duck_images", True), ("file_transfers", True), ("keep_alive", True), ("geoban", True), ("spray", False)):    # fields the call above does not take
+        for _k, _d in (("long_sessions", True), ("multi_tab", True), ("duck_chat", False), ("duck_images", True), ("file_transfers", True), ("keep_alive", True), ("spray", False)):    # fields the call above does not take
             setattr(profile.extras, _k, bool(m.get(_k, _d)))
         if (profile.extras.interests or profile.extras.household) and not profile.extras.interest_salt:
             import secrets as _s
