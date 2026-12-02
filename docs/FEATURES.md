@@ -128,6 +128,10 @@ never your real screen size. The dashboard names the browsers in use and whether
   that runs as that user; updated through the package).
 - **Updating**: `./start-legalprivacy.sh --update` (git pull, requirements, service file, restart, link). The
   downloaded Linux program updates itself (checksum checked).
+- **Checking for updates** (on): when the app opens and every six hours it asks GitHub's public API (HTTPS, no
+  account, no Git credentials, nothing about you sent) whether a newer version is out, and shows a notice on the
+  Dashboard when one is. **Check for updates** on the Dashboard and **Check for updates now** in Settings > General ask
+  right away and say the result on the spot (web and desktop app). It only checks; installing stays a separate step.
 - **After an update** (a new version, or a git pull that changed the code) the app asks once: keep your settings, or
   start from the new defaults. **With no answer in 3 minutes, the defaults are used**; old settings go to a backup file;
   history, My List, sign-ins and the relay's identity are always kept. "Keep my settings when legalPrivacy updates"

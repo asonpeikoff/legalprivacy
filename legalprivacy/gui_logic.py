@@ -626,3 +626,34 @@ def real_dns_lines(dns: dict) -> list[str]:
 def dns_tone(dns: dict) -> str:
     flags = ((dns.get("system_real") or {}).get("flags")) or []
     return "bad" if "government" in flags else "warn" if flags else "ok"
+
+
+def update_line(u: dict | None) -> str:
+    """One line on whether this copy is the newest, for the Check for updates button (web and desktop say the same)."""
+    u = u or {}
+    ver = u.get("version") or ""
+    if u.get("status") == "current":
+        t = "Up to date."
+    elif u.get("status") == "behind":
+        t = "A newer version is out" + (f" ({u['latest_version']})" if u.get("latest_version") else "") + "."
+    elif u.get("error"):
+        t = u["error"] + "."
+    else:
+        t = "Not checked yet."
+    when = f" Checked {clock12(u['at'], day=True)}." if u.get("at") and u.get("status") in ("current", "behind") else ""
+    return f"{ver} · {t}{when}" if ver else t + when
+
+
+def update_notice(u: dict | None) -> str | None:
+    """The dashboard notice while a newer version exists (None when there is nothing to say)."""
+    u = u or {}
+    if u.get("status") != "behind":
+        return None
+    if u.get("can_install"):
+        return ("A newer legalPrivacy is available" + (f" ({u['latest_version']})" if u.get("latest_version") else "")
+                + ". Press Install and restart to get it now: the app restarts by itself.")
+    n = int(u.get("behind_by") or 0)
+    t = "A newer legalPrivacy is available" + (f" ({n} update{'' if n == 1 else 's'} ahead of yours)" if n else "")
+    if u.get("latest_message"):
+        t += f": “{u['latest_message']}”"
+    return t + (f". To update, run: {u['how']}" if u.get("how") else ". Download it from GitHub.")

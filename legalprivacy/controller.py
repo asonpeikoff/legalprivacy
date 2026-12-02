@@ -2422,6 +2422,7 @@ class Controller:
             "settings": self.settings_status(),
             "accounts": self.accounts.status(),
             "mix": self.mix_status(),
+            "update": self.update_state(),
         }
 
     def _search_share(self) -> float:

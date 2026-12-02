@@ -100,3 +100,12 @@ def test_it_falls_back_to_the_version_on_master_when_releases_cannot_be_read(mon
         return inner(url)
     r = U.check("2.14.0", get)
     assert r["latest_version"] == "8.0.0" and r["status"] == "behind"
+
+
+def test_the_dashboard_state_carries_the_update_answer(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    from legalprivacy.controller import Controller
+    c = Controller(str(tmp_path / "config.yaml"))
+    assert c.state()["update"]["status"] == "unchecked"
+    c.update_check(lambda v: {"status": "behind", "behind_by": 1, "how": "git pull"})
+    assert c.state()["update"]["status"] == "behind"
