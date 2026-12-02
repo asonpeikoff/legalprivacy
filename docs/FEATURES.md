@@ -83,7 +83,11 @@ never your real screen size. The dashboard names the browsers in use and whether
 ## 6. DNS
 
 - **Mix** (default): your normal DNS most of the time (85%), switching in 10 to 60 minute blocks to the secure resolvers
-  (OpenNIC, no logs, DNSSEC, **DNS over TLS**).
+  (OpenNIC, no logs, DNSSEC).
+- **Encryption follows the resolver, with no switch**: on your normal DNS a lookup goes exactly as your computer sends it
+  (encrypted only if you set your system up that way), so it looks like your own; every lookup to any other resolver
+  goes over **DNS over TLS** (port 853, certificate checked), never in plain text. The old "Encrypt the DNS lookups"
+  checkbox is gone.
 - Lookups look like a browser's: A, AAAA and HTTPS records, and the burst that follows a page load.
 - **Tor DNS** (answering other programs' ordinary lookups through Tor exit relays) is **off**, never recommended, and
   turning it on needs a typed acknowledgement; while it is on, a red banner shows at the top of every page. For your
