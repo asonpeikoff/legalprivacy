@@ -29,6 +29,7 @@ h1{font-size:17px;margin:0 8px 0 0}
 .sp{flex:1}
 button{font:inherit;padding:6px 12px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 button:hover:not(:disabled){border-color:var(--mute)}button:disabled{opacity:.45;cursor:not-allowed}
+button.maxon{background:var(--warn);border-color:var(--warn);color:var(--panel);font-weight:700}
 button.pri{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:600}
 button.dng{color:var(--bad)}button.torb{background:var(--tor);border-color:var(--tor);color:var(--on-tor)}
 nav{display:flex;gap:2px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto}
@@ -458,9 +459,11 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
       <button id="qDefSave" title="Remember the settings you have right now, so My settings can bring them back later.">Save these as my settings</button>
       <button id="qSetup" title="Go through the first-time questions again: how much noise, Tor, and starting automatically.">Setup questions…</button>
       <span class="sp"></span>
+      <button id="qMax" aria-pressed="false" title="One press: the most noise your settings allow, steady every hour. Press again to go back to your own settings.">Max traffic</button>
       <button id="qUpd" title="Asks GitHub whether a newer legalPrivacy is out. Sends nothing about you and installs nothing.">Check for updates</button>
       <button id="bTest" title="Sends one noise request right now and shows it in Requests.">Send a test visit</button>
     </div>
+    <div class="note warn small" id="qMaxTx" hidden></div>
     <div class="small mute" id="qUpdTx" aria-live="polite"></div>
     <div class="row qlinks"><b class="small mute">Go to:</b>
       <button data-go="set" title="Change how much noise, when, and what kind">Settings</button>
@@ -1568,6 +1571,7 @@ function render(){
   // dashboard
   let hitsT=0,failT=0,last=0,lastSub='';
   s.lanes.forEach(l=>{hitsT+=l.hits;failT+=l.failures;if(l.last_hit_ts&&l.last_hit_ts>last){last=l.last_hit_ts;lastSub=l.name}});
+  if(Date.now()-maxAt>3000)maxShow(S.max_traffic);
   $('#kHits').textContent=hitsT;$('#kFail').textContent=failT;
   $('#kUp').textContent=s.running?fmtDur(s.uptime):'—';renderNow();
   $('#kData').textContent=s.running?fmtB(s.bytes_today||0):'—';$('#kDataSub').textContent=s.data_cap_mb>0?`cap ${s.data_cap_mb} MB a day`:'approximate; no cap';
@@ -1806,6 +1810,14 @@ async function updRefresh(check){try{const u=await api(check?'/api/update/check'
 function updLine(u){const t=u.status==='current'?'Up to date.':u.status==='behind'?`A newer version is out${u.latest_version?` (${u.latest_version})`:''}.`:(u.error?u.error+'.':'Not checked yet.');
   const when=u.at&&(u.status==='current'||u.status==='behind')?` Checked ${new Date(u.at*1000).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit',hour12:true})}.`:'';
   return `${u.version} · ${t}${when}`}
+var maxAt=0;
+function maxShow(m){m=m||{};const b=$('#qMax'),on=!!m.on;b.classList.toggle('maxon',on);b.setAttribute('aria-pressed',on?'true':'false');
+  b.textContent=on?'Max traffic: ON':'Max traffic';const t=$('#qMaxTx');t.hidden=!on;
+  if(on)t.textContent=`Max traffic is on${m.since?' since '+new Date(m.since*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit',hour12:true}):''}: the most noise your settings allow, steady every hour, not held back by your own activity. Press it again to go back to your own settings.`}
+$('#qMax').onclick=async()=>{const b=$('#qMax');b.disabled=true;maxAt=Date.now();
+  try{const m=await api('/api/maxtraffic',{on:!(S&&S.max_traffic&&S.max_traffic.on)});if(S)S.max_traffic=m;maxShow(m);
+    toast(m.note||(m.on?'Max traffic on.':'Back to your own settings.'))}catch(e){toast('Could not change Max traffic: '+e.message,1)}
+  b.disabled=false;poll()};
 $('#qUpd').onclick=async()=>{const b=$('#qUpd');b.disabled=true;$('#qUpdTx').textContent='Checking GitHub…';await updRefresh(true);b.disabled=false};
 $('#updGo').onclick=async()=>{const u=await updRefresh(true);toast(!u?'Could not check.':u.status==='behind'?'A newer version is available.':u.error?u.error:'You have the newest version.',!!(u&&u.error))};
 $('#updNow').onclick=async()=>{await updRefresh(true)};

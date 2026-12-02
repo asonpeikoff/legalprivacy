@@ -69,6 +69,15 @@ class DashboardTab(Tab):
         qa = ttk.Frame(head)
         qa.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.quick = qa
+        self.b_max = app.btn(qa, "Max traffic", "bolt", "secondary", self.toggle_max,
+                             "One press: the most noise your settings allow, steady every hour. Press again to go back "
+                             "to your own settings.")
+        self.b_max.pack(side="left", padx=(0, 6))
+        self._max_on: bool | None = None
+        self._max_pressed = 0.0
+        self.max_banner = Banner(head, "", "warn", host=head)
+        self.max_banner.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.max_banner.grid_remove()
         self.b_upd = app.btn(qa, "Check for updates", "refresh", "secondary", self.check_updates,
                              "Asks GitHub whether a newer legalPrivacy is out. Sends nothing about you and installs nothing.")
         self.b_upd.pack(side="left")
@@ -251,6 +260,34 @@ class DashboardTab(Tab):
         self.rand_msg.configure(text=F.rand_text(v))
         self.app.edited()
 
+    def toggle_max(self) -> None:
+        self.b_max.state(["disabled"])
+        self._max_pressed = time.time()
+        want = not bool(self._max_on)
+
+        def done(m):
+            self.b_max.state(["!disabled"])
+            self._show_max(m)
+            self.app.flash(m.get("note") or ("Max traffic on." if m.get("on") else "Back to your own settings."), 8000)
+
+        def error(exc):
+            self.b_max.state(["!disabled"])
+            self.app.error("Could not change Max traffic", exc)
+        self.app.work(lambda: self.app.ctl.set_max_traffic(want), done=done, error=error)
+
+    def _show_max(self, m: dict | None) -> None:
+        on = bool((m or {}).get("on"))
+        if on == self._max_on:
+            return
+        self._max_on = on
+        self.b_max.configure(text="Max traffic: ON" if on else "Max traffic",
+                             style="Primary.TButton" if on else "TButton")
+        if on:
+            self.max_banner.configure(text=L.max_traffic_text(m))
+            self.max_banner.grid()
+        else:
+            self.max_banner.grid_remove()
+
     def check_updates(self) -> None:
         self.b_upd.state(["disabled"])
         self.upd_var.set("Checking GitHub…")
@@ -331,6 +368,8 @@ class DashboardTab(Tab):
     def update_state(self, st: dict) -> None:
         kind, text = L.run_status(st)
         self.state_var.set(text)
+        if not self.b_max.instate(["disabled"]) and time.time() - self._max_pressed > 3:
+            self._show_max(st.get("max_traffic"))       # just after a press, a state read before it may still arrive
         u = st.get("update") or {}
         if not self.b_upd.instate(["disabled"]) and float(u.get("at") or 0) >= self._upd_at:
             self._show_update(u)                       # an older answer still on its way never hides a newer one

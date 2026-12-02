@@ -54,3 +54,8 @@ def test_the_update_line_and_notice_say_plainly_where_this_copy_stands():
     n = L.update_notice({"status": "behind", "behind_by": 3, "how": "./start-legalprivacy.sh --update"})
     assert "3 updates ahead of yours" in n and n.endswith("run: ./start-legalprivacy.sh --update")
     assert "Install and restart" in L.update_notice({"status": "behind", "can_install": True, "latest_version": "3.0"})
+
+
+def test_the_max_traffic_notice_says_how_to_go_back():
+    t = L.max_traffic_text({"on": True, "since": 1_700_000_000})
+    assert t.startswith("Max traffic is on since ") and "Press it again" in t

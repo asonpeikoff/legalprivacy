@@ -79,6 +79,11 @@ never your real screen size. The dashboard names the browsers in use and whether
 - **Active hours** (off), a **daily data cap** (off), **low-data mode** (off: images, video and fonts skipped).
 - **Polite** (off): at least a minute between visits to the same site.
 - **Nudge the mix** (Dashboard): move one part of the mix up or down 10 points, live.
+- **Max traffic** (Dashboard, off): like a car's Max A/C. One press sets the amount to the top of the slider (10),
+  steady every hour, with "Adjust to my rhythm" and "Your own activity" (keep total traffic steady) no longer holding
+  it back; a second press puts back exactly what was set before (it remembers across restarts). The daily budgets,
+  data cap, active hours, low-data mode, polite pacing and per-engine search limits still apply, so it is the most
+  noise the settings allow, not unlimited. While it is on, the button reads "Max traffic: ON" and a notice says so.
 
 ## 6. DNS
 
