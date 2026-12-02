@@ -190,6 +190,8 @@ class UIServer:
                     return self._json({"error": "not found"}, 404)
                 ctl = srv.ctl
                 try:
+                    if u.path == "/api/test":
+                        return self._json(ctl.test_state())
                     if u.path == "/api/update":
                         return self._json(ctl.update_state())
                     if u.path == "/api/torbrowser":
@@ -339,7 +341,7 @@ class UIServer:
                     elif path == "/api/pause":
                         return self._json(ctl.user_pause(bool(body.get("paused", True))))
                     elif path == "/api/test":
-                        ctl.test_once()
+                        return self._json(ctl.test_once())
                     elif path == "/api/dns/check":
                         ctl.check_dns()
                     elif path == "/api/feeds/refresh":

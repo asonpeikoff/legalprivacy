@@ -186,6 +186,8 @@ def move_old_defaults_v4(profile) -> list[str]:
 
 
 MIX_HOLD_S = 2 * 3600        # how long a nudged traffic mix is held exactly as set
+TEST_VISIT_FIELDS = ("url", "lane", "engine", "status", "error", "latency_ms", "site", "detail")
+TEST_VISIT_MAX_S = 180        # a test visit with no answer by then is reported as having none
 MAX_TRAFFIC_RATE = {"mode": "steady", "level": 10.0, "auto_correct": False}   # what Max traffic sets (see set_max_traffic)
 FILE_MANAGERS = ("xdg-open", "gio", "nautilus", "thunar", "dolphin", "nemo", "caja", "pcmanfm", "pcmanfm-qt")
 
@@ -228,6 +230,24 @@ def open_folder(target: Path) -> str:
     why = "; ".join(errors) if errors else "no file manager found (install xdg-utils or a file manager)"
     raise ConfigError(f"Could not open a file manager ({why}). The folder is {target}")
 
+
+
+def failure_reason(rec: dict) -> str:
+    """Why a visit failed, in plain words, from its record (the Requests row)."""
+    st, err = rec.get("status"), (rec.get("error") or "").strip()
+    if err:
+        return err
+    if isinstance(st, int):
+        if st == 403:
+            return "the site refused the visit (HTTP 403, often a block on automated visits)"
+        if st == 404:
+            return "the page was not found (HTTP 404)"
+        if st == 429:
+            return "the site said too many visits (HTTP 429); it is given a rest"
+        if st >= 500:
+            return f"the site had a problem of its own (HTTP {st})"
+        return f"the site answered HTTP {st}"
+    return "no answer from the site"
 
 class Controller:
     def __init__(self, profile_path: str | None = None):
@@ -2308,27 +2328,69 @@ class Controller:
             self.runner.paused = paused
             self.log.info("app", "Paused." if paused else "Resumed.")
 
-    def test_once(self) -> None:
-        """One immediate round (no pacing delay), for the 'Send one test hit' button."""
+    def test_once(self) -> dict:
+        """One immediate visit (no pacing delay), for the "Send a test visit" button. Returns at once with
+        state "running"; test_state() then says what was visited and whether it worked (and, if not, why)."""
+        lock = self.__dict__.setdefault("_test_lock", threading.Lock())
+        with lock:
+            cur = getattr(self, "_test", None) or {}
+            if cur.get("state") == "running" and time.time() - cur.get("started", 0) < TEST_VISIT_MAX_S:
+                return dict(cur, note="A test visit is already on its way.")
+            self._test = {"state": "running", "id": int(cur.get("id", 0)) + 1, "started": time.time()}
+            run_id = self._test["id"]
+
+        def finish(**out):
+            out = {"state": "done", "id": run_id, "started": self._test.get("started"), "at": time.time(), **out}
+            if not out.get("ok") and not out.get("why"):
+                out["why"] = "it did not work, and no reason was given"
+            self._test = out
+            what = out.get("url") or "nothing"
+            self.log.add("info" if out.get("ok") else "warn", "app",
+                         f"Test visit: {what} → " + ("worked" if out.get("ok") else f"failed ({out['why']})"))
+
         def _go():
-            if self.running and self.runner:
-                self.runner.run_once(wait=False)
-                return
-            prof = self.profile
-            words = load_wordlist(next((e.wordlist for e in prof.engines.values() if e.enabled and e.wordlist), None))
-            lanes = [l for l in build_lanes(prof, words) if l.name == "clearnet"] or build_lanes(prof, words)
-            import random as _r
-            r = Runner(profile=prof, lanes=lanes, wordlist=words, log=self.log, sleep_fn=lambda s: None,
-                       local_hour_fn=lambda: 12.0, queries=self._query_source(words),
-                       domains=self._domain_pool(_r),
-                       dns_plan=self._fresh_dns_plan())
+            rep: dict = {}
+            r = None
             try:
-                r.run_once(wait=False)
+                if self.running and self.runner:
+                    self.runner.run_once(wait=False, report=rep)
+                else:
+                    prof = self.profile
+                    words = load_wordlist(next((e.wordlist for e in prof.engines.values() if e.enabled and e.wordlist),
+                                               None))
+                    lanes = [l for l in build_lanes(prof, words) if l.name == "clearnet"] or build_lanes(prof, words)
+                    import random as _r
+                    r = Runner(profile=prof, lanes=lanes, wordlist=words, log=self.log, sleep_fn=lambda s: None,
+                               local_hour_fn=lambda: 12.0, queries=self._query_source(words),
+                               domains=self._domain_pool(_r), dns_plan=self._fresh_dns_plan())
+                    r.run_once(wait=False, report=rep)
             except MaxFailuresExceeded as exc:
                 self.log.error("scheduler", str(exc))
+                if not rep:
+                    finish(ok=False, why=f"nothing was sent: {exc}")
+                    return
+            except Exception as exc:                          # say what went wrong instead of failing silently
+                finish(ok=False, why=f"nothing was sent: {exc}" if not rep else str(exc),
+                       **{k: rep[k] for k in TEST_VISIT_FIELDS if k in rep})
+                return
             finally:
-                r.close()
+                if r is not None:
+                    r.close()
+            if not rep:
+                finish(ok=False, why="nothing was sent: every kind of noise has used today's allowance, is outside "
+                                     "your active hours or is resting for a while. Try again later.")
+                return
+            finish(ok=bool(rep.get("ok")), why=None if rep.get("ok") else failure_reason(rep),
+                   **{k: rep.get(k) for k in TEST_VISIT_FIELDS})
         threading.Thread(target=_go, daemon=True, name="legalprivacy-once").start()
+        return self.test_state()
+
+    def test_state(self) -> dict:
+        """The latest test visit: {state: idle | running | done, ok, url, lane, engine, status, why, latency_ms, at}."""
+        t = dict(getattr(self, "_test", None) or {"state": "idle"})
+        if t.get("state") == "running" and time.time() - t.get("started", 0) >= TEST_VISIT_MAX_S:
+            t.update(state="done", ok=False, why="no answer after 3 minutes; it may still show up in Requests")
+        return t
 
     # ── Max traffic: one press for the most noise the settings allow, a second to go back ─────────────────
     def max_traffic_status(self) -> dict:

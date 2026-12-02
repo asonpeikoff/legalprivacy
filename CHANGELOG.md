@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **"Send a test visit" says how it went, right there.** The answer shows under the button on the Dashboard (web and desktop app): what was visited, through which route and how long it took, or, if it failed, why in plain words (for example "the site refused the visit (HTTP 403)", "no answer from the site", or that nothing was sent because today's allowance is used up). It is still listed in Requests too.
+
 - **Max traffic button.** Like a car's Max A/C: one press on the Dashboard (web and desktop app) turns the noise up to the most your settings allow (level 10, steady every hour, not held back by your own activity or "Adjust to my rhythm"); press it again and your own settings come back exactly as they were, even after a restart. While it is on, the button reads "Max traffic: ON" and a notice says so. Daily budgets, the data cap, active hours, low-data mode and the search limits still apply.
 
 - **Check for updates from the Dashboard.** A "Check for updates" button on the Dashboard (Quick controls) asks GitHub right away and says the answer next to it: up to date, a newer version is out, or why it could not check. The desktop app now has it too, with the same notice when a newer version exists and "Check for updates now" in Settings > General. The automatic check (when the app opens and every six hours) is unchanged: it uses GitHub's public API, needs no account or Git credentials, sends nothing about you and installs nothing.

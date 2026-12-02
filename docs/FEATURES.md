@@ -79,6 +79,10 @@ never your real screen size. The dashboard names the browsers in use and whether
 - **Active hours** (off), a **daily data cap** (off), **low-data mode** (off: images, video and fonts skipped).
 - **Polite** (off): at least a minute between visits to the same site.
 - **Nudge the mix** (Dashboard): move one part of the mix up or down 10 points, live.
+- **Send a test visit** (Dashboard): one noise request right away (no pacing wait). The answer shows under the button
+  (web and desktop app): what was visited, through which route and how long it took, or, when it failed, why in plain
+  words (blocked, not found, too many visits, the site's own problem, no answer, or nothing sent because every kind of
+  noise has used today's allowance). It is listed in Requests and the App log too.
 - **Max traffic** (Dashboard, off): like a car's Max A/C. One press sets the amount to the top of the slider (10),
   steady every hour, with "Adjust to my rhythm" and "Your own activity" (keep total traffic steady) no longer holding
   it back; a second press puts back exactly what was set before (it remembers across restarts). The daily budgets,

@@ -674,8 +674,9 @@ class Runner:
                 renew()
         return lane.identity, lane.pacer
 
-    def run_once(self, wait: bool = True) -> bool:
-        """Run one scheduled job if any lane wants it. Returns True if a hit was made."""
+    def run_once(self, wait: bool = True, report: dict | None = None) -> bool:
+        """Run one scheduled job if any lane wants it. Returns True if a hit was made. `report`, when given, is filled
+        with that hit's record (what was visited and how it went), for the dashboard's "Send a test visit"."""
         hour = self._local_hour()
         options: list[tuple[Lane, str]] = [
             (lane, eng_name)
@@ -826,7 +827,9 @@ class Runner:
                 self._onion_trouble()
             else:
                 self.day_failures += 1
-        self._record_hit(lane, eng_name, identity, target, result)
+        rec = self._record_hit(lane, eng_name, identity, target, result)
+        if report is not None:
+            report.update(rec)
         if self._data_capped():
             raise MaxFailuresExceeded("daily data cap reached")
         # A dead or busy .onion site is normal on Tor: it never slows the Tor route (that left it nearly idle, showing
@@ -848,7 +851,7 @@ class Runner:
         return True
 
     def _record_hit(self, lane: Lane, eng_name: str, identity: Identity,
-                    target: Target, result: HitResult) -> None:
+                    target: Target, result: HitResult) -> dict:
         self._hit_seq += 1
         status = f"HTTP {result.status}" if result.status else (result.error or "ERROR")
         shown = (target.url.split("/", 3)[-1] if target.kind == "dns"                # dns: just the name
@@ -878,6 +881,7 @@ class Runner:
             print(f"[{time.strftime('%H:%M:%S')}] [{lane.name}] {eng_name:6s} -> {target.url[:65]} ({status})")
         if not result.ok and lane.name == "tor" and self.verbose:
             print(f"  [tor notice] {result.error or 'Hit failed'}.", file=sys.stderr)
+        return rec
 
     def _settle(self, lane: Lane, eng_name: str, target: Target, result: HitResult) -> None:
         """Post-hit bookkeeping: advance the crawl random-walk from fetched HTML."""
