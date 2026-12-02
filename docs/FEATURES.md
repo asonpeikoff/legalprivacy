@@ -27,7 +27,7 @@ default), **tor** (onion engine only).
   the Tor Browser is led to an ordinary website it goes back. Ordinary web noise, DNS, package installs and file
   downloads never leave through a Tor exit.
 - **No exit relay, ever.** The relay is a middle relay or bridge (`RelayConfig.mode`), never an exit.
-- **Government address ranges are avoided** (US DoD blocks, Virginia), and Tor avoids US relays by default
+- **Government address ranges are always avoided** (US DoD blocks; Virginia for Tor relays), and Tor avoids US relays. No switch: it is always on.
   (`exclude_nodes: {us}`) (`geoban.py`).
 - **The scraper follows robots.txt and never logs in.** Signed-in accounts are a separate opt-in feature.
 - **Nothing is kept after the noise stops**: logs live in memory; your Firefox copy, downloads and cookie jars are
