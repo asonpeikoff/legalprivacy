@@ -29,6 +29,7 @@ h1{font-size:17px;margin:0 8px 0 0}
 .sp{flex:1}
 button{font:inherit;padding:6px 12px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 button:hover:not(:disabled){border-color:var(--mute)}button:disabled{opacity:.45;cursor:not-allowed}
+.note.ok{background:var(--acc2);border-left-color:var(--acc)}.note.info{background:var(--info2);border-left-color:var(--info)}
 button.maxon{background:var(--warn);border-color:var(--warn);color:var(--panel);font-weight:700}
 button.pri{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:600}
 button.dng{color:var(--bad)}button.torb{background:var(--tor);border-color:var(--tor);color:var(--on-tor)}
@@ -461,8 +462,9 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
       <span class="sp"></span>
       <button id="qMax" aria-pressed="false" title="One press: the most noise your settings allow, steady every hour. Press again to go back to your own settings.">Max traffic</button>
       <button id="qUpd" title="Asks GitHub whether a newer legalPrivacy is out. Sends nothing about you and installs nothing.">Check for updates</button>
-      <button id="bTest" title="Sends one noise request right now and shows it in Requests.">Send a test visit</button>
+      <button id="bTest" title="Sends one noise request right now and says here whether it worked (and why not). It is listed in Requests too.">Send a test visit</button>
     </div>
+    <div class="note small" id="qTestTx" role="status" aria-live="polite" hidden></div>
     <div class="note warn small" id="qMaxTx" hidden></div>
     <div class="small mute" id="qUpdTx" aria-live="polite"></div>
     <div class="row qlinks"><b class="small mute">Go to:</b>
@@ -481,7 +483,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="small mute">Steer what kind of noise runs, right now. Each press moves one part up or down by 10 points and the rest give or take the difference, so the total stays 100%. It applies live and is saved. Fine control is in Settings → Traffic mix.</div>
     <div id="nudgeRows" role="group" aria-label="Traffic mix"></div>
   </div>
-  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg>Hits per minute, last 30 min</h3><div class="spark-wrap"><span id="sparkPeak" class="small"></span><svg id="spark" class="spark" viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Successful hits per minute, last 30 minutes"></svg><div id="sparkEmpty" class="empty" hidden><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><b>No hits yet</b><span>Bars appear here once the noise is running. Press Start, or send a test hit.</span></div></div></div>
+  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg>Hits per minute, last 30 min</h3><div class="spark-wrap"><span id="sparkPeak" class="small"></span><svg id="spark" class="spark" viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Successful hits per minute, last 30 minutes"></svg><div id="sparkEmpty" class="empty" hidden><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><b>No hits yet</b><span>Bars appear here once the noise is running. Press Start, or send a test visit.</span></div></div></div>
     <div id="lanes"></div>
 </section>
 
@@ -1230,7 +1232,19 @@ $('#qDefRec').onclick=()=>{if(window.confirm('Put all settings back to the recom
 $('#sResetAll').onclick=()=>{if(window.confirm('Reset ALL settings to their defaults? Your list, sign-ins and the relay\'s identity are kept, and Tor DNS goes off. Your current settings can come back with "My settings" only if you saved them first.'))api('/api/defaults/recommended',{}).then(()=>afterDefaults('All settings are back to their defaults')).catch(e=>toast(e.message,1))};
 $('#qDefSave').onclick=()=>api('/api/defaults/save',{}).then(()=>toast('Saved. My settings will bring these back.')).catch(e=>toast(e.message,1));
 $('#qDefMine').onclick=()=>api('/api/defaults/mine',{}).then(()=>afterDefaults('Your saved settings applied')).catch(e=>toast(e.message,1));
-$('#bTest').onclick=()=>{act('/api/test');toast('Test hit sent — see Requests')};
+const LANE_TXT={clearnet:'Web (browser)','clearnet-plain':'Web (plain)',tor:'Onion (Tor)'};
+function testText(t){t=t||{};if(t.state==='running')return['info','Sending a test visit…'];if(t.state!=='done')return['',''];
+  const u=t.url||'',sh=u.length>80?u.slice(0,79)+'…':u;
+  const what=!u?'':t.engine==='dns'?'a name lookup of '+u:t.site?`${t.site} (${sh})`:sh;
+  const how=[t.lane?(LANE_TXT[t.lane]||t.lane):'',t.engine||'',t.latency_ms?Math.round(t.latency_ms)+' ms':''].filter(Boolean).join(', ');
+  if(t.ok)return['ok',`✓ Test visit worked: ${what}${how?` (${how})`:''}. It is listed in Requests.`];
+  return['bad',`${what?'✗ Test visit failed: '+what:'✗ Test visit failed'}. Why: ${t.why||'no reason was given'}.`]}
+function testShow(t){const [tone,tx]=testText(t),el=$('#qTestTx');el.hidden=!tx;el.textContent=tone==='bad'?tx.replace(/^✗ /,''):tx;el.className='note small'+(tone?' '+tone:'')}
+$('#bTest').onclick=async()=>{const b=$('#bTest');b.disabled=true;
+  try{let t=await api('/api/test',{});testShow(t);const id=t.id,t0=Date.now();
+    while(t.state==='running'&&Date.now()-t0<200000){await new Promise(r=>setTimeout(r,1000));t=await api('/api/test');if(t.id!==id&&t.state!=='running')break;testShow(t)}
+  }catch(e){testShow({state:'done',ok:false,why:'the app did not answer: '+e.message})}
+  b.disabled=false};
 $('#bQuit').onclick=async()=>{if(confirm('Stop everything and quit legalPrivacy?')){try{await api('/api/shutdown',{})}catch(e){}document.body.innerHTML='<main><div class="card"><h2>legalPrivacy has quit.</h2><p>You can close this tab.</p></div></main>'}};
 ['tStart','tStop','tRestart','tNym','tInstall'].forEach(id=>$('#'+id).onclick=()=>act('/api/tor/'+{tStart:'start',tStop:'stop',tRestart:'restart',tNym:'newnym',tInstall:'install'}[id]));
 

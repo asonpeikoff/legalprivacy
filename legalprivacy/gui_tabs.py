@@ -75,9 +75,17 @@ class DashboardTab(Tab):
         self.b_max.pack(side="left", padx=(0, 6))
         self._max_on: bool | None = None
         self._max_pressed = 0.0
+        self.test_banner = Banner(head, "", "info", host=head)
+        self.test_banner.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.test_banner.grid_remove()
+        self._test_id = 0
         self.max_banner = Banner(head, "", "warn", host=head)
         self.max_banner.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.max_banner.grid_remove()
+        self.b_test = app.btn(qa, "Send a test visit", "play", "secondary", self.test_hit,
+                              "Sends one noise request right now and says here whether it worked (and why not). It is "
+                              "listed in Requests too.")
+        self.b_test.pack(side="left", padx=(0, 6))
         self.b_upd = app.btn(qa, "Check for updates", "refresh", "secondary", self.check_updates,
                              "Asks GitHub whether a newer legalPrivacy is out. Sends nothing about you and installs nothing.")
         self.b_upd.pack(side="left")
@@ -100,8 +108,7 @@ class DashboardTab(Tab):
 
         lc = Card(f, app, "Lanes", "list", help="Each lane is one kind of noise with its own daily budgets.")
         lc.grid(row=3, column=0, sticky="ew", pady=(0, GAP))
-        app.btn(lc.actions, "Send one test hit", "play", "secondary", self.test_hit,
-                "Fires a single noise request immediately and shows it in Requests.").pack()
+
         cols = ("lane", "does", "hits", "fails", "budget", "problem")
         self.tree = ttk.Treeview(lc.body, columns=cols, show="headings", height=3, selectmode="none")
         for c, t, w in (("lane", "Lane", 120), ("does", "What it does", 200), ("hits", "Hits", 60), ("fails", "Failed", 60),
@@ -332,7 +339,36 @@ class DashboardTab(Tab):
             self.b_upd_install.pack_forget()
 
     def test_hit(self) -> None:
-        self.app.work(self.app.ctl.test_once, done=lambda _r: self.app.flash("Sent one test hit; see Requests."))
+        self.b_test.state(["disabled"])
+
+        def done(t):
+            self._test_id = int(t.get("id") or 0)
+            self._show_test(t)
+            self._watch_test(time.time())
+
+        def error(exc):
+            self.b_test.state(["!disabled"])
+            self._show_test({"state": "done", "ok": False, "why": f"the app did not answer: {exc}"})
+        self.app.work(self.app.ctl.test_once, done=done, error=error)
+
+    def _watch_test(self, t0: float) -> None:
+        """Ask once a second how the test visit went, and show it here (never blocks the window)."""
+        def done(t):
+            if int(t.get("id") or 0) == self._test_id:
+                self._show_test(t)
+            if t.get("state") == "running" and time.time() - t0 < 200:
+                self.after(1000, lambda: self._watch_test(t0))
+            else:
+                self.b_test.state(["!disabled"])
+        self.app.work(self.app.ctl.test_state, done=done, error=lambda _e: self.b_test.state(["!disabled"]))
+
+    def _show_test(self, t: dict) -> None:
+        tone, text = L.test_visit_text(t)
+        if not text:
+            self.test_banner.grid_remove()
+            return
+        self.test_banner.configure(text=text, style=f"Note{tone}.TLabel")
+        self.test_banner.grid()
 
     def nudge(self, what: str, direction: int) -> None:
         if self.nudge_busy:

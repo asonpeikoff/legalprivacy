@@ -103,7 +103,7 @@ flash red and whine (or beep) until it is back.
 
 | Tab | What it's for |
 |---|---|
-| **Dashboard** | Hits, failures, uptime, data used today, hits per minute, a test hit |
+| **Dashboard** | Hits, failures, uptime, data used today, hits per minute, a test visit that says whether it worked, Max traffic, Check for updates |
 | **Requests** | Every request the noise sent, newest first: time, lane, engine, address, what the browser did (scrolls, depth, time on page, clicks, downloads), result, load time. A "Now" line shows the visit in progress. Download as CSV or JSON. |
 | **App log** | Everything the app and Tor report, newest first, with level and source filters and search. Kept in memory only and cleared when the app quits. |
 | **🧅 Tor** | Tor status and progress, Start / Stop / Restart / New identity / Install, live circuits, Tor's own log, onion sites, bridges |

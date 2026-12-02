@@ -665,3 +665,21 @@ def max_traffic_text(m: dict | None) -> str:
     since = f" since {clock12(m['since'])}" if m.get("since") else ""
     return (f"Max traffic is on{since}: the most noise your settings allow, steady every hour, not held back by your "
             "own activity. Press it again to go back to your own settings.")
+
+
+def test_visit_text(t: dict | None) -> tuple[str, str]:
+    """(tone, text) for the result of "Send a test visit": what was visited and whether it worked, and why not."""
+    t = t or {}
+    if t.get("state") == "running":
+        return "info", "Sending a test visit…"
+    if t.get("state") != "done":
+        return "off", ""
+    url = t.get("url") or ""
+    what = (f"a name lookup of {url}" if t.get("engine") == "dns" else
+            f"{t['site']} ({short_host(url, 70)})" if t.get("site") else short_host(url, 80)) if url else ""
+    how = ", ".join(x for x in (lane_label(t["lane"]) if t.get("lane") else "", t.get("engine") or "",
+                                f"{t['latency_ms']:.0f} ms" if t.get("latency_ms") else "") if x)
+    if t.get("ok"):
+        return "ok", f"✓ Test visit worked: {what}" + (f" ({how})" if how else "") + ". It is listed in Requests."
+    head = f"✗ Test visit failed: {what}" if what else "✗ Test visit failed"
+    return "bad", f"{head}. Why: {t.get('why') or 'no reason was given'}."

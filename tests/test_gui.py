@@ -551,3 +551,16 @@ def test_max_traffic_button_turns_it_on_shows_it_and_turns_it_off(tk_app):
     app.root.update()
     assert app.ctl.profile.rate.level == 4.0 and dash.b_max.cget("text") == "Max traffic"
     assert not dash.max_banner.winfo_ismapped()
+
+
+def test_send_a_test_visit_shows_its_result_on_the_dashboard(tk_app):
+    app = tk_app
+    dash = next(t for t in app.tabs if type(t).__name__ == "DashboardTab")
+    app.work = lambda fn, done=None, error=None: done and done(fn())          # run inline for the test
+    app.ctl.test_once = lambda: {"state": "running", "id": 1}
+    app.ctl.test_state = lambda: {"state": "done", "id": 1, "ok": False, "url": "https://blocked.example/",
+                                  "why": "the site refused the visit (HTTP 403, often a block on automated visits)"}
+    dash.test_hit()
+    app.root.update()
+    assert dash.test_banner.winfo_ismapped() and "Why: the site refused" in dash.test_banner.cget("text")
+    assert not dash.b_test.instate(["disabled"])
