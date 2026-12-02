@@ -4,10 +4,9 @@ Reads the operating system's own byte counters for all network interfaces (loopb
 excluded) and turns them into a rate. Nothing is captured or inspected: only totals.
 
 Modes (Settings → Extras → Your own activity):
-  off      ignore it (default)
-  backoff  pause noise while you are using the connection heavily (above a threshold)
-  follow   make noise mainly while you are active, so it blends into your real activity:
-           while the connection has been idle for 10+ minutes, most noise is skipped
+  balance  keep your total traffic steady (default): the more you use the connection, the less noise, and the
+           reverse, so your traffic plus the noise stays about the same (see Balancer)
+  off      ignore it: the noise keeps its own schedule
 """
 from __future__ import annotations
 
@@ -78,3 +77,21 @@ class NetWatch:
 
     def idle_for(self) -> float:
         return self.clock() - self.last_active
+
+
+class Balancer:
+    """Keeps your total traffic steady: the more you use the connection yourself, the less noise, and the reverse.
+
+    `full` is what the noise moves when nothing holds it back (estimated from what it moves now, scaled up by the share
+    it was skipping). `skip` is the share of noise turns to skip: your own rate over that full rate, at most 1. Then
+    your traffic plus the noise stays near `full` whatever you do (own + full * (1 - own / full) = full)."""
+
+    def __init__(self, alpha: float = 0.2):
+        self.alpha, self.full, self.skip = alpha, None, 0.0
+
+    def update(self, own_kbps: float, noise_kbps: float) -> float:
+        est = max(0.0, noise_kbps) / max(0.05, 1.0 - self.skip)
+        a = self.alpha * (1.0 - self.skip)         # a mostly-skipped stretch says little about the full rate
+        self.full = est if self.full is None else (1 - a) * self.full + a * est
+        self.skip = min(1.0, max(0.0, own_kbps) / self.full) if self.full > 1e-6 else 0.0
+        return self.skip

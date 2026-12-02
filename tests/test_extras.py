@@ -170,17 +170,36 @@ def test_netwatch_rate_excludes_our_own_bytes_and_tracks_idle():
     assert total_bytes() is None or total_bytes() >= 0     # real counters readable here (or unknown)
 
 
-def test_backoff_pauses_while_busy():
-    r = _runner({"activity": "backoff", "busy_kbps": 100})
-    from legalprivacy.netwatch import NetWatch
+def test_balancer_keeps_the_total_steady():
+    from legalprivacy.netwatch import Balancer
+    b = Balancer(alpha=1.0)
+    assert b.update(0, 200) == 0.0 and b.full == 200        # you idle: full noise
+    assert abs(b.update(150, 200) - 0.75) < 1e-6           # you start using 150: skip 3/4 of noise turns
+    skip = b.update(150, 50)                                # noise now at a quarter: 150 yours + 50 noise = 200
+    assert abs(b.full - 200) < 1e-6 and abs(skip - 0.75) < 1e-6
+    assert b.update(500, 0) == 1.0                          # more than the total: no noise at all
+
+
+def test_balance_skips_turns_while_you_are_busy():
+    r = _runner({"activity": "balance"})
+    from legalprivacy.netwatch import Balancer, NetWatch
     nw = NetWatch(reader=lambda: 0)
-    nw.rate_kbps = 900.0
-    r._netwatch, r._nw_next, r._nw_bytes, r._nw_said = nw, 1e18, 0, ""
+    bal = Balancer()
+    bal.skip = 1.0
+    r._netwatch, r._nw_next, r._nw_bytes, r._nw_said, r._balancer, r._nw_at = nw, 1e18, 0, "", bal, 0.0
     slept = []
     r.sleep_fn = slept.append
-    assert r._activity_says_wait() and slept == [30.0]
-    nw.rate_kbps = 5.0
+    assert r._activity_says_wait() and len(slept) == 1
+    bal.skip = 0.0
     assert not r._activity_says_wait()
+
+
+def test_old_activity_choices_become_balance():
+    from legalprivacy.config import ExtrasConfig
+    for old in ("follow", "backoff"):
+        ex = ExtrasConfig(activity=old)
+        ex.validate()
+        assert ex.activity == "balance"
 
 
 def test_estimate_and_privacy_check_have_the_expected_shape():

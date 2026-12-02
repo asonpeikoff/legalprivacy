@@ -25,12 +25,10 @@ FEATURES = ["hour", "weekday", "gap", "popularity", "revisit", "ending"]
 # the same site as the one before, and combinations of the signals above (habits live in the combinations).
 STRONG_FEATURES = FEATURES + ["burst", "stay", "hour_pop", "gap_burst", "rev_pop"]
 ADVICE = {
-    "hour": "Noise runs at hours you don't browse. Turn on Settings → Extras → Active hours, or "
-            "“Mostly when I'm active”.",
+    "hour": "Noise runs at hours you don't browse. Turn on Settings → Extras → Active hours.",
     "weekday": "Your browsing differs between weekdays and weekends but the noise doesn't. "
-               "“Mostly when I'm active” follows your real days.",
-    "gap": "The rhythm differs (time between requests). Keep “How random” at 100% and try "
-           "“Mostly when I'm active”.",
+               "Active hours can differ for weekdays and weekends.",
+    "gap": "The rhythm differs (time between requests). Keep “How random” at 100%.",
     "popularity": "The noise visits more (or less) popular sites than you do. Turn on My List with your "
                   "own sites, and Interests.",
     "revisit": "You keep returning to the same sites; the noise rarely does. Add your top sites to My List "

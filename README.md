@@ -442,7 +442,7 @@ All optional:
   HTTPS records, and a real page load asks for its fonts, scripts and other sites a few tens of milliseconds after the
   site itself. With the second option on (the default), about 85% of DNS noise lookups are followed by such a burst
   (usually 3 or 4 names), using real names only
-- **Your own activity:** pause while you're using the connection, or run mostly while you're active
+- **Your own activity:** by default the noise fills exactly the gap your own traffic leaves, so your total traffic stays steady (timing stays random); or ignore you
 - **Persona:** who the noise mostly looks like (Data scientist by default, Developer, Sports fan, Student, Home
   cook and gardener, Traveller, or neutral), followed mostly but not perfectly (90% by default). Searches are mostly
   real people's searches on the theme; popular sites on the theme come up more often

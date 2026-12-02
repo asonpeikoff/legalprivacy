@@ -348,16 +348,10 @@ class SettingsTab(Tab):
         self.f_spin(r, "data_cap", 0, 100000, 10, 8, float).pack(side="left", padx=6)
         c.lbl(r, "MB  (0 = no cap, recommended unless your data is metered)", True).pack(side="left")
         c.heading("Your own activity", "reads only your computer's total traffic counters, never what is in it")
-        self.f_radios(c, "activity", [("off", "Ignore it (default)"),
-                                      ("backoff", "Pause while I'm busy", "Stop noise while you use more than the speed below, "
-                                                                          "so it never slows you down."),
-                                      ("follow", "Mostly when I'm active", "Not recommended: after 10 idle minutes most noise waits "
-                                                                           "until you are back, which also shows when "
-                                                                           "you are at the computer and when you are not.")])
-        r = c.row()
-        c.lbl(r, "Busy means more than").pack(side="left")
-        self.f_spin(r, "busy_kbps", 10, 100000, 50, 8).pack(side="left", padx=6)
-        c.lbl(r, "kbit/s  (400 recommended)", True).pack(side="left")
+        self.f_radios(c, "activity", [("balance", "Keep my total traffic steady (default)",
+                                       "The more you use the connection, the less noise, and the reverse, so "
+                                       "your traffic plus the noise stays about the same. Timing stays random."),
+                                      ("off", "Ignore me", "The noise keeps its own schedule whatever you do.")])
         self.f_check(c, "metrics", "Publish numbers for a monitoring dashboard",
                      "Off by default; most people never need this. For people who already run a tool such as "
                      "Prometheus or Grafana: adds a page at /metrics?t=<your dashboard token> in the web dashboard "

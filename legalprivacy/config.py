@@ -276,8 +276,8 @@ class ExtrasConfig:
     multi_tab: bool = True        # now and then open a link in a second tab, read the first, then glance at it
     long_sessions: bool = True    # now and then stay on one page a long time, or leave it open for hours and come back
     interest_salt: str = ""       # random, set on first use: keeps your themes yours
-    activity: str = "off"         # your own activity: off | backoff | follow
-    busy_kbps: int = 400          # backoff: pause while your own traffic is above this
+    activity: str = "balance"     # your own activity: balance (keep your total traffic steady) | off (ignore it)
+    busy_kbps: int = 400          # unused (the old "Pause while I'm busy"); kept so old settings load
     metrics: bool = False         # Prometheus metrics at /metrics (needs the dashboard token)
     site_list: str = "both"       # both = Tranco re-ranked by Chrome's real browsing (CrUX), default | tranco
     persona: str = "Default mix"  # who the noise mostly looks like ("" = nobody in particular)
@@ -313,8 +313,10 @@ class ExtrasConfig:
             raise ConfigError("extras.interest_rotate_days must be 1 to 365")
         if not 0 <= float(self.interest_share) <= 1:
             raise ConfigError("extras.interest_share must be between 0 and 1")
-        if self.activity not in ("off", "backoff", "follow"):
-            raise ConfigError("extras.activity must be off, backoff or follow")
+        if self.activity in ("follow", "backoff"):   # the old "Mostly when I'm active" and "Pause while I'm busy" are gone
+            self.activity = "balance"
+        if self.activity not in ("off", "balance"):
+            raise ConfigError("extras.activity must be balance or off")
         from .interests import PERSONAS
         if self.persona and self.persona not in PERSONAS:
             raise ConfigError(f"extras.persona: unknown persona '{self.persona}'")
