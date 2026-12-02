@@ -108,6 +108,7 @@ never your real screen size. The dashboard names the browsers in use and whether
 - **Proof**: your traffic against the noise, minute by minute; a "looks like you" score with p-values; off vs on.
 - **ML**: can a classifier tell your traffic from the noise?
 - **Health**: what is installed and working, with one-click fixes.
+- **Privacy score** (Kodachi-style), **who really answers your DNS** (external IP, owner, government or ISP flag), **your public IP**, **IPv6 privacy addresses**, and a **real IP alarm** if Tor ever shows your own address
 - **Tools**: privacy check, DNS leak check, speed test, data estimate, MAC address, ClamAV, scraper, load tester,
   proxy tester.
 

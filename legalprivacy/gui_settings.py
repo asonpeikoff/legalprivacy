@@ -830,9 +830,7 @@ class SettingsTab(Tab):
         self.render_res()
         self.b_check.configure(text="Checking…" if dns.get("checking") else "Check now")
         self.b_check.state(["disabled"] if dns.get("checking") else ["!disabled"])
-        sy = dns.get("system") or []
-        self.sys_note.configure(text=("Your normal DNS right now: " + ", ".join(x["ip"] + (f" ({x['what']})" if x.get("what") else "") for x in sy))
-                                if sy else "Your normal DNS: press “Check now” to see which servers this computer uses.")
+        self.sys_note.configure(text="\n".join(L.real_dns_lines(dns)))
         if dns.get("intercepted"):
             self.warn.configure(text="Your network appears to intercept DNS. Every resolver was really answered by the same "
                                      "machine, so lookups do not reach the servers listed. A VPN usually fixes this; until "

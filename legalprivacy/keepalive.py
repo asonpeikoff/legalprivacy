@@ -16,6 +16,7 @@ is not mistaken for a hang.
 """
 from __future__ import annotations
 
+import threading
 import time
 
 STALL_SECONDS = 20 * 60
@@ -40,6 +41,10 @@ def backoff(tries: int) -> float:
     return 0.0 if tries <= 0 else min(BACKOFF_MAX, BACKOFF_FIRST * 2 ** (tries - 1))
 
 
+IP_CHECK_EVERY = 600              # while Tor is up: check every 10 minutes that it does not show your real IP
+IP_RECHECK = 60                   # once it did: check every minute until it is hidden again
+
+
 class KeepAlive:
     def __init__(self, ctl, clock=time.time):
         self.ctl, self.clock = ctl, clock
@@ -59,6 +64,8 @@ class KeepAlive:
         self._down_since: float | None = None
         self._why = ""
         self._healthy_since: float | None = None
+        self.ip_exposed: dict | None = None         # {"since", "ip"} while Tor traffic leaves from your real address
+        self._ip_next, self._ip_busy = 0.0, False
 
     @staticmethod
     def enabled() -> bool:
@@ -94,7 +101,14 @@ class KeepAlive:
         return label
 
     def alarm(self) -> dict | None:
-        """{"reason", "since"} while the noise is down when it should not be (for ALARM_AFTER seconds or more), else None."""
+        """{"reason", "since"} while the noise is down when it should not be (for ALARM_AFTER seconds or more), else None.
+        Your real IP showing through Tor comes first: it is the worst thing that can go wrong."""
+        if self.ip_exposed:
+            ip = self.ip_exposed.get("ip") or "?"
+            return {"reason": "Your real IP address is exposed through Tor", "since": self.ip_exposed["since"],
+                    "next_try": 0.0, "kind": "ip",
+                    "message": f"\u26a0  Your real IP address ({ip}) is showing through Tor: traffic meant for Tor leaves "
+                               "from your own address. Checking again every minute; this bar goes away once Tor hides it."}
         now = self.clock()
         if self._down_since is None or now - self._down_since < ALARM_AFTER:
             return self._tor_alarm()
@@ -108,6 +122,36 @@ class KeepAlive:
         return {"reason": f"No Tor page has loaded for {mins} minutes", "since": self._tor_alarm_since, "next_try": 0.0,
                 "kind": "tor", "message": f"\u26a0  No Tor page has loaded for {mins} minutes. Restarting Tor by itself and "
                                           "testing again. This bar goes away once a Tor page loads."}
+
+    # ── is your real IP showing through Tor? ─────────────────────────────────
+    def _ip_watch(self, now: float) -> None:
+        tm = getattr(self.ctl, "tor", None)
+        if tm is None or getattr(tm, "ready", False) is not True or self._ip_busy or now < self._ip_next:
+            return
+        self._ip_busy = True
+        self._ip_next = now + (IP_RECHECK if self.ip_exposed else IP_CHECK_EVERY)
+        threading.Thread(target=self._ip_check, args=(tm,), daemon=True, name="ip-watch").start()
+
+    def _ip_check(self, tm, lookup=None) -> None:
+        """Your address seen directly, then through Tor. The same address both ways means it is exposed."""
+        try:
+            if lookup is None:
+                from .ipintel import public_ip as lookup
+            real = lookup()
+            px = f"socks5h://ipwatch:{int(self.wall())}@{tm.socks_addr}"
+            via = lookup(timeout=60, proxies={"http": px, "https": px})
+            if real.get("ip") and via.get("ip") == real["ip"]:
+                if not self.ip_exposed:
+                    self.ip_exposed = {"since": self.wall(), "ip": real["ip"]}
+                    self.ctl.log.warn("tor", f"Your real IP address ({real['ip']}) showed through Tor. The alarm is on.")
+            elif via.get("ip") and real.get("ip"):
+                if self.ip_exposed:
+                    self.ctl.log.info("tor", "Tor hides your real IP address again.")
+                self.ip_exposed = None
+        except Exception as exc:
+            self.ctl.log.warn("tor", f"Could not check whether Tor hides your IP: {exc!r}"[:200])
+        finally:
+            self._ip_busy = False
 
     @staticmethod
     def _last_sent(r) -> float:
@@ -243,6 +287,7 @@ class KeepAlive:
         """One check. Returns what it did ("restarted", "resumed", "woke", "unstuck", "tor") or None."""
         ctl, now = self.ctl, self.clock()
         gap, self._last_tick = now - self._last_tick, now
+        self._ip_watch(now)
         if gap > 120:                                   # the computer was asleep: give the loop time to catch up
             self._grace_until = now + 120
             self._expected_since = None                 # the Tor clock starts afresh too: Tor was asleep, not broken

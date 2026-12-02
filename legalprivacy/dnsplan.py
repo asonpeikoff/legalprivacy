@@ -260,6 +260,8 @@ class DnsPlan:
         self.health: dict[str, dict] = {}
         self.system: list[str] = []
         self.system_egress: str | None = None
+        self.system_real: dict | None = None      # who really answers your normal DNS (external IP, owner, flags)
+        self.public: dict | None = None           # your public IP as websites see it (owner, flags)
         self.checking = False
         self._block_until = 0.0
         self._block_mode = "system"
@@ -354,11 +356,27 @@ class DnsPlan:
                 self.system = system_resolvers()
                 sysr = next((x for x in self.system if not x.startswith("127.")), None)
                 self.system_egress = probe(sysr)["egress"] if sysr else None
+                self._who_is_who()
                 for r in self.configured():
                     self.health[r["ip"]] = probe(r["ip"])
                 self._integrity_checks()
             finally:
                 self.checking = False
+
+    def _who_is_who(self) -> None:
+        """Your public IP and the resolver that really answers your normal DNS: their external address, who runs it,
+        and whether that is a government network or your own provider. Never fails the check."""
+        from . import ipintel
+        try:
+            if not self.system_egress:                       # a local stub (systemd-resolved): ask through the system
+                from .nettools import egress_resolver
+                self.system_egress = egress_resolver().get("ip")
+            me = ipintel.public_ip()
+            self.public = ipintel.describe(me["ip"]) if me.get("ip") else {"error": me.get("error") or "unknown"}
+            my_asn = self.public.get("asn")
+            self.system_real = ipintel.describe(self.system_egress, my_asn) if self.system_egress else None
+        except Exception as exc:
+            self.public = self.public or {"error": str(exc)[:160]}
 
     def _integrity_checks(self) -> None:
         """Are the servers honest? Missing names must not resolve, and servers must agree with each
@@ -402,6 +420,7 @@ class DnsPlan:
             rows.append({**r, "rtt_ms": h.get("rtt_ms"), "egress": h.get("egress"), "error": h.get("error"),
                          "verdict": self.verdict(r["ip"])})
         return {"resolvers": rows, "system": [{"ip": x, "what": describe_ip(x)} for x in self.system],
-                "system_egress": self.system_egress, "checking": self.checking,
+                "system_egress": self.system_egress, "system_real": self.system_real, "public": self.public,
+                "checking": self.checking,
                 "intercepted": bool(rows) and all(x["verdict"] == "intercepted" for x in rows if x["enabled"]),
                 "directory": self.directory}

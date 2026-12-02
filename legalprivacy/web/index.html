@@ -1249,7 +1249,7 @@ function renderAlarm(s){
   const a=s&&s.alarm,bar=$('#alarmBar');bar.hidden=!a;document.body.classList.toggle('alarming',!!a);
   if(a){const why=(a.reason||'The noise is not running.').replace(/\.$/,'');
     $('#alarmTx').textContent=a.message||`${why}. Bringing it back by itself${a.next_try>=1?' (next try in '+Math.round(a.next_try)+' s)':'…'} This goes away once it is sending again.`;
-    document.title=(Date.now()/1000|0)%2?(a.kind==='tor'?'⚠ NO TOR PAGE · legalPrivacy':'⚠ NOISE STOPPED · legalPrivacy'):'legalPrivacy'}
+    document.title=(Date.now()/1000|0)%2?(a.kind==='ip'?'⚠ REAL IP EXPOSED · legalPrivacy':a.kind==='tor'?'⚠ NO TOR PAGE · legalPrivacy':'⚠ NOISE STOPPED · legalPrivacy'):'legalPrivacy'}
   else if(alarmWas){document.title='legalPrivacy';alarmMuted=false;$('#alarmMute').textContent='Silence sound'}
   alarmSound(!!a);alarmWas=!!a}
 
@@ -1550,7 +1550,7 @@ function render(){
   const tor=s.tor, torCfg=s.profile.transports.tor;
   const rp=$('#pRun');
   const ps=$('#pSet');if(ps)if(ps){if(s.running&&s.settings){ps.innerHTML=(s.settings.in_effect?'✓ Settings updated'+(s.settings.applied_at?' at '+fmtT(s.settings.applied_at):''):'⟳ Updating settings…')+'<br><span class="mute">Current time <span id="pNowT"></span></span>';tickNow();ps.title='Your latest settings are the ones in use right now.'}else ps.innerHTML=''};
-  rp.className='pill '+(s.running?(s.paused?'warn':'ok'):''); const back=s.resume_in>0?', back in '+Math.ceil(s.resume_in)+' s':'';rp.textContent=s.running?(s.paused?'Paused'+back:'Running'):(back?'Stopped'+back:((s.restarting||s.alarm)?'Restarting':'Stopped'));
+  rp.className='pill '+(s.running?(s.paused?'warn':'ok'):''); const back=s.resume_in>0?', back in '+Math.ceil(s.resume_in)+' s':'';rp.textContent=s.running?(s.paused?'Paused'+back:'Running'):(back?'Stopped'+back:((s.restarting||(s.alarm&&s.alarm.kind!=='ip'))?'Restarting':'Stopped'));
   $('#bStart').disabled=s.running; $('#bStop').disabled=!s.running; $('#bPause').disabled=!s.running; $('#bPause').textContent=s.paused?'▶ Resume':'⏸ Pause';
   const pt=$('#pTor');
   const torLane=(s.lanes||[]).find(l=>l.name==='tor'),inUse=!!(torLane&&torLane.last_hit_ts&&Date.now()/1000-torLane.last_hit_ts<150&&s.running&&!s.paused);
@@ -2315,10 +2315,18 @@ function renderDnsHealth(){
       disagrees:`<span class="bad" title="Its answers for ordinary sites differ from what the other servers agree on">✗ disagrees with the others — not used</span>`,
       disputed:`<span class="warnc" title="The servers split evenly about the same names, so it can't tell who is right; used less">? servers disagree</span>`}[h.verdict]||esc(h.verdict)});
   const sy=S.dns.system||[];
-  $('#dSys').innerHTML=sy.length?`Your normal DNS right now: ${sy.map(x=>`<code>${esc(x.ip)}</code>${x.what?' <span class="mute">('+esc(x.what)+')</span>':''}`).join(', ')}`:'<span class="mute">Your normal DNS: press “Check now” to see which servers this computer uses.</span>';
+  $('#dSys').innerHTML=realDnsHtml(S.dns,sy);
   $('#dWarn').innerHTML=S.dns.intercepted?`<div class="note warn small"><b>⚠ Your network appears to intercept DNS.</b> Every resolver was really answered by the same machine (<code>${esc((S.dns.resolvers[0]||{}).egress||'?')}</code>), so lookups don't reach the servers listed. A VPN usually fixes this; until then “Your normal DNS” is the honest choice.</div>`:'';
   $('#dCheck').disabled=!!S.dns.checking;$('#dCheck').textContent=S.dns.checking?'Checking…':'Check now';
 }
+const FLAGTX={government:'⚠ a government network','your network':'⚠ your own provider (ISP or VPN): it sees every lookup'};
+function flagHtml(x){const f=(x&&x.flags)||[];return f.length?f.map(v=>`<span class="${v==='government'?'bad':'warnc'}">${esc(FLAGTX[v]||v)}</span>`).join('; '):'<span class="ok">✓ not your provider and not a government</span>'}
+function realDnsHtml(d,sy){
+  const sr=d.system_real,pub=d.public,lan=sy.map(x=>x.ip);
+  if(!sr&&!pub)return `<span class="mute">Your normal DNS: press “Check now” to see who really answers it.${lan.length?' (this computer asks '+esc(lan.join(', '))+')':''}</span>`;
+  let h=sr&&sr.ip?`Your normal DNS really ends at <code>${esc(sr.ip)}</code>, ${esc(sr.label||'owner unknown')}${lan.length&&!lan.includes(sr.ip)?' <span class="mute">(via '+esc(lan.join(', '))+')</span>':''}. ${flagHtml(sr)}`:'Could not tell who really answers your normal DNS.';
+  if(pub&&pub.ip)h+=`<br>Your public IP: <code>${esc(pub.ip)}</code>, ${esc(pub.label||'owner unknown')}.`;
+  return h}
 function renderRealism(){
   renderDnsHealth();
   const b=S.browser;

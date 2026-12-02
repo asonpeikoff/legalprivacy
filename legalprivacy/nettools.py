@@ -74,6 +74,18 @@ def system_resolvers() -> dict:
     return {"system": system, "resolvers": ips, "note": note}
 
 
+def ipv6_privacy(path: str = "/proc/net/if_inet6") -> dict | None:
+    """{"global": has a public IPv6 address, "temporary": one of them is a privacy (temporary) address}, or None
+    off Linux. Read from the kernel's address list: scope 00 is global, flag 0x01 is temporary (IFA_F_TEMPORARY)."""
+    try:
+        with open(path, encoding="ascii") as fh:
+            rows = [ln.split() for ln in fh if ln.strip()]
+    except OSError:
+        return None
+    glob = [r for r in rows if len(r) >= 5 and r[3] == "00" and not r[0].startswith(("fc", "fd"))]
+    return {"global": bool(glob), "temporary": any(int(r[4], 16) & 0x01 for r in glob)}
+
+
 def qubes_vm_type() -> str | None:
     """Qubes OS VM type ('AppVM', 'NetVM', ...) or None when not running on Qubes."""
     from .macspoof import MacSpoofer

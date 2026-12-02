@@ -310,6 +310,16 @@ from the saved counts and site names, so revisit habits are approximate.
   ✓ working, ✗ not working (with what to do), ℹ for your information, ? not tested yet. It checks that noise is on,
   that your DNS choice isn't being redirected by your network, that Tor is connected (and, when Tor is on, that a test request really goes out through Tor from a
   different address than yours), and that the noise runs in a real browser that looks like yours. Nothing changes your settings.
+- **Privacy score** (like Linux Kodachi's security score): the share of checks that pass, shown at the top as
+  "Privacy score 80/100".
+- **Who really answers your lookups**: not your router's LAN address but the resolver that actually reaches the
+  internet (found with `whoami.akamai.net`), its external IP and who runs it (Team Cymru's IP-to-ASN registry, asked
+  over DNS over TLS through Quad9). ✗ if it is a government network or your own provider (ISP, or your VPN).
+  Settings → DNS shows the same line, plus **your public IP** and who runs it.
+- **IPv6 address changes over time**: ✗ if this computer has a public IPv6 address with no private temporary
+  addresses (Linux), with the one command that fixes it.
+- **Real IP alarm**: while Tor is up the app checks every 10 minutes (every minute once it fired) that Tor does not
+  show your real address. If it does, the red bar and sound go off ("REAL IP EXPOSED") until Tor hides it again.
 - **Settings → Panic**: stop now; or also clear the log, the noise browser's cookies and any signed-in account sessions
   (see "Signed-in accounts"; you would have to sign in again); or also stop Tor and delete what legalPrivacy recorded
   about connections. Your settings are never deleted.

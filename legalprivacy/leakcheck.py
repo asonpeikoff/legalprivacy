@@ -66,11 +66,45 @@ def build_checks(f: dict[str, Any]) -> list[dict]:
                               "None of the chosen servers answered", "bad",
                               "Check your connection; noise falls back to your normal resolver meanwhile."))
 
-    # 3. your computer's own resolvers (information)
-    sysr = f.get("system_resolvers") or []
-    out.append(_c("sysdns", "Your computer's own DNS servers", "Servers you trust",
-                  ", ".join(f"{s['ip']} ({s['what']})" if s.get("what") else s["ip"] for s in sysr) or "unknown",
-                  "info", "Your everyday browsing uses these; noise doesn't change them."))
+    # 3. who really answers your normal DNS (its external address, not the router or stub in front of it)
+    sr, lan = f.get("system_real"), [x["ip"] for x in f.get("system_resolvers") or []]
+    title, want = "Who really answers your lookups", "Not your provider, and not a government"
+    if not sr or not sr.get("ip"):
+        out.append(_c("realdns", title, want, "Not tested yet" + (f" (this computer asks {', '.join(lan)})" if lan else ""),
+                      "unknown", "Press “Run checks”."))
+    else:
+        flags = sr.get("flags") or []
+        saw = f"{sr['ip']}, {sr.get('label') or 'owner unknown'}" + (f" (via {', '.join(lan)})" if lan and sr["ip"] not in lan else "")
+        if "government" in flags:
+            out.append(_c("realdns", title, want, saw + ": a government network", "bad",
+                          "A government network answers your everyday lookups. Change the DNS in your router or system "
+                          "(or use a VPN), then run the checks again."))
+        elif "your network" in flags:
+            out.append(_c("realdns", title, want, saw + ": your own provider", "bad",
+                          "Your internet provider (or your VPN, if you use one) sees every site you look up. Turn on "
+                          "encrypted DNS in your system or router, or use a VPN with its own resolver."))
+        else:
+            out.append(_c("realdns", title, want, saw, "ok"))
+
+    # 3b. your public IP (information)
+    pub = f.get("public")
+    if pub is not None:
+        out.append(_c("pubip", "Your public IP", "Known to you", f"{pub['ip']}, {pub.get('label') or 'owner unknown'}"
+                      if pub.get("ip") else f"Could not tell: {pub.get('error') or 'no answer'}", "info",
+                      "Every site you visit directly sees this address. Tor traffic must show a different one (below)."))
+
+    # 3c. IPv6 privacy addresses (like Kodachi's IPv6 leak check)
+    v6 = f.get("ipv6")
+    if v6 is not None:
+        title, want = "IPv6 address changes over time", "No public IPv6, or private temporary addresses"
+        if not v6.get("global"):
+            out.append(_c("ipv6", title, want, "No public IPv6 address", "ok"))
+        elif v6.get("temporary"):
+            out.append(_c("ipv6", title, want, "Public IPv6 with private temporary addresses", "ok"))
+        else:
+            out.append(_c("ipv6", title, want, "Public IPv6 address that never changes", "bad",
+                          "Sites can follow this one address everywhere. Turn on IPv6 privacy addresses: "
+                          "sudo sysctl -w net.ipv6.conf.all.use_tempaddr=2 (add it to /etc/sysctl.d/ to keep it)."))
 
     # 4/5. Tor
     t = f.get("tor")
@@ -154,13 +188,17 @@ def summarize(checks: list[dict]) -> dict:
     ok = sum(c["status"] == "ok" for c in checks)
     bad = sum(c["status"] == "bad" for c in checks)
     unk = sum(c["status"] == "unknown" for c in checks)
+    tested = ok + bad + unk
+    score = round(100 * ok / tested) if tested else None          # like Kodachi's security score: share of checks passed
     if bad:
         word = f"{bad} thing{'s' if bad != 1 else ''} not working"
     elif unk:
         word = "Not fully tested yet"
     else:
         word = "Everything checked is working"
-    return {"ok": ok, "bad": bad, "unknown": unk, "headline": word, "all_good": bad == 0 and unk == 0}
+    if score is not None:
+        word = f"Privacy score {score}/100 · {word}"
+    return {"ok": ok, "bad": bad, "unknown": unk, "score": score, "headline": word, "all_good": bad == 0 and unk == 0}
 
 
 def _exit_test(tm) -> dict:
@@ -184,7 +222,11 @@ def gather(ctl, with_network: bool = True) -> dict:
                 "intercepted": rep.get("intercepted"), "system_resolvers": None,
                 "system_egress": rep.get("system_egress")}
     from .dnsplan import describe_ip
+    from .nettools import ipv6_privacy
     f["system_resolvers"] = [{"ip": ip, "what": describe_ip(ip)} for ip in system_resolvers()["resolvers"]]
+    f["system_real"], f["ipv6"] = rep.get("system_real"), ipv6_privacy()
+    if rep.get("public") is not None:
+        f["public"] = rep["public"]
     cfg = ctl._tor_cfg()
     if cfg.enabled:
         tm = ctl.tor_manager()
@@ -226,7 +268,7 @@ class LeakRunner:
     def _go(self) -> None:
         try:
             self.ctl.check_dns()
-            for _ in range(40):                      # wait (up to ~8 s) for the resolver check
+            for _ in range(150):                     # wait (up to ~30 s) for the resolver check and who-is-who lookups
                 plan = getattr(self.ctl, "dns_plan", None)
                 if not plan or not plan.checking:
                     break

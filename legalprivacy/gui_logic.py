@@ -293,7 +293,8 @@ def run_status(state: dict) -> tuple[str, str]:
         return "running", "Running"
     if back:
         return "stopped", f"Stopped, back in {back:.0f} s"
-    return "stopped", ("Restarting" if state.get("alarm") else "Stopped")
+    a = state.get("alarm")
+    return "stopped", ("Restarting" if a and a.get("kind") != "ip" else "Stopped")
 
 
 def alarm_text(alarm: dict) -> str:
@@ -593,3 +594,35 @@ def circuits_built_text(t: dict) -> str:
     if t.get("circuits_built") is None and not n and t.get("state") == "ready":
         return "count not available"
     return f"{max(n, t.get('circuits_built') or 0)} built"
+
+
+# ── who really answers your DNS, and your public IP (dnsplan._who_is_who) ─────
+FLAG_TEXT = {"government": "⚠ a government network", "your network": "⚠ your own provider (ISP or VPN): it sees every lookup"}
+
+
+def flag_words(info: dict | None) -> str:
+    flags = (info or {}).get("flags") or []
+    return "; ".join(FLAG_TEXT.get(f, f) for f in flags) or "✓ not your provider and not a government"
+
+
+def real_dns_lines(dns: dict) -> list[str]:
+    """Lines for the DNS settings: the resolver that really answers your normal DNS (its external address and who
+    runs it, with your router or stub only as "via"), then your public IP."""
+    sy = [x["ip"] for x in dns.get("system") or []]
+    sr, pub = dns.get("system_real"), dns.get("public")
+    if not sr and not pub:
+        return ["Your normal DNS: press “Check now” to see who really answers it." + (f" (this computer asks {', '.join(sy)})" if sy else "")]
+    out = []
+    if sr and sr.get("ip"):
+        out.append(f"Your normal DNS really ends at {sr['ip']}, {sr.get('label') or 'owner unknown'}"
+                   + (f" (via {', '.join(sy)})" if sy and sr["ip"] not in sy else "") + f". {flag_words(sr)}")
+    else:
+        out.append("Could not tell who really answers your normal DNS.")
+    if pub and pub.get("ip"):
+        out.append(f"Your public IP: {pub['ip']}, {pub.get('label') or 'owner unknown'}.")
+    return out
+
+
+def dns_tone(dns: dict) -> str:
+    flags = ((dns.get("system_real") or {}).get("flags")) or []
+    return "bad" if "government" in flags else "warn" if flags else "ok"
