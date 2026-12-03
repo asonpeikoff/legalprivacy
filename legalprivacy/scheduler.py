@@ -776,6 +776,14 @@ class Runner:
                 continue
             if self._activity_says_wait():
                 continue
+            if getattr(lane.transport, "dimmed", False) and lane.name != "tor" \
+                    and self.rng.random() < 0.9:
+                # A failing transport is down-weighted, the way run_once() used to do it with a x0.1 pick
+                # weight: this lane tries about one pass in ten while it is dimmed, so traffic prefers the
+                # healthy lanes. Drawn fresh every pass, so no fixed pattern. (The factor cannot live in
+                # run_once_lane: there every option shares this lane, so it would scale them all equally.)
+                self.sleep_fn(1.0)
+                continue
             try:
                 worked = self.run_once_lane(lane)
             except MaxFailuresExceeded:
