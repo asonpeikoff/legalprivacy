@@ -54,21 +54,37 @@ def test_most_queries_are_for_common_sites_with_a_long_tail_and_popular_names_co
         sum(1 for d in picks if d in ("common1990.com", "common1991.com", "common1992.com"))
 
 
+def _run_for_two_minutes(level):
+    """A sprayer on a fake clock: sleep advances the clock instead of waiting."""
+    clock = {"t": 0.0}
+    sp = _spray(level=level, rng=random.Random(3))
+    sp.sleep = lambda s: clock.__setitem__("t", clock["t"] + s)
+    sp.clock = lambda: clock["t"]
+    while clock["t"] < 120:
+        sp.tick()
+    return sp, clock["t"]
+
+
 def test_a_level_means_about_that_many_queries_a_second_in_bursts():
-    sp = _spray()
+    # The rate is set by the gap between bursts, not by a fixed burst size: a burst is usually one lookup,
+    # sometimes two or three, and the gap is drawn at random every time. Over two simulated minutes each level
+    # must average about its rate — low about one every 3-4 seconds, medium about one a second, high about three.
     for level, rate in LEVELS.items():
-        n = [sp.burst_size(rate, 0.8) for _ in range(400)]
-        assert 0.5 * rate * 0.8 < sum(n) / len(n) < 1.6 * rate * 0.8
-        assert len(set(n)) > 5                                    # bursty, not a steady drip
+        sp, secs = _run_for_two_minutes(level)
+        per_s = sp.sent / secs
+        assert 0.4 * rate < per_s < 2.5 * rate, (level, per_s, rate)
+        assert sp.sent > 20
 
 
 def test_it_slows_when_the_resolver_stops_answering_and_recovers_when_it_answers_again():
+    # A burst is one lookup now, so the resolver is judged over windows of about ten lookups: thirty
+    # unanswered ticks slow it well down, and answering again brings it back up.
     sp = _spray(send=lambda pk: 0)
-    for _ in range(6):
+    for _ in range(30):
         sp.tick()
     assert sp.factor < 0.3
     sp.send_fn = lambda pk: len(pk)
-    for _ in range(12):
+    for _ in range(60):
         sp.tick()
     assert sp.factor > 0.5 and sp.state()["answered"] > 0
 

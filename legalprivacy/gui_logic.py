@@ -228,6 +228,10 @@ def tor_test_text(t: dict | None) -> str:
     if ex:
         lines.append("Through Tor to the web: " + (f"✓ yes, sites see exit {ex.get('ip')} ({ex.get('ms')} ms)" if ex.get("ok")
                                                    else f"✗ {ex.get('error') or 'not via Tor'}"))
+    elif not t.get("exit_checked"):
+        # No clearnet request through Tor was made: the exit check is off by default, and Test Tor is onion-only.
+        lines.append("Through Tor to the web: not checked — off by default. The noise only visits .onion sites, "
+                     "never the open web through Tor; use “Show Tor exit IP” to check the exit once.")
     if on:
         lines.append("Onion site (Tor Project): " + (f"✓ loaded in {on.get('ms')} ms" if on.get("ok")
                                                       else f"✗ {on.get('error') or 'HTTP ' + str(on.get('status'))}"))
@@ -403,7 +407,7 @@ DNS_CHOICES = [("mix", "Mix of both (recommended)"), ("system", "Your normal DNS
                ("secure", "Privacy DNS servers only")]
 WINDOW_CHOICES = [("hidden", "Hidden (recommended)"), ("offscreen", "Off-screen window"),
                   ("visible", "Visible (watch it work)")]
-BRIDGE_CHOICES = [("off", "No bridges (direct)"), ("obfs4", "obfs4 (built in)"), ("snowflake", "Snowflake (built in)"),
+BRIDGE_CHOICES = [("off", "Direct first (bridges if it gets stuck)"), ("obfs4", "obfs4 (built in)"), ("snowflake", "Snowflake (built in)"),
                   ("meek", "meek (built in)"), ("custom", "My own bridges (add them in the web dashboard)")]
 COOKIE_UNITS = [("hours", 1.0), ("days", 24.0)]
 

@@ -704,8 +704,12 @@ class TorTab(Tab):
                              "Tor keeps running and uses fresh circuits (a new path and exit) for new connections.")
         self.b_install = app.btn(r, "Install / update Tor", None, "secondary", lambda: self.act("install"))
         self.b_test = app.btn(r, "Test Tor", "check", "secondary", self.selftest,
-                              "Checks that traffic leaves through Tor and that an onion site loads.")
-        for b in (self.b_start, self.b_stop, self.b_restart, self.b_new, self.b_install, self.b_test):
+                              "Checks that an onion site loads through Tor. It does not browse the open web through Tor.")
+        self.b_exit = app.btn(r, "Show Tor exit IP", "web", "secondary", self.exit_check,
+                              "One clearnet request to check.torproject.org through a Tor exit, to show the exit address. "
+                              "An exit relay sees that request's destination, so this is a button you press, never "
+                              "automatic — it does not switch the exit check on.")
+        for b in (self.b_start, self.b_stop, self.b_restart, self.b_new, self.b_install, self.b_test, self.b_exit):
             b.pack(side="left", padx=(0, 6))
         self.install_note = cc.note("", pady=(6, 0))
         self.test_note = cc.note("", muted=False, pady=(2, 6))
@@ -806,6 +810,7 @@ class TorTab(Tab):
 
         lg = Card(f, app, "Tor log", "log")
         lg.grid(row=6, column=0, sticky="ew", pady=(0, GAP))
+        lg.note("↓ Newest first — oldest at the bottom", pady=(0, 2))
         self.log = tk.Text(lg.body, height=8, wrap="none", state="disabled", relief="flat", borderwidth=0, highlightthickness=1,
                            font=app.fonts["mono"], padx=8, pady=6)
         self.log.pack(fill="x")
@@ -1026,6 +1031,7 @@ class TorTab(Tab):
         rc.check(self.r_auto, "Start the relay when this app opens",
                  "On by default: a public middle relay (it never exits anything).", command=self.relay_autostart)
         self.r_note = rc.note("", pady=(2, 2))
+        rc.note("Relay log — ↓ Newest first", pady=(0, 2))
         self.r_log = tk.Text(rc.body, height=7, wrap="none", state="disabled", relief="flat", borderwidth=0,
                              highlightthickness=1, font=app.fonts["mono"], padx=8, pady=6)
         self.r_log.pack(fill="x", pady=(4, 0))
@@ -1139,12 +1145,14 @@ class TorTab(Tab):
         sig = (tuple(status["log"][-80:]),)
         if sig != self._r_prev:
             self._r_prev = sig
+            at_top = self.r_log.yview()[0] <= 0.01
             self.r_log.configure(state="normal")
             self.r_log.delete("1.0", "end")
-            self.r_log.insert("end", "\n".join(status["log"]) + "\n" if status["log"] else
+            self.r_log.insert("end", "\n".join(reversed(status["log"])) + "\n" if status["log"] else
                               "Nothing yet. The relay's own log appears here once it starts.\n")
             self.r_log.configure(state="disabled")
-            self.r_log.see("end")
+            if at_top:
+                self.r_log.see("1.0")
         self._relay_gate()
 
     def retheme(self) -> None:
@@ -1212,6 +1220,11 @@ class TorTab(Tab):
     def selftest(self) -> None:
         self.test_note.configure(text="Testing Tor… this takes up to a minute.")
         self.app.work(self.app.ctl.tor_selftest, done=lambda _r: self.app.poll_now(), error=lambda e: self.app.error("Tor test", e))
+
+    def exit_check(self) -> None:
+        self.test_note.configure(text="Asking check.torproject.org through Tor for the exit address…")
+        self.app.work(self.app.ctl.tor_exit_check, done=lambda _r: self.app.poll_now(),
+                      error=lambda e: self.app.error("Tor exit check", e))
 
     def reset_seeds(self) -> None:
         self.load({"tor_seeds": "\n".join(self.builtin_seeds)})
@@ -1293,14 +1306,16 @@ class TorTab(Tab):
         evs = self.app.ctl.log.since(self.log_last, "debug", {"tor"}, 200)
         if evs:
             self.log_last = evs[-1]["id"]
+            at_top = self.log.yview()[0] <= 0.01
             self.log.configure(state="normal")
-            for e in evs:
-                self.log.insert("end", L.fmt_log_line(e) + "\n")
+            for e in reversed(evs):                    # newest first, the same as Requests and the App log
+                self.log.insert("1.0", L.fmt_log_line(e) + "\n")
             n = int(self.log.index("end-1c").split(".")[0])
             if n > 400:
-                self.log.delete("1.0", f"{n - 400}.0")
+                self.log.delete("401.0", "end")
             self.log.configure(state="disabled")
-            self.log.see("end")
+            if at_top:
+                self.log.see("1.0")
 
 
 # ── Proof ───────────────────────────────────────────────────────────────────
@@ -1321,7 +1336,7 @@ class ProofTab(Tab):
         cc = Card(f, app, "Is it working?", "proof",
                   help="Each line says what you want to see, what we actually saw, and whether that is working. Nothing here "
                        "changes your settings. “Run checks” contacts check.torproject.org once directly and once through "
-                       "Tor (only if Tor is on) to compare the two addresses.")
+                       "Tor (only if the Tor exit check is switched on in Settings) to compare the two addresses.")
         cc.grid(row=0, column=0, sticky="ew", pady=(0, GAP))
         self.run_btn = app.btn(cc.actions, "Run checks", "play", "primary", self.run_checks)
         self.run_btn.pack()

@@ -237,7 +237,10 @@ class GeoBan:
         return len(fps)
 
     def tor_excludes(self) -> list[str]:
-        """Entries for Tor's ExcludeNodes: the government ranges and the banned relays found so far."""
+        """Entries for Tor's ExcludeNodes: the government ranges and the banned relays found so far. Note the
+        overlap: the government ranges and the Virginia relays are all US relays, so while {us} is in the avoid
+        list they exclude nothing extra — they are a fallback for the day {us} is removed, and cover for relays
+        Tor's GeoIP file cannot place in a country (see _write_torrc in tormanager for the unknown-address policy)."""
         return list(GOV_NETS) + ["$" + f for f in self.relays]
 
     def state(self) -> dict:

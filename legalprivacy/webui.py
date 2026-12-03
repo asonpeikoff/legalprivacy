@@ -350,6 +350,8 @@ class UIServer:
                         return self._json(ctl.get_bridges(str(body.get("country", ""))))
                     elif path == "/api/tor/selftest":
                         ctl.tor_selftest()
+                    elif path == "/api/tor/exit":
+                        return self._json(ctl.tor_exit_check())
                     elif path == "/api/tor/dns/test":
                         return self._json(ctl.tor_dns_test())
                     elif path == "/api/relay/preview":

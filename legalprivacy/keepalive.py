@@ -124,7 +124,14 @@ class KeepAlive:
                                           "testing again. This bar goes away once a Tor page loads."}
 
     # ── is your real IP showing through Tor? ─────────────────────────────────
+    # Off by default: checking means one clearnet request through a Tor exit (to check.torproject.org) every
+    # 10 minutes, for as long as Tor is up. The noise only ever visits .onion sites through Tor, never the open
+    # web, so that trade is opt-in only (Settings → "Check the Tor exit", or the "Show Tor exit IP" button for a
+    # single check). With it off, this watch never runs and the IP-exposed alarm never fires.
     def _ip_watch(self, now: float) -> None:
+        app = getattr(self.ctl, "app", None)
+        if not isinstance(app, dict) or not app.get("tor_exit_check"):
+            return
         tm = getattr(self.ctl, "tor", None)
         if tm is None or getattr(tm, "ready", False) is not True or self._ip_busy or now < self._ip_next:
             return
@@ -208,7 +215,8 @@ class KeepAlive:
             self._expected_since = None                   # nothing is expected now (or Tor is down: _tor_down handles that)
             self._lad_reset()
             return None
-        if self._expected_since is None:
+        just_back = self._expected_since is None        # Tor has just become usable (a (re)connect)
+        if just_back:
             self._expected_since = wall
         ok_at = float(getattr(r, "last_onion_ok", 0.0) or 0.0)
         if ok_at > self._lad_last_ok:                     # a page loaded since: all clear
@@ -216,6 +224,13 @@ class KeepAlive:
             self._lad_reset()
         idle = wall - max(ok_at, float(getattr(r, "started_at", 0.0) or 0.0), self._expected_since)
         did = None
+        if just_back and wall - ok_at > 60 and self._lad_probe is None and self._lad_probe_at is None:
+            # Tor just (re)connected and no onion page has loaded in the last minute: try one Tor address
+            # right now, instead of waiting up to 5 minutes for the ladder's first step. If it loads, the
+            # alarm clears at once; if it doesn't, the ladder takes over from step 1.
+            self.ctl.log.info("tor", "Tor connected: loading a test page right away to check it works.")
+            self._start_probe()
+            did = "tor"
         probe = self._lad_probe
         if probe is not None and probe["done"]:
             self._lad_probe = None
@@ -225,6 +240,12 @@ class KeepAlive:
                 self.ctl.log.info("tor", "The Tor test page loaded: Tor is working. Back to normal.")
                 self._lad_reset()
                 return "tor"
+            if self._lad_step >= 3 and self._lad_probe_at is None:
+                # The post-restart test page failed: before this fix nothing was scheduled next, so the ladder
+                # sat idle until the 10-minute restart loop came round again. Try the test page again in a
+                # minute instead — a failed probe must schedule the next probe, not a long silence.
+                self._lad_probe_at = now + 60
+                self.ctl.log.info("tor", "The Tor test page still did not load: trying it again in a minute.")
         busy = self._lad_probe is not None
         if idle >= TOR_ALARM_AT:
             if self._tor_alarm_since is None:

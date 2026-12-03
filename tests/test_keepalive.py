@@ -369,3 +369,11 @@ def test_a_lane_keeps_its_last_error_after_a_later_success():
     ln.note_result(False, "timed out")
     ln.note_result(True)
     assert ln.last_result_ok is True and ln.err_kept == "timed out" and len(ln.err_times) == 1
+
+
+def test_a_failed_post_restart_probe_is_retried_in_a_minute_not_at_the_next_restart():
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=False)
+    advance(11 * 60 + 40)                                            # restart done, post-restart test page tried
+    assert steps == [1, 2] and len(probes) == 3
+    advance(70)                                                      # the retry: a minute, not the 10-minute restart loop
+    assert len(probes) == 4, "a failed test page must schedule the next test page, not a long silence"

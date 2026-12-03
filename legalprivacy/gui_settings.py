@@ -312,9 +312,9 @@ class SettingsTab(Tab):
                      "popular sites with a long tail of random ones, from big public lists that pass the same safety filter as "
                      "the rest of the app. It follows your DNS settings (always encrypted away from your normal DNS) and slows down if the resolver "
                      "stops answering. It runs only while the noise runs.")
-        self.f_radios(c, "spray_level", [("low", "Spray: low", "about 25 lookups a second"),
-                                         ("medium", "Spray: medium", "about 120 lookups a second"),
-                                         ("high", "Spray: high", "about 400 lookups a second")])
+        self.f_radios(c, "spray_level", [("low", "Spray: low", "about one lookup every 3-4 seconds"),
+                                         ("medium", "Spray: medium", "about one lookup a second"),
+                                         ("high", "Spray: high", "about three lookups a second")])
         c.note("Always on: noise, free proxies and load tests never use an address in a US Department of Defense block, "
                "and Tor never uses a relay in one or in Virginia (best-guess geolocation by DB-IP, db-ip.com, CC BY 4.0).")
         c.note("Never stops: while the app is open the noise always runs. If it stops, pauses itself, gets stuck, goes "
@@ -713,6 +713,12 @@ class SettingsTab(Tab):
         self.f_check(c, "alarm", "Alarm when the noise stops",
                      "On by default. While the noise is down when it should be running, the window flashes red and beeps "
                      "until it is back. The app brings the noise back by itself either way.")
+        self.f_check(c, "tor_exit_check", "Check the Tor exit (clearnet through Tor)",
+                     "Off by default. When on, Test Tor, the leak checks and a 10-minute watch each send one clearnet "
+                     "request to check.torproject.org through a Tor exit, to show the exit address and to catch your real "
+                     "IP showing through Tor. An exit relay sees that request's destination, so leave it off unless you "
+                     "want that check: the noise itself only ever visits .onion sites through Tor, never the open web. "
+                     "“Show Tor exit IP” on the Tor tab runs the check once, without switching this on.")
         self.f_check(c, "keep_settings_on_update", "Keep my settings when legalPrivacy updates",
                      "Off by default. After an update (a new version, or a git pull that changed the code) the app asks; with "
                      "this off, no answer in 3 minutes means everything goes back to the new defaults (old settings saved as "

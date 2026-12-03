@@ -540,9 +540,12 @@ class TorManager:
         if excl:                                  # relays you don't trust: Tor avoids them for every hop, bridges included
             lines += ["ExcludeNodes " + ",".join(excl), "StrictNodes 1"]
             if countries:
-                # Tor's default (GeoIPExcludeUnknown auto) would also refuse every address it cannot place in a country, which
-                # is exactly the placeholder address Snowflake and meek bridges use, so they could never connect. Unknown-country
-                # RELAYS stay excluded: they are listed one by one above (from Tor's public relay list, see geoban.py).
+                # Unknown-address policy, in one place: Tor's default (GeoIPExcludeUnknown auto) would also refuse every
+                # address it cannot place in a country, which is exactly the placeholder address Snowflake and meek bridges
+                # use, so they could never connect — hence 0 here. Unknown-country RELAYS stay excluded anyway: they are
+                # listed one by one above, by fingerprint, from Tor's public relay list (see geoban.py), so opening the
+                # door for bridge addresses does not open it for relays nobody can place. There is no setting for this:
+                # it follows from "a country is in the avoid list", and the fingerprint list is what makes it safe.
                 lines.append("GeoIPExcludeUnknown 0")
             self.log.info("tor", f"Avoiding {len(excl)} relay(s)/countries/ranges at every hop ({len(BANNED_RELAYS)} banned "
                                  "for good) (strictly, always).")

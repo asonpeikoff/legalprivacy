@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import random
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -111,6 +112,7 @@ class Budget:
     spent: int = 0
     failures: int = 0
     history: list[float] = field(default_factory=list)  # spent timestamps for shrinkage
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     @property
     def remaining(self) -> int:
@@ -121,10 +123,13 @@ class Budget:
         return self.remaining <= 0
 
     def record_hit(self, t: float) -> None:
-        self.spent += 1
-        self.history.append(t)
+        # Lane threads record hits at the same time: the count and the history must move together.
+        with self._lock:
+            self.spent += 1
+            self.history.append(t)
 
     def record_failure(self, t: float) -> None:
         """Failures don't drain the hit budget and never stop the run (they are only counted for the statistics)."""
-        self.failures += 1
-        self.history.append(t)
+        with self._lock:
+            self.failures += 1
+            self.history.append(t)

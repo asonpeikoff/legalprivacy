@@ -512,7 +512,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <input type="text" id="lQ" placeholder="search log…" style="flex:1;min-width:140px">
     <label class="chk" style="margin:0"><input type="checkbox" id="lFollow" checked> stay on the newest</label>
     <button id="lClear">Clear view</button>
-    <a href="#" id="lDl"><button>Download</button></a>
+    <a href="#" id="lDl" title="Downloads the log as a file, oldest first"><button>Download</button></a>
   </div>
   <div class="scroll" id="lScroll" style="height:66vh;max-height:none"><div id="lBox" class="logbox"></div></div>
 </section>
@@ -531,7 +531,8 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
       <button id="tRestart" title="Stop and start the Tor program: it reconnects to the Tor network from scratch (10–30 seconds)"><svg class="ic sm" aria-hidden="true"><use href="#i-refresh"/></svg>Restart</button>
       <button id="tNym" title="Tor keeps running and uses fresh circuits (a new path and exit) for new connections. Takes a second.">🔀 New identity (new circuits)</button>
       <button id="tInstall"><svg class="ic sm" aria-hidden="true"><use href="#i-dl"/></svg>Install / update Tor</button>
-      <button id="tTest"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg>Test Tor</button>
+      <button id="tTest" title="Checks that an onion site loads through Tor. It does not browse the open web through Tor."><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg>Test Tor</button>
+      <button id="tExit" title="One clearnet request to check.torproject.org through a Tor exit, to show the exit address. An exit relay sees that request's destination, so this is a button you press, never automatic — it does not switch the exit check on."><svg class="ic sm" aria-hidden="true"><use href="#i-tor"/></svg>Show Tor exit IP</button>
     </div>
     <div class="small mute"><b>Restart</b> stops and starts Tor itself, reconnecting to the network from scratch (use it if Tor seems stuck). <b>New identity</b> keeps Tor running and switches to fresh circuits, so new connections take a different path. <b>Ready</b> means Tor is connected; individual .onion sites are often offline, and those show in Requests as “site offline” and are skipped for a while.</div>
     <div class="small mute" id="tInstallNote"></div>
@@ -554,7 +555,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
         <details class="small"><summary>Where these come from</summary><div class="mute">Official onion addresses of lawful public sites (news, privacy services, software, search), from the curated lists at dark.fail and tor.taxi, kept only when both agree on the address. Markets, leak and exploit forums, adult, piracy, imageboard and government/law-enforcement sites are left out. Every address is checked offline (v3 checksum) before use.</div><div id="tBuiltin" class="mute"></div></details></div>
     </div>
     <div class="card"><h3>Bridges <details class="why"><summary>ⓘ</summary><div>Bridges are unlisted entry points into Tor. You only need them if your network blocks Tor or you don't want your provider to see that you use Tor. <b>obfs4</b> disguises Tor as random-looking traffic; <b>Snowflake</b> goes through volunteers' browsers and looks like a video call; <b>meek</b> looks like ordinary visits to a big website (slow). The built-in ones come with the official Tor bundle and are shared by many people, so they get blocked more often than your own.</div></details></h3>
-      <label class="opt"><input type="radio" name="bmode" value="off"> <b>No bridges</b> <span class="mute">— connect to Tor directly (fine for most people)</span></label>
+      <label class="opt"><input type="radio" name="bmode" value="off"> <b>Direct first</b> <span class="mute">— connect to Tor directly; if that fails and automatic bridges (below) are on, Tor tries bridges</span></label>
       <label class="opt"><input type="radio" name="bmode" value="obfs4"> <b>Built-in obfs4</b> <span class="mute" id="bnObfs4"></span></label>
       <label class="opt"><input type="radio" name="bmode" value="snowflake"> <b>Built-in Snowflake</b> <span class="mute" id="bnSnow"></span></label>
       <label class="opt"><input type="radio" name="bmode" value="meek"> <b>Built-in meek</b> <span class="mute" id="bnMeek"></span></label>
@@ -576,7 +577,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="small mute" id="tbSig"></div>
     <label class="small"><input type="checkbox" id="tbShare"> Share this app's Tor with Tor Browser <details class="why"><summary>ⓘ</summary><div>On by default. Without sharing, Tor Browser runs its own Tor, so your real browsing and the noise reach the Tor network through two separate connections, and the real one stands out. Shared, both use the same Tor and the same entry relay, with separate circuits so pages and noise never mix. Things to know: (1) the New Identity button in this app is disabled while sharing, so your open pages aren't cut off; (2) your relay-avoid list and bridges, set here, apply to Tor Browser too; (3) Tor Browser's own connection and bridge screens are replaced by this tab; (4) Tor Browser can send commands to this Tor, so its New Identity button resets noise circuits too. Turning it on restarts this app's Tor.</div></details></label>
   </div>
-  <div class="card" id="exclCard"><h3><svg class="ic" aria-hidden="true"><use href="#i-tor"/></svg>Relays to avoid <details class="why"><summary>ⓘ</summary><div>Tor picks relays you cannot vet. If you know of relays or whole countries you do not trust, list them here and the app's Tor will avoid them for every step it can, including looking up onion addresses. One per line: a relay's 40-letter fingerprint, or a country in braces such as {ru}. Lists published by network researchers can be pasted in. Without "strict", Tor may still use them if it cannot connect otherwise.</div></details></h3>
+  <div class="card" id="exclCard"><h3><svg class="ic" aria-hidden="true"><use href="#i-tor"/></svg>Relays to avoid <details class="why"><summary>ⓘ</summary><div>Tor picks relays you cannot vet. If you know of relays or whole countries you do not trust, list them here and the app's Tor will avoid them for every step it can, including looking up onion addresses. One per line: a relay's 40-letter fingerprint, or a country in braces such as {ru}. Lists published by network researchers can be pasted in. The app always uses StrictNodes, so Tor will not use a listed relay even if it cannot connect otherwise. {us} is listed by default; the US government ranges and Virginia relays are already inside {us}, so they add nothing while it stays — they are only a fallback if you remove it, or for relays Tor's GeoIP cannot place.</div></details></h3>
     <textarea id="tExcl" rows="4" placeholder="{ru}&#10;0123456789ABCDEF0123456789ABCDEF01234567"></textarea>
     <div class="small mute">Saved with the other Tor settings. Takes effect the next time Tor starts.</div>
   </div>
@@ -603,13 +604,14 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
       <span class="pill" id="rPill">Stopped</span><span class="small" id="rMsg"></span></div>
     <label class="chk"><input type="checkbox" id="rAuto"><span>Start the relay when this app opens <span class="mute">(on by default: a public non-exit relay; untick this to keep it off)</span></span></label>
     <div class="small mute" id="rNote"></div>
-    <div class="scroll" style="max-height:200px;margin-top:6px"><div id="rLog" class="logbox"><span class="mute">Nothing yet. The relay's own log appears here once it starts.</span></div></div>
+    <div class="small mute" style="margin-top:6px">Relay log <span class="pill">↓ Newest first</span></div>
+    <div class="scroll" style="max-height:200px;margin-top:6px"><div id="rLog" class="logbox"><span class="mute">Nothing yet. The relay's own log appears here once it starts.</span></div><div class="small mute" style="text-align:center">· oldest ·</div></div>
     <details class="small" style="margin-top:6px"><summary>Router and firewall notes</summary><div class="mute">
       <p><b>All systems:</b> a public relay must be reachable from the internet on its ORPort (TCP). Forward that port on your router to this computer, then allow it in the computer's firewall. Router menus differ; look for "port forwarding" or "virtual server".</p>
       <p><b>Windows:</b> allow the port in Windows Defender Firewall (Inbound Rules). <b>macOS:</b> if the firewall is on, allow incoming connections for the Tor program. <b>Linux:</b> allow the TCP port in your firewall (ufw, firewalld or nftables).</p>
       <p>The status shows "reachable" only after Tor itself tests the port from outside, which can take a while for a new relay. See the Tor Project's relay documentation: <a href="https://community.torproject.org/relay/" target="_blank" rel="noopener">community.torproject.org/relay</a>.</p></div></details>
   </div>
-  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Tor log <button id="tLogClear" class="ghost" style="float:right;font-size:12px" title="Empty this box so you can see only what comes next">Clear</button></h3><div class="scroll" style="max-height:260px"><div id="tLog" class="logbox"></div></div></div>
+  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Tor log <span class="pill">↓ Newest first</span><button id="tLogClear" class="ghost" style="float:right;font-size:12px" title="Empty this box so you can see only what comes next">Clear</button></h3><div class="scroll" style="max-height:260px"><div id="tLog" class="logbox"></div><div class="small mute" style="text-align:center">· oldest ·</div></div></div>
   <div class="card mute" id="dnsCard"><details><summary class="small">Advanced, not recommended: use Tor to look up ordinary website names for other programs</summary><h3><svg class="ic" aria-hidden="true"><use href="#i-wave"/></svg>Tor as a name resolver for other programs <details class="why"><summary>ⓘ</summary><div><b>This is not about .onion addresses</b>: those need no DNS lookup and are always handled inside Tor, whatever you set here. This is only for ordinary website names such as example.com, asked by other programs on this computer. Tor can answer DNS lookups on a local port. Names are looked up by Tor <b>exit relays</b>, so this is a deliberate, narrow use of exits for DNS only. It does not change the Tor lane for noise, which stays onion-only. Only A (IPv4), AAAA (IPv6) and PTR (reverse) lookups work; other kinds, such as MX or TXT, are not handled.</div></details></h3>
     <label class="chk"><input type="checkbox" id="dnsOn"><span><b>Answer ordinary (clearnet) website-name lookups through Tor exit relays</b> <span class="mute">(off by default and <b>not recommended</b>: slower, and it puts your name lookups in the hands of exit relays. Turning it on asks you to type that you understand. The noise never uses it. Needs the Tor that legalPrivacy manages)</span></span></label>
     <div id="dnsBody" style="display:none">
@@ -723,7 +725,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <label class="chk"><input type="checkbox" id="eDns"><span><b>Look sites up like a browser does</b> <span class="mute">(recommended, on) — also asks for IPv6 (AAAA) and HTTPS records, not just the address</span></span></label>
     <label class="chk"><input type="checkbox" id="eDnsBurst"><span><b>Follow lookups with a page's burst of lookups</b> <span class="mute">(recommended, on) — a real page load asks for its fonts, scripts and other sites a few tens of milliseconds apart; single lookups on their own look unlike that</span></span></label>
     <label class="chk"><input type="checkbox" id="eSpray"><span><b>Spray and Pray</b> <span class="mute">(off until you switch it on) — everything else stays the same; this adds one more layer: bursts of fast DNS lookups (names only, no page is loaded) for hundreds to thousands of different domains a minute, mostly popular sites with a long tail of random ones, from big public lists (OpenDNS's top and random lists, a top-million list) that pass the same safety filter as the rest of the app. It follows your DNS settings (encrypted by default) and slows down if the resolver stops answering. It runs only while the noise runs.</span></span></label>
-    <div class="row" style="margin-left:26px">Speed <select id="eSprayLvl"><option value="low">low (about 25 a second)</option><option value="medium">medium (about 120 a second)</option><option value="high">high (about 400 a second)</option></select> <span class="small mute" id="sprayStat"></span></div>
+    <div class="row" style="margin-left:26px">Speed <select id="eSprayLvl"><option value="low">low (about one every 3-4 seconds)</option><option value="medium">medium (about one a second)</option><option value="high">high (about three a second)</option></select> <span class="small mute" id="sprayStat"></span></div>
     <p class="mute">Always on: noise, free proxies and load tests never use an address in a US Department of Defense block, and Tor never uses a relay in one or in Virginia (best-guess geolocation by DB-IP, db-ip.com, CC BY 4.0).</p>
     <div class="small"><b>Never stops</b> <span class="mute">— while the app is open the noise always runs. If it stops, pauses itself, gets stuck, goes quiet or loses Tor, it is brought back by itself (trying again and again, waiting a little longer each time), and the page flashes red and whines until it is back. Stop and Pause last 3 seconds. Only your daily data limit (if you set one) holds it until midnight.</span></div>
     <label class="chk"><input type="checkbox" id="eFiles"><span><b>File transfers</b> <span class="mute">(on by default) — now and then the noise downloads a real public file and throws it away (mostly photos; sometimes a video, a zip, a document or a track) from the Internet Archive's free collections, or uploads a random-sized block of random bytes to a speed-test server (never anything of yours). Sizes vary a lot and each download is capped at 20 MB. Skipped in low-data mode; with Tor on, it also takes files that onion pages offer.</span></span></label>
@@ -768,6 +770,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="small mute">The noise runs whenever legalPrivacy is open: it starts by itself and comes back by itself. Stop and Pause last 3 seconds; Quit ends it.</div>
     <label class="chk"><input type="checkbox" id="sAutoUpd"><span><b>Keep legalPrivacy up to date by itself</b> (on by default) — the downloaded Linux program checks GitHub every six hours and, when a newer release exists, downloads it, checks its SHA-256 against the digest GitHub publishes for that file, swaps it in (the old one is kept as <code>.previous</code>) and restarts on it. The Tor the app runs is kept current the same way (signature checked). It is off for pip and git copies, which keep the update notice.</span></label>
     <label class="chk"><input type="checkbox" id="sAlarm"><span><b>Alarm when the noise stops</b> (on by default) — while the noise is down when it should be running, this page flashes red and makes a whining sound until it is back. The app brings the noise back by itself either way.</span></label>
+    <label class="chk"><input type="checkbox" id="sExitCheck"><span><b>Check the Tor exit (clearnet through Tor)</b> (off by default) — when on, Test Tor, the leak checks and a 10-minute watch each send one clearnet request to check.torproject.org through a Tor exit, to show the exit address and to catch your real IP showing through Tor. An exit relay sees that request's destination, so leave it off unless you want that check: the noise itself only ever visits .onion sites through Tor, never the open web. “Show Tor exit IP” on the Tor tab runs the check once, without switching this on.</span></label>
     <label class="chk"><input type="checkbox" id="sKeepUpd"><span><b>Keep my settings when legalPrivacy updates</b> (off by default) — after an update (a new version, or a git pull that changed the code) the app asks whether to keep your settings; with this off, no answer in 3 minutes means everything goes back to the new defaults (your old settings are saved as a backup file; traffic history, My List, sign-ins and the relay's identity are always kept). Tick it to keep them without being asked.</span></label>
     <div class="row"><button id="sResetAll" class="danger" title="Put every setting back to its default. Your list, sign-ins and the relay's identity are kept.">Reset all settings to defaults…</button> <span class="small mute">Asks first. Your list, sign-ins and the relay's identity are kept; Tor DNS goes off.</span></div>
     <label class="chk"><input type="checkbox" id="sUpd"><span><b>Check GitHub for a newer legalPrivacy</b> (on by default) — when the app opens and every six hours; a notice shows on the Dashboard when one is out. It sends nothing about you, needs no GitHub account and installs nothing by itself. <button id="updNow" class="small" type="button">Check for updates now</button> <span class="small mute" id="updInfo"></span></span></label>
@@ -959,7 +962,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
 <!-- TOOLS -->
 <section id="t-proof" class="tab vz">
     <div class="row" style="margin:0 0 10px"><button id="lkRun" class="pri"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg>Run checks</button><span class="small mute" id="lkWhen"></span></div>
-  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-proof"/></svg>Is it working? <details class="why"><summary>ⓘ</summary><div>Each line says what you <b>want</b> to see, what we actually <b>saw</b>, and whether that is working. Nothing here changes your settings. “Run checks” contacts check.torproject.org once directly and once through Tor (only if Tor is on) to compare the two addresses.</div></details></h3>
+  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-proof"/></svg>Is it working? <details class="why"><summary>ⓘ</summary><div>Each line says what you <b>want</b> to see, what we actually <b>saw</b>, and whether that is working. Nothing here changes your settings. “Run checks” contacts check.torproject.org once directly and once through Tor (only if the Tor exit check is switched on in Settings) to compare the two addresses.</div></details></h3>
     <div id="lkHead" class="big" style="margin:4px 0"></div>
     <div class="small mute" style="margin-bottom:8px"><b class="ok">✓</b> working &nbsp; <b class="bad">✗</b> not working &nbsp; <b style="color:var(--tor)">ℹ</b> for your information &nbsp; <b class="mute">?</b> not tested yet</div>
     <div id="lkRows"></div>
@@ -1056,8 +1059,8 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <table><thead><tr><th>Original place</th><th>Signature</th><th>When</th><th></th></tr></thead><tbody id="avQ"></tbody></table>
     <div class="note small" id="avQEmpty">Nothing in quarantine.</div>
   </div>
-  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Antivirus log</h3>
-    <div class="logbox" id="avLog" style="max-height:200px;overflow:auto" role="log"></div>
+  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Antivirus log <span class="pill">↓ Newest first</span></h3>
+    <div class="logbox" id="avLog" style="max-height:200px;overflow:auto" role="log"></div><div class="small mute" style="text-align:center">· oldest ·</div>
     <p class="small mute">The scanner's results, and freshclam's output while an update runs. Panic (hard) deletes the quarantine and scan results; your own files and the signature files stay.</p>
   </div>
 </section>
@@ -1132,7 +1135,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
   </div>
   <div class="card"><h3>Related checks</h3>
     <p class="small mute">Outside links, opened only when you click them, in a new tab.</p>
-    <div class="small mute">To check that your traffic really leaves through Tor, use <b>Test Tor</b> on the 🧅 Tor tab: it asks check.torproject.org through the app's own Tor. (Opening that page in a normal browser can only ever say "no".)</div>
+    <div class="small mute">To check that Tor works, use <b>Test Tor</b> on the 🧅 Tor tab: it loads an onion site through Tor. To see the Tor exit address, use <b>Show Tor exit IP</b> there instead: it asks check.torproject.org through Tor, once, when you press it. (Opening that page in a normal browser can only ever say "no".)</div>
     <div class="row"><a href="https://www.opennicproject.org/" target="_blank" rel="noopener">About OpenNIC resolvers (opennicproject.org)</a></div>
   </div>
   <div class="card"><h3>Files</h3>
@@ -1377,8 +1380,8 @@ function renderAv(o){
   const q=o.quarantine||[];
   $('#avQ').innerHTML=q.map(x=>`<tr><td class="url">${esc(x.original)}</td><td>${esc(x.signature)}</td><td>${new Date(x.when*1000).toLocaleString()}</td><td style="white-space:nowrap"><button data-id="${esc(x.id)}" data-do="restore">Restore</button> <button data-id="${esc(x.id)}" data-do="del" class="dng">Delete permanently…</button></td></tr>`).join('');
   $('#avQEmpty').style.display=q.length?'none':'';
-  const lb=$('#avLog'),stick=lb.scrollTop+lb.clientHeight>=lb.scrollHeight-8;
-  lb.innerHTML=(o.log||[]).map(l=>`<div class="${l.level==='warn'||l.level==='error'?l.level:''}">${esc(l.t)}  ${esc(l.text)}</div>`).join('');if(stick)lb.scrollTop=lb.scrollHeight;
+  const lb=$('#avLog'),stick=lb.scrollTop<8;
+  lb.innerHTML=(o.log||[]).slice().reverse().map(l=>`<div class="${l.level==='warn'||l.level==='error'?l.level:''}">${esc(l.t)}  ${esc(l.text)}</div>`).join('');if(stick)lb.scrollTop=0;
   clearTimeout(avTimer);if(busy&&$('#t-sec').classList.contains('on'))avTimer=setTimeout(loadAv,900)}
 $('#avDetect').onclick=()=>avAct('detect');
 $('#avProbe').onclick=()=>avAct('probe');
@@ -1675,18 +1678,21 @@ let torLogFrom=0;
 $('#tLogClear').onclick=()=>{torLogFrom=logs.length?logs[logs.length-1].id:0;renderTorLog()};
 function renderTorLog(){
   if(!$('#t-tor').classList.contains('on'))return;
-  $('#tLog').innerHTML=logs.filter(e=>e.source==='tor'&&e.id>torLogFrom).slice(-200).map(logLine).join('');
-  const s=$('#tLog').parentElement;s.scrollTop=s.scrollHeight;
+  const s=$('#tLog').parentElement,atTop=s.scrollTop<8;
+  $('#tLog').innerHTML=logs.filter(e=>e.source==='tor'&&e.id>torLogFrom).slice(-200).reverse().map(logLine).join('');
+  if(atTop)s.scrollTop=0;
 }
 // tor
 $('#tTest').onclick=()=>{act('/api/tor/selftest');toast('Testing Tor (up to a minute)…')};
+$('#tExit').onclick=async()=>{toast('Asking check.torproject.org through Tor for the exit address…');try{const r=await api('/api/tor/exit');toast(r.ok?`Tor exit: ${r.ip}`:`Exit check: ${r.error||'not via Tor'}`,!r.ok);poll()}catch(e){toast(e.message,1)}};
 function renderTorSelftest(t){
   let o=$('#tTestOut');
   if(!o){o=document.createElement('div');o.id='tTestOut';o.className='small';$('#tTest').parentElement.after(o)}
   const st=t.selftest;
-  o.innerHTML=!st?'<span class="mute">“Test Tor” checks that traffic really leaves through Tor and that an onion site loads.</span>':st.running?'Testing…':
-    `<b class="${st.exit&&st.exit.ok&&st.onion&&st.onion.ok?'ok':'warnc'}">${esc(st.summary||'')}</b><br>`+
-    (st.exit?`Through Tor to the web: ${st.exit.ok?`<span class="ok">✓ yes</span> — sites see Tor exit ${esc(st.exit.ip||'')} (${st.exit.ms} ms)`:`<span class="bad">✗ ${esc(st.exit.error||'not via Tor')}</span>`}<br>`:'')+
+  o.innerHTML=!st?'<span class="mute">“Test Tor” checks that an onion site loads through Tor. It does not browse the open web through Tor; “Show Tor exit IP” checks the exit once, when you press it.</span>':st.running?'Testing…':
+    `<b class="${(!st.exit_checked||st.exit&&st.exit.ok)&&st.onion&&st.onion.ok?'ok':'warnc'}">${esc(st.summary||'')}</b><br>`+
+    (st.exit?`Through Tor to the web: ${st.exit.ok?`<span class="ok">✓ yes</span> — sites see Tor exit ${esc(st.exit.ip||'')} (${st.exit.ms} ms)`:`<span class="bad">✗ ${esc(st.exit.error||'not via Tor')}</span>`}<br>`:
+      `Through Tor to the web: <span class="mute">not checked — off by default. The noise only visits .onion sites, never the open web through Tor.</span><br>`)+
     (st.onion?`Onion site (Tor Project): ${st.onion.ok?`<span class="ok">✓ loaded</span> in ${st.onion.ms} ms`:`<span class="bad">✗ ${esc(st.onion.error||('HTTP '+st.onion.status))}</span>`}`:'');
 }
 $('#bGet').onclick=async()=>{
@@ -1811,8 +1817,9 @@ function renderRelay(){
   const label={stopped:'Stopped',starting:'Starting…',running:st.reachable?'Running, reachable':'Running',error:'Error'}[st.state]||st.state;
   pill.textContent=label;pill.className='pill '+({running:'ok',starting:'warn',error:'bad'}[st.state]||'');
   $('#rNote').textContent=st.error||st.hint||(st.state==='running'&&st.fingerprint?`Relay fingerprint: ${st.fingerprint}`:'');
-  $('#rLog').innerHTML=st.log.length?st.log.map(l=>`<div class="${/\[err\]/.test(l)?'error':/\[warn\]/.test(l)?'warn':''}">${esc(l)}</div>`).join(''):'<span class="mute">Nothing yet. The relay\'s own log appears here once it starts.</span>';
-  const box=$('#rLog').parentElement;box.scrollTop=box.scrollHeight;rGate()}
+  const box=$('#rLog').parentElement,atTop=box.scrollTop<8;
+  $('#rLog').innerHTML=st.log.length?[...st.log].reverse().map(l=>`<div class="${/\[err\]/.test(l)?'error':/\[warn\]/.test(l)?'warn':''}">${esc(l)}</div>`).join(''):'<span class="mute">Nothing yet. The relay\'s own log appears here once it starts.</span>';
+  if(atTop)box.scrollTop=0;rGate()}
 async function pollRelay(){if(!$('#t-tor').classList.contains('on'))return;try{R=await api('/api/relay');renderRelay()}catch(e){}}
 setInterval(pollRelay,2500);$$('#nav button').forEach(b=>{if(b.dataset.t==='tor')b.addEventListener('click',()=>setTimeout(pollRelay,0))});
 async function updRefresh(check){try{const u=await api(check?'/api/update/check':'/api/update',check?{}:undefined);
@@ -2051,7 +2058,7 @@ function fillSettings(force){
   $('#xMobile').value=Math.round((tr.mobile_share??0.10)*100);$('#xDevice').value=tr.device||'iPhone 13';
   $('#xDevice').onchange=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'};
   $('#sBrowser').value=p.transports.clearnet.browser||'auto';$('#sEngine').value=p.transports.clearnet.browser_engine||'mine';$('#sFxPath').value=p.transports.clearnet.firefox_path||'';$('#sWin').value=p.transports.clearnet.browser_window||'hidden';$('#sCookies').value=String(p.transports.clearnet.cookie_hours??1);$('#sCookieVary').checked=p.transports.clearnet.cookie_vary!==false;
-  const q=p.queries||{};$('#qLive').checked=q.live!==false;$('#qData').checked=q.dataset!==false;$('#qBuiltin').checked=q.builtin!==false;$('#qWords').checked=q.words!==false;$('#sUpd').checked=S.app.update_check!==false;$('#sKeepUpd').checked=!!S.app.keep_settings_on_update;$('#sAlarm').checked=S.app.alarm!==false;$('#sClearLogs').checked=S.app.clear_logs_on_restart!==false;$('#sPath').textContent=S.config_path;dirty.set=false;
+  const q=p.queries||{};$('#qLive').checked=q.live!==false;$('#qData').checked=q.dataset!==false;$('#qBuiltin').checked=q.builtin!==false;$('#qWords').checked=q.words!==false;$('#sUpd').checked=S.app.update_check!==false;$('#sKeepUpd').checked=!!S.app.keep_settings_on_update;$('#sAlarm').checked=S.app.alarm!==false;$('#sExitCheck').checked=!!S.app.tor_exit_check;$('#sClearLogs').checked=S.app.clear_logs_on_restart!==false;$('#sPath').textContent=S.config_path;dirty.set=false;
   fillAcc(p);
   $$('#t-set input').forEach(i=>i.oninput=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'});
 }
@@ -2077,7 +2084,7 @@ async function saveSettings(auto){
               metrics:$('#eMetrics').checked,site_list:$('#eSites').value,
               household:$('#hOn').checked,household_size:parseInt($('#hSize').value||3),
               ...($('#pers').dataset.ready?{persona:$('#pers').value}:{}),persona_share:parseInt($('#persShare').value||80)/100,packages:$('#ePkg').value}});
-    await api('/api/app',{update_check:$('#sUpd').checked,keep_settings_on_update:$('#sKeepUpd').checked,alarm:$('#sAlarm').checked,auto_update:$('#sAutoUpd').checked,clear_logs_on_restart:$('#sClearLogs').checked,log_keep_days:parseInt($('#sKeepDays').value||0)});dirty.set=false;$('#sSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');poll()}catch(e){$('#sSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
+    await api('/api/app',{update_check:$('#sUpd').checked,keep_settings_on_update:$('#sKeepUpd').checked,alarm:$('#sAlarm').checked,tor_exit_check:$('#sExitCheck').checked,auto_update:$('#sAutoUpd').checked,clear_logs_on_restart:$('#sClearLogs').checked,log_keep_days:parseInt($('#sKeepDays').value||0)});dirty.set=false;$('#sSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');poll()}catch(e){$('#sSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
 }
 // ---------- optional signed-in accounts (Settings → Accounts)
 const ACC=[['google','Google','Gmail inbox, a Google search, YouTube'],['microsoft','Microsoft (Outlook)','Outlook inbox and calendar, Bing, microsoft.com']];
@@ -2608,7 +2615,8 @@ function rmCard(m){
     <div class="note warn" data-f="trust" style="display:none"></div>
     <div class="row small" data-f="secrets" style="display:none"><label>Password (kept in memory only) <input type="password" data-f="pw" autocomplete="new-password"></label><label data-f="phrow" style="display:none">Key passphrase <input type="password" data-f="ph" autocomplete="new-password"></label></div>
     <div class="small mute" data-f="counts"></div>
-    <div class="scroll" style="max-height:190px;margin-top:6px"><div class="logbox" data-f="log"></div></div>
+    <div class="small mute" style="margin-top:6px">Log <span class="pill">↓ Newest first</span></div>
+    <div class="scroll" style="max-height:190px;margin-top:6px"><div class="logbox" data-f="log"></div><div class="small mute" style="text-align:center">· oldest ·</div></div>
     <div class="row small" style="margin-top:6px"><button data-a="forget" class="small">Forget host key</button></div>`;
   const sec=()=>({password:d.querySelector('[data-f=pw]').value||undefined,passphrase:d.querySelector('[data-f=ph]').value||undefined});
   const run=(path,extra)=>async()=>{try{const r=await api('/api/remote/'+path,{id:m.id,...sec(),...(extra||{})});await pollRemote(true);return r}catch(e){toast(e.message,1);pollRemote(true)}};
@@ -2632,9 +2640,9 @@ function rmFill(d,m){
     t.querySelector('[data-a=trust]').onclick=async()=>{try{await api('/api/remote/trust',{id:m.id,fingerprint:m.pending_key.fingerprint});toast('Trusted. Press Test connection or Start.');pollRemote(true)}catch(e){toast(e.message,1)}}}
   else t.style.display='none';
   const c=m.counts||{};f('counts').textContent=Object.keys(c).length?`visits ${c.visit||0} · searches ${c.search||0} · DNS ${c.dns||0} · downloads ${c.download||0} · errors ${c.error||0} · ${m.mb||0} MB`:'';
-  const lg=f('log'),box=lg.parentElement,stick=box.scrollTop+box.clientHeight>=box.scrollHeight-8;
-  lg.innerHTML=m.log.length?m.log.map(l=>`<div class="${/^\S+ !! /.test(l)?'error':/^! |^\S+ ! /.test(l)?'warn':''}">${esc(l)}</div>`).join(''):'<span class="mute">Nothing yet. The runner\'s log appears here.</span>';
-  if(stick)box.scrollTop=box.scrollHeight}
+  const lg=f('log'),box=lg.parentElement,stick=box.scrollTop<8;
+  lg.innerHTML=m.log.length?[...m.log].reverse().map(l=>`<div class="${/^\S+ !! /.test(l)?'error':/^! |^\S+ ! /.test(l)?'warn':''}">${esc(l)}</div>`).join(''):'<span class="mute">Nothing yet. The runner\'s log appears here.</span>';
+  if(stick)box.scrollTop=0}
 function renderRemote(){
   if(!RM)return;
   $('#remMissing').style.display=RM.available?'none':'';{const ks=RM.keys||[];$('#remKeys').innerHTML=ks.map(k=>`<option value="${esc(k)}">`).join('');$('#remKeyNote').textContent=ks.length?`Found ${ks.length} in ~/.ssh; change the path if you use another.`:'None found in ~/.ssh: type the path.';if(ks.length&&!rmKeyPicked){rmKeyPicked=true;if(!$('#remKey').value)$('#remKey').value=ks[0];const r=document.querySelector('input[name=remAuth][value=key]');if(r&&!$('#remPass').value){r.checked=true;rmAuthSync()}}}$('#remSecretNote').textContent=RM.secret_note;
