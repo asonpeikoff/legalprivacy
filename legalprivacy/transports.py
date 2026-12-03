@@ -62,6 +62,12 @@ class HitResult:
         return self.status in (403, 429) or self.error is not None
 
 
+class WrongThreadError(RuntimeError):
+    """A browser driver used from a thread other than the one that started it. A driver is bound to its
+    thread (Playwright's sync API runs its driver there), and another thread using it does not just fail —
+    it breaks the driver for its own thread too — so transports raise this before making any driver call."""
+
+
 class Transport:
     """Common interface: scheduler dispatches Targets; transports answer hits."""
 

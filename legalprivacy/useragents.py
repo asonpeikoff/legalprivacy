@@ -46,13 +46,14 @@ def desktop_weights() -> dict:
 DEFAULT_MOBILE_SHARE = 0.10
 DEFAULT_DEVICE = "iPhone 13"
 
-# Phones we can emulate. viewport = the page area a person sees in the browser (CSS px).
+# Phones we can emulate. viewport = the page area a person sees in the browser (CSS px);
+# screen = the whole device screen (CSS px), which is what `screen.width/height` report.
 MOBILE_DEVICES = {
-    "iPhone 13": {"kind": "ios", "viewport": (390, 664), "dpr": 3.0},
-    "iPhone 15": {"kind": "ios", "viewport": (393, 659), "dpr": 3.0},
-    "iPhone SE (3rd gen)": {"kind": "ios", "viewport": (375, 553), "dpr": 2.0},
-    "Pixel 7": {"kind": "android", "viewport": (412, 839), "dpr": 2.625},
-    "Galaxy S24": {"kind": "android", "viewport": (360, 780), "dpr": 3.0},
+    "iPhone 13": {"kind": "ios", "viewport": (390, 664), "screen": (390, 844), "dpr": 3.0},
+    "iPhone 15": {"kind": "ios", "viewport": (393, 659), "screen": (393, 852), "dpr": 3.0},
+    "iPhone SE (3rd gen)": {"kind": "ios", "viewport": (375, 553), "screen": (375, 667), "dpr": 2.0},
+    "Pixel 7": {"kind": "android", "viewport": (412, 839), "screen": (412, 915), "dpr": 2.625},
+    "Galaxy S24": {"kind": "android", "viewport": (360, 780), "screen": (360, 780), "dpr": 3.0},
 }
 # "Mix of phones": how often each device is picked.
 DEVICE_MIX = {"iPhone 13": 0.45, "iPhone 15": 0.20, "iPhone SE (3rd gen)": 0.10,

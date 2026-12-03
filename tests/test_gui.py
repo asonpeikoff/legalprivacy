@@ -476,7 +476,7 @@ def test_tor_tab_has_the_tor_browser_card_like_the_web_dashboard(tk_app, monkeyp
 
 
 def test_trad_logo_choices_are_packaged():
-    """Every logo Settings > Logo offers has its PNG in the package, and the first (the default) is the fixed one."""
+    """Every header logo variant has its PNG in the package, and the first (the default) is the fixed one."""
     from pathlib import Path
 
     from legalprivacy import gui

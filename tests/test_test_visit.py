@@ -14,7 +14,7 @@ def _ctl(tmp_path, monkeypatch):
 
 
 class FakeRunner:
-    def __init__(self, fill=None, sent=True, boom=None):
+    def __init__(self, fill=None, sent=True, boom=None, *args, **kwargs):
         self.fill, self.sent, self.boom = fill, sent, boom
 
     def run_once(self, wait=True, report=None):
@@ -23,6 +23,9 @@ class FakeRunner:
         if self.fill and report is not None:
             report.update(self.fill)
         return self.sent
+
+    def close(self):
+        pass
 
 
 def _wait(c):
@@ -35,13 +38,25 @@ def _wait(c):
 
 
 def _run(c, runner, monkeypatch):
+    """The test visit runs in its own throwaway runner (built by test_once), never on the live noise
+    runner: `live` stands in for the running noise, and must not be touched at all."""
+    live = FakeRunner(sent=False)
+    live.calls = 0
+
+    def _counting_run_once(*args, **kwargs):
+        live.calls += 1
+        return FakeRunner.run_once(live, *args, **kwargs)
+
+    live.run_once = _counting_run_once
     with monkeypatch.context() as m:
         m.setattr(Controller, "running", property(lambda self: True))
-        c.runner = runner
+        m.setattr("legalprivacy.controller.Runner", lambda *args, **kwargs: runner)
+        c.runner = live
         first = c.test_once()
         assert first["state"] in ("running", "done")
         out = _wait(c)
     c.runner = None
+    assert live.calls == 0, "a test visit used the live noise runner's transports"
     return out
 
 

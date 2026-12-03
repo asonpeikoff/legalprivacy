@@ -69,7 +69,13 @@ never your real screen size. The dashboard names the browsers in use and whether
   ~15 minutes to 2 hours alongside everything else; rarely a page is left open for 0.5 to 2 hours and returned to.
   For the default persona, many are duck.ai chats. On Tor, about one onion visit in seven becomes a 20 to 30 minute
   session (searching on DuckDuckGo's onion, or reading page after page).
-- **Identities** last 35 minutes to 2 hours, then a new browser fingerprint (and on Tor a new circuit).
+- **Identities** last 35 minutes to 2 hours, then a new browser fingerprint (and on Tor a new circuit). Each
+  identity has its own fingerprint — canvas, WebGL, fonts, window size and screen — so two identities
+  never present as the same person. The browser's client hints, WebGL card, screen size and canvas all agree with
+  the identity's claimed browser and platform (a Windows identity reports a Windows graphics card and a Windows
+  platform version; an iPhone identity reports Safari, with no Chromium traces at all). The fingerprint seed
+  rotates every 8 to 24 hours. The fingerprint lives on the tab, not the window: identities are tabs in one
+  window, and tabs share cookies, like a real person's.
 - **Cookies** are kept about a day (each jar 60 to 140% of that), so sites see returning visitors.
 - **Typos** in searches (off), **interest personas** (off), **a virtual household** (off).
 
@@ -84,7 +90,9 @@ never your real screen size. The dashboard names the browsers in use and whether
 - **Send a test visit** (Dashboard): one noise request right away (no pacing wait). The answer shows under the button
   (web and desktop app): what was visited, through which route and how long it took, or, when it failed, why in plain
   words (blocked, not found, too many visits, the site's own problem, no answer, or nothing sent because every kind of
-  noise has used today's allowance). It is listed in Requests and the App log too.
+  noise has used today's allowance). It is listed in Requests and the App log too. It runs in its own browser, apart
+  from the noise: a browser driver belongs to the thread that started it, so sharing the live lane's browser broke
+  both the test visit and the noise.
 - **Max traffic** (Dashboard, off): like a car's Max A/C. One press sets the amount to the top of the slider (10),
   steady every hour, with "Adjust to my rhythm" and "Your own activity" (keep total traffic steady) no longer holding
   it back; a second press puts back exactly what was set before (it remembers across restarts). The daily budgets,
