@@ -296,7 +296,7 @@ def test_offline_onion_sites_are_quiet_and_rested():
     r._onion_seen_dead(url)
     assert not r._onion_is_dead(url)                           # one miss: try again later
     r._onion_seen_dead(url)
-    assert r._onion_is_dead(url)                               # two misses: rest it for hours
+    assert r._onion_is_dead(url)                               # two misses: rest it for an hour or two
 
 
 def test_login_walls_are_recognised_but_public_pages_are_not():
@@ -508,3 +508,36 @@ def test_bookmarks_theme_is_public_pages_only_and_the_default_mix_still_sums_to_
         assert not any(w in s.lower() for w in ("login", "signin", "sign-in", "account", "admin", "portal", "console", "drive.google"))
     mix = PERSONAS["Default mix"]
     assert "Bookmarks" in mix and abs(sum(mix.values()) - 1.0) < 1e-9
+
+
+def test_a_failed_onion_site_is_retried_four_times_out_of_five_then_rested_an_hour_or_two():
+    """The retry rule: a failed onion site is tried once more 80% of the time (a random draw, never every time);
+    if it fails twice in a row it is left alone for an hour or two — never longer, never past the session."""
+    import time as _t
+    r = _runner({})
+    lane = next(ln for ln in r.lanes if ln.name == "tor")
+    url = "http://" + "b" * 56 + ".onion/"
+    target = type("T", (), {"url": url})()
+    fails = HitResult(None, error="SOCKS error: Host unreachable")
+    retried = 0
+    for seed in range(200):
+        r.rng = random.Random(seed)
+        lane.__dict__.pop("onion_retry", None)
+        r.__dict__.pop("_tor_state", None)
+        r._tor_patience(lane, "onion", target, fails)
+        if lane.__dict__.get("onion_retry"):
+            retried += 1
+    assert 0.70 < retried / 200 < 0.90                         # about 80%, not always and not rarely
+    # Two failures in a row: rested for an hour or two, and no longer than a session (two hours at most).
+    r._onion_seen_dead(url)
+    assert not r._onion_is_dead(url)                           # one miss: still tryable
+    t0 = _t.time()
+    r._onion_seen_dead(url)
+    assert r._onion_is_dead(url)
+    dead = r._dead_sites()
+    rest_s = dead[url.split("/")[2]][1] - t0
+    assert 3600 <= rest_s <= 7200 + 5
+    # While it is resting, no retry is scheduled for it.
+    lane.__dict__.pop("onion_retry", None)
+    r._tor_patience(lane, "onion", target, fails)
+    assert not lane.__dict__.get("onion_retry")

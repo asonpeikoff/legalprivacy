@@ -120,7 +120,10 @@ def build_checks(f: dict[str, Any]) -> list[dict]:
         if t.get("ready"):
             if ex is None:
                 out.append(_c("exit", "Tor traffic leaves from a different address than yours",
-                              "Different address, marked as Tor", "Not tested yet", "unknown", "Press “Run checks”."))
+                              "Different address, marked as Tor", "Not tested yet", "unknown",
+                              "The exit check is off by default — it sends one clearnet request through a Tor exit. "
+                              "Use “Show Tor exit IP” on the Tor tab to run it once, or switch it on in Settings."
+                              if f.get("exit_off") else "Press “Run checks”."))
             elif ex.get("error"):
                 out.append(_c("exit", "Tor traffic leaves from a different address than yours",
                               "Different address, marked as Tor", f"Test failed: {ex['error']}", "bad",
@@ -231,8 +234,13 @@ def gather(ctl, with_network: bool = True) -> dict:
     if cfg.enabled:
         tm = ctl.tor_manager()
         f["tor"] = {"ready": bool(tm.ready), "state": tm.state, "pct": getattr(tm, "bootstrap_pct", 0)}
-        if tm.ready and with_network:
+        # The exit test is one clearnet request through a Tor exit. Off by default: "Run checks" must not send
+        # clearnet traffic through Tor unless the exit check was opted into (Settings → Tor exit check).
+        app = getattr(ctl, "app", None)
+        if tm.ready and with_network and isinstance(app, dict) and app.get("tor_exit_check"):
             f["exit"] = _exit_test(tm)
+        elif tm.ready and with_network:
+            f["exit_off"] = True
     dns_info = ctl.tor_manager().dns_info() if cfg.dns_port else None
     if dns_info and dns_info["on"] and dns_info["managed"]:
         res = None

@@ -57,6 +57,9 @@ APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": F
                 "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False,
                 "migrated_anon_off": False, "migrated_tor_dns_off": False,
                 "alarm": True,                    # on: the page flashes red and whines while the noise is down when it should run
+                "tor_exit_check": False,          # off: checking the Tor exit means one clearnet request through a Tor exit
+                                                # (to check.torproject.org). The noise itself only ever visits .onion sites
+                                                # through Tor, never the open web, so this is opt-in only — see tor_selftest().
                 "keep_settings_on_update": False,  # off: an update (a new version, or a git pull) resets settings to the defaults
                 "settings_version": ""}          # the build that last saved these settings (an update asks keep or reset)
 
@@ -578,7 +581,7 @@ class Controller:
 
     def update_app(self, raw: dict[str, Any]) -> None:
         for k in ("autostart", "open_browser", "auto_refresh_sources", "ml_auto", "observe", "clear_logs_on_restart", "update_check", "auto_update",
-                  "keep_settings_on_update", "alarm"):
+                  "keep_settings_on_update", "alarm", "tor_exit_check"):
             if k in raw:
                 self.app[k] = bool(raw[k])
         if "log_keep_days" in raw:
@@ -781,27 +784,62 @@ class Controller:
         return {"ok": True, "count": len(lines), "types": sorted(types), "country": cc, "source": got["source"],
                 "message": f"Saved {len(lines)} bridge(s) for {where}: {', '.join(sorted(types))}.{note}{skipped}"}
 
-    def tor_selftest(self) -> None:
-        """User-initiated check: does traffic leave through Tor, and does an onion site load?"""
+    def _tor_exit_check(self, tm) -> dict:
+        """One clearnet request through a Tor exit, to check.torproject.org, and nothing else. An exit relay sees
+        that request (its destination, not its content — it is HTTPS), so this is never done by default and never
+        as part of the noise: the noise only ever visits .onion sites through Tor, never the open web. Callers are
+        the explicit "Show Tor exit IP" button and, when opted in, Test Tor / the leak checks."""
+        import requests
+        from .transports import explain_tor_error
+        proxies = {"http": f"socks5h://test:test@{tm.socks_addr}", "https": f"socks5h://test:test@{tm.socks_addr}"}
+        try:
+            t0 = time.time()
+            j = requests.get("https://check.torproject.org/api/ip", proxies=proxies, timeout=60).json()
+            return {"ok": bool(j.get("IsTor")), "ip": j.get("IP"), "ms": round((time.time() - t0) * 1000)}
+        except Exception as exc:
+            return {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
+
+    def tor_exit_check(self) -> dict:
+        """User-initiated, one-off: show the Tor exit IP. One request to check.torproject.org through Tor, at the
+        user's explicit request — this is the only way the exit address is ever shown, and it does not turn the
+        check on for anything else. Returns the exit result; also records it on the last self-test, if any."""
+        tm = self.tor_manager()
+        if not tm.ready:
+            res = {"ok": False, "error": "Tor isn't ready yet — start it and wait for 100%."}
+        else:
+            res = self._tor_exit_check(tm)
+        res = {**res, "ts": time.time()}
+        self.tor_exit = res
+        cur = getattr(self, "tor_test", None) or {}
+        if not cur.get("running"):
+            self.tor_test = {**cur, "exit": res, "ts": time.time()}
+        self.log.add("info" if res.get("ok") else "warn", "tor",
+                     "Tor exit IP (one request to check.torproject.org through Tor, at your request): "
+                     + (res.get("ip") or res.get("error") or "not via Tor"))
+        return res
+
+    def tor_selftest(self, check_exit: bool | None = None) -> None:
+        """User-initiated check: does an onion site load through Tor? Onion-only by default — proving Tor works
+        for this app needs no clearnet request at all, because the noise never uses a Tor exit. The exit check
+        (one clearnet request to check.torproject.org through an exit) runs only when opted in
+        (Settings → Tor exit check) or when `check_exit` is passed True. A successful onion load also clears the
+        Tor alarm: it stamps the runner's last-onion-ok, the same as a normal onion visit does."""
         tm = self.tor_manager()
         self.tor_test = {"running": True, "ts": time.time()}
+        want_exit = self.app.get("tor_exit_check", False) if check_exit is None else bool(check_exit)
 
         def go():
             import requests
             from .onion import BUILTIN_ONION_SEEDS
             from .transports import explain_tor_error
-            res = {"running": False, "ts": time.time()}
+            res = {"running": False, "ts": time.time(), "exit_checked": bool(want_exit)}
             if not tm.ready:
                 res["summary"] = "Tor isn't ready yet — start it and wait for 100%."
                 self.tor_test = res
                 return
             proxies = {"http": f"socks5h://test:test@{tm.socks_addr}", "https": f"socks5h://test:test@{tm.socks_addr}"}
-            try:
-                t0 = time.time()
-                j = requests.get("https://check.torproject.org/api/ip", proxies=proxies, timeout=60).json()
-                res["exit"] = {"ok": bool(j.get("IsTor")), "ip": j.get("IP"), "ms": round((time.time() - t0) * 1000)}
-            except Exception as exc:
-                res["exit"] = {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
+            if want_exit:
+                res["exit"] = self._tor_exit_check(tm)
             url = next(u for n, u in BUILTIN_ONION_SEEDS if n == "Tor Project")
             try:
                 t0 = time.time()
@@ -809,8 +847,19 @@ class Controller:
                 res["onion"] = {"ok": r.status_code < 400, "status": r.status_code, "ms": round((time.time() - t0) * 1000)}
             except Exception as exc:
                 res["onion"] = {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
-            ok = res["exit"]["ok"] and res["onion"]["ok"]
-            res["summary"] = ("Tor works: traffic leaves through the Tor network and onion sites load."
+            if res["onion"].get("ok"):
+                # A Tor page has loaded: the Tor alarm is off, the same as after a normal onion visit.
+                try:
+                    if self.runner is not None:
+                        self.runner.last_onion_ok = time.time()
+                        self.runner.onion_streak = 0
+                    self._keepalive._lad_reset()
+                except Exception:
+                    pass
+            ok = res["onion"].get("ok") and (not want_exit or res.get("exit", {}).get("ok"))
+            res["summary"] = ("Tor works: onion sites load through Tor."
+                              if ok and not want_exit else
+                              "Tor works: traffic leaves through the Tor network and onion sites load."
                               if ok else "Tor test found a problem — see details.")
             self.log.add("info" if ok else "warn", "tor", "Self-test: " + res["summary"])
             self.tor_test = res
@@ -2250,15 +2299,17 @@ class Controller:
         self.stop()
         self.start(reason="it looked stuck (keep-alive)")
 
-    def tor_probe(self, tries: int = 2, ready_wait: float = 120.0) -> bool:
+    def tor_probe(self, ready_wait: float = 120.0) -> bool:
         """Load one onion page through Tor right now (the keep-alive ladder's test page; it ignores the pacing and the
-        budgets). Tries up to `tries` different sites. True if one answered; onion-to-onion redirects are followed,
-        anything that leaves the onion network is refused, the same as the lane does."""
+        budgets). Always the Tor Project's own onion site — one fixed, well-run test page, so a failure means Tor
+        (or that site) is down, not that a random seed site happened to be offline that day. True if it answered;
+        onion-to-onion redirects are followed, anything that leaves the onion network is refused, the same as the
+        lane does."""
         import urllib.parse as up
 
         import requests
 
-        from .onion import BUILTIN_ONION_SEEDS, is_banned_onion, is_onion_url
+        from .onion import is_banned_onion, is_onion_url
         tm = self.tor
         if tm is None:
             return False
@@ -2269,23 +2320,21 @@ class Controller:
             return False
         proxies = {"http": f"socks5h://probe:{random.random():.12f}@{tm.socks_addr}",
                    "https": f"socks5h://probe:{random.random():.12f}@{tm.socks_addr}"}
-        pool = [u for _n, u in BUILTIN_ONION_SEEDS if not is_banned_onion(u)]
-        random.shuffle(pool)
-        for url in pool[:max(1, tries)]:
-            try:
-                for _hop in range(4):
-                    r = requests.get(url, proxies=proxies, timeout=45, allow_redirects=False)
-                    if 300 <= r.status_code < 400 and r.headers.get("Location"):
-                        url = up.urljoin(url, r.headers["Location"])
-                        if not is_onion_url(url) or is_banned_onion(url):
-                            break                       # leaves the onion network: refused
-                        continue
-                    if r.status_code < 400:
-                        self.log.info("tor", f"Test page loaded ({up.urlparse(url).hostname[:10]}\u2026 {r.status_code}).")
-                        return True
-                    break
-            except Exception as exc:
-                self.log.info("tor", f"Test page did not load: {str(exc)[:80]}")
+        url = "http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/"   # the Tor Project's own onion site
+        try:
+            for _hop in range(4):
+                r = requests.get(url, proxies=proxies, timeout=45, allow_redirects=False)
+                if 300 <= r.status_code < 400 and r.headers.get("Location"):
+                    url = up.urljoin(url, r.headers["Location"])
+                    if not is_onion_url(url) or is_banned_onion(url):
+                        break                           # leaves the onion network: refused
+                    continue
+                if r.status_code < 400:
+                    self.log.info("tor", f"Tor Project test page loaded ({r.status_code}).")
+                    return True
+                break
+        except Exception as exc:
+            self.log.info("tor", f"Tor Project test page did not load: {str(exc)[:80]}")
         return False
 
     def _tor_trouble(self, level: int) -> None:

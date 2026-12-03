@@ -15,10 +15,12 @@ checked against the source.
 | Downloads of real public files (and uploads of random bytes), thrown away | `files` | clearnet only | **on** |
 | Visits to `.onion` sites from the vetted list, and files those pages link to (thrown away) | `onion` | Tor only | **on** when Tor is on |
 | Made-up chats on duck.ai, sometimes with a made-up picture | part of long sessions | clearnet | **on** |
-| Spray and Pray: fast lookups for hundreds to thousands of domains | side stream | DNS | off |
+| Spray and Pray: slow lookups for dozens of domains a minute (about one a second at medium) | side stream | DNS | off |
 
 Lanes (`scheduler.build_lanes`): **clearnet** (real browser), **clearnet-plain** (no browser, direct HTTPS fetches; 0% by
-default), **tor** (onion engine only).
+default), **tor** (onion engine only). Each lane runs on its own thread, alongside the DNS, packages and files side
+streams, so a long session on one lane never blocks the others — several rule sets act at the same time, the way a
+person has several things going on at once.
 
 ## 2. Hard safety rules (never configurable)
 
@@ -27,7 +29,7 @@ default), **tor** (onion engine only).
   the Tor Browser is led to an ordinary website it goes back. Ordinary web noise, DNS, package installs and file
   downloads never leave through a Tor exit.
 - **No exit relay, ever.** The relay is a middle relay or bridge (`RelayConfig.mode`), never an exit.
-- **Government address ranges are always avoided** (US DoD blocks; Virginia for Tor relays), and Tor avoids US relays. No switch: it is always on.
+- **Government address ranges are always avoided** (US DoD blocks; Virginia for Tor relays), and Tor avoids US relays. No switch: it is always on. The DoD and Virginia lists are the same relays {us} already covers, so while {us} stays they add nothing — they are a fallback if it is removed, or for relays Tor's GeoIP cannot place.
   (`exclude_nodes: {us}`) (`geoban.py`).
 - **The scraper follows robots.txt and never logs in.** Signed-in accounts are a separate opt-in feature.
 - **Nothing is kept after the noise stops**: logs live in memory; your Firefox copy, downloads and cookie jars are
@@ -111,13 +113,20 @@ never your real screen size. The dashboard names the browsers in use and whether
 - **Relay** (on): a public middle relay that starts with the app; never an exit.
 - **Onion list**: 37 vetted built-in sites (`onion.BUILTIN_ONION_SEEDS`) plus your own; the walk never follows links to
   sites that are not on the list.
+- **Test Tor is onion-only; the exit check is opt-in.** "Test Tor" loads an onion site through Tor — that alone
+  proves Tor works for this app, because the noise never uses a Tor exit. It never sends a clearnet request through
+  Tor, and neither do the leak checks or the 10-minute real-IP watch, unless **"Check the Tor exit"** is switched
+  on in Settings (off by default). An exit relay sees the destination of such a request (check.torproject.org),
+  so the check is opt-in only. **"Show Tor exit IP"** (Tor tab, web and desktop app) runs that one request once,
+  at your request, and does not switch the check on. A successful Test Tor also clears the Tor alarm, like a
+  normal onion visit does.
 
 ## 8. Proof, ML and checks
 
 - **Proof**: your traffic against the noise, minute by minute; a "looks like you" score with p-values; off vs on.
 - **ML**: can a classifier tell your traffic from the noise?
 - **Health**: what is installed and working, with one-click fixes.
-- **Privacy score** (Kodachi-style), **who really answers your DNS** (external IP, owner, government or ISP flag), **your public IP**, **IPv6 privacy addresses**, and a **real IP alarm** if Tor ever shows your own address
+- **Privacy score** (Kodachi-style), **who really answers your DNS** (external IP, owner, government or ISP flag), **your public IP**, **IPv6 privacy addresses**, and a **real IP alarm** if Tor ever shows your own address (only while the Tor exit check is switched on, since that check is what can see it)
 - **Tools**: privacy check, DNS leak check, speed test, data estimate, MAC address, ClamAV, scraper, load tester,
   proxy tester.
 

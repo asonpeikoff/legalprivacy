@@ -182,8 +182,17 @@ class Runner:
         self.hour: int | None = None
         self.hour_target = 0.0
         self._pace: tuple[float, float] | None = None   # (min_delay, max_delay) for this hour
-        self._rec_lock = threading.Lock()                # the main stream and side streams both record hits
+        self._rec_lock = threading.RLock()               # the main stream and side streams both record hits;
+                                                       # re-entrant: a side stream holds it while recording a hit
         self._side_threads: list[threading.Thread] = []
+        # One thread per lane (see run_forever): a long session on one lane must never block the others.
+        # Each lane has its own transport, budgets, identity, pacer and linger state, so a lane thread only
+        # touches its own lane; what lanes share (budgets are per-lane, but the hit log, the hit counter, the
+        # hourly sittings and the Tor streaks) is guarded by _rec_lock / _pace_lock or is thread-safe.
+        self._lane_threads: list[threading.Thread] = []
+        self._pace_lock = threading.Lock()               # SessionPacer.next_gap is shared across lane threads
+        self._current: dict[str, dict] = {}              # lane name -> the visit that lane is on right now
+        self._current_lock = threading.Lock()
         self._sessions = SessionPacer(self.rng)          # app mode: irregular "sittings"
         tc = getattr(self.profile, "traffic", None)
         self._mobile_now = tc.mobile_share if tc else 0.35
@@ -213,6 +222,26 @@ class Runner:
     def _stopped(self) -> bool:
         return bool(self.stop_event and self.stop_event.is_set())
 
+    def _set_current(self, lane: Lane, rec: dict) -> None:
+        with self._current_lock:
+            self._current[lane.name] = rec
+
+    def _clear_current(self, lane: Lane) -> None:
+        with self._current_lock:
+            self._current.pop(lane.name, None)
+
+    def _current_snapshot(self) -> dict | None:
+        """The visit in progress, for the UI: the most recently started one across all lanes, if any."""
+        with self._current_lock:
+            if not self._current:
+                return None
+            return dict(max(self._current.values(), key=lambda r: r.get("started", 0)))
+
+    @property
+    def current(self) -> dict | None:
+        """Backwards-compatible view of the visit in progress (single-threaded callers)."""
+        return self._current_snapshot()
+
     def stats(self) -> dict:
         """Snapshot for the UI: per-lane and per-engine budgets and health."""
         lanes = []
@@ -234,7 +263,7 @@ class Runner:
             })
         ex = getattr(self.profile, "extras", None)
         return {"lanes": lanes, "paused": self.paused, "uptime": int(time.time() - self.started_at),
-                "current": dict(self.current) if getattr(self, "current", None) else None,
+                "current": self._current_snapshot(),
                 "bytes_today": self.bytes_today, "data_cap_mb": ex.daily_data_mb if ex else 0}
 
     # ── hourly plan (app mode) ──────────────────────────────────────────────
@@ -391,8 +420,10 @@ class Runner:
         return member["entry"] if member["entry"] is not None else self._ua.choose()
 
     def _tor_patience(self, lane: Lane, eng_name: str, target: Target, result: HitResult) -> None:
-        """Act like a patient person on Tor: reload a failed page once a minute or so later, get a new
-        identity after a run of failures, and let circuits change every so often on their own."""
+        """Act like a patient person on Tor: a failed onion page is usually worth one more try (80% of the time,
+        decided by a random draw, never every time — a person doesn't always reload), a minute or so later; get a
+        new identity after a run of failures, and let circuits change every so often on their own. A site that
+        fails twice in a row is rested instead (see _onion_seen_dead), so it is not retried while it is resting."""
         now = self.clock()
         st = self.__dict__.setdefault("_tor_state", {"streak": 0, "retried": set(),
                                                      "next_newnym": now + self.rng.uniform(600, 2400)})
@@ -401,10 +432,11 @@ class Runner:
             st["streak"] = 0
         else:
             st["streak"] += 1
-            # People don't react the same way every time: sometimes reload a bit later, sometimes just
+            # People don't react the same way every time: usually reload a bit later, sometimes just
             # go elsewhere, sometimes ask for a new identity first and then reload.
             r = self.rng.random()
-            if eng_name == "onion" and target.url not in st["retried"] and len(st["retried"]) < 500 and r < 0.65:
+            if eng_name == "onion" and target.url not in st["retried"] and len(st["retried"]) < 500 \
+                    and r < 0.80 and not self._onion_is_dead(target.url):
                 st["retried"].add(target.url)
                 lane.__dict__["onion_retry"] = (target.url, now + self.rng.uniform(30, 180))
                 if r < 0.15:                             # new identity first, then the reload
@@ -456,8 +488,17 @@ class Runner:
         dead = self._dead_sites()
         fails, _ = dead.get(host, (0, 0.0))
         fails += 1
-        # two misses: rest it 6 hours; the longer it keeps failing, the longer the rest (up to 3 days)
-        dead[host] = (fails, time.time() + (min(6 * 3600 * (fails - 1) ** 2, 72 * 3600) if fails >= 2 else 0))
+        if fails >= 2:
+            # Two failures in a row: give up on it for a long while — an hour or two, drawn at random, and
+            # never more than that. Two hours is also the longest a session lasts, so the rest never outlives
+            # the session it happened in. After the rest it may be tried (and retried once) again.
+            scale = getattr(self.profile, "realtime_scale", 1.0) or 1.0
+            dead[host] = (fails, time.time() + self.rng.uniform(3600, 7200) * scale)
+            st = self.__dict__.get("_tor_state")
+            if st is not None:
+                st.get("retried", set()).discard(url)
+        else:
+            dead[host] = (fails, 0.0)
         self._save_dead()
 
     def _onion_seen_alive(self, url: str) -> None:
@@ -676,8 +717,9 @@ class Runner:
 
     def run_once(self, wait: bool = True, report: dict | None = None) -> bool:
         """Run one scheduled job if any lane wants it. Returns True if a hit was made. `report`, when given, is filled
-        with that hit's record (what was visited and how it went), for the dashboard's "Send a test visit"."""
-        hour = self._local_hour()
+        with that hit's record (what was visited and how it went), for the dashboard's "Send a test visit".
+        Single-threaded entry point: picks a lane, then runs it. The long-running runner (run_forever) instead runs
+        one thread per lane, each calling run_once_lane — see below."""
         options: list[tuple[Lane, str]] = [
             (lane, eng_name)
             for lane in self.lanes for eng_name in lane.engines
@@ -687,19 +729,71 @@ class Runner:
         forced = self._follow_due(options) or self._linger_due(options) or self._habit_due(options)
         if not options and forced is None:
             return False
+        if forced is not None:
+            lane, eng_name, target = forced
+            identity, pacer = self._identity_pacer_for(lane)
+            return self._run_once_lane(lane, eng_name, target, identity, pacer, wait, report)
         weights = []
-        for lane, eng_name in options or []:
+        for lane, eng_name in options:
             w = float(lane.budgets[eng_name].remaining)
             if getattr(lane.transport, "dimmed", False) and lane.name != "tor":
                 w *= 0.1  # down-weight dimmed transport so traffic prefers healthy lanes (never the Tor route)
             weights.append(max(w, 0.01))
+        lane, eng_name = self.rng.choices(options, weights=weights)[0]
+        identity, pacer = self._identity_pacer_for(lane)
+        target = self._make_target(lane, eng_name, identity)
+        return self._run_once_lane(lane, eng_name, target, identity, pacer, wait, report)
+
+    def run_once_lane(self, lane: Lane, wait: bool = True, report: dict | None = None) -> bool:
+        """One scheduled job for a single lane, if that lane wants it. This is what a lane thread runs: a long
+        dwell or a long session on this lane blocks only this lane's thread, never the other lanes."""
+        options: list[tuple[Lane, str]] = [
+            (lane, eng_name)
+            for eng_name in lane.engines
+            if not lane.budgets[eng_name].exhausted and lane.open and eng_name not in self.side_streams
+            and not self._lane_away(lane) and not self._staying_on_page(lane, eng_name)
+        ]
+        forced = self._follow_due(options) or self._linger_due(options) or self._habit_due(options)
+        if not options and forced is None:
+            return False
         if forced is not None:
             lane, eng_name, target = forced
             identity, pacer = self._identity_pacer_for(lane)
         else:
-            lane, eng_name = self.rng.choices(options, weights=weights)[0]
+            lane, eng_name = self.rng.choices(options, weights=[max(float(l.budgets[e].remaining), 0.01)
+                                                                 for l, e in options])[0]
             identity, pacer = self._identity_pacer_for(lane)
             target = self._make_target(lane, eng_name, identity)
+        return self._run_once_lane(lane, eng_name, target, identity, pacer, wait, report)
+
+    def _lane_loop(self, lane: Lane) -> None:
+        """One lane's own thread: keep doing that lane's jobs until stopped. A dwell of 10-30 minutes, or a long
+        session of hours, sleeps only this thread; the other lanes carry on, and the Tor lane keeps visiting onion
+        sites while a clearnet lane sits on a page."""
+        while not self._stopped():
+            if self.paused or self.hour is None:
+                self.sleep_fn(1.0)
+                continue
+            if self._activity_says_wait():
+                continue
+            try:
+                worked = self.run_once_lane(lane)
+            except MaxFailuresExceeded:
+                self.paused = "failures"
+                continue
+            except Exception:
+                # One lane must never take the others down with it.
+                self.sleep_fn(1.0)
+                continue
+            if not worked:
+                self.sleep_fn(2.0)
+
+    def _run_once_lane(self, lane: Lane, eng_name: str, target: Target, identity: Identity, pacer: Pacer,
+                       wait: bool = True, report: dict | None = None) -> bool:
+        """Execute one already-chosen visit for a lane: probe it, record it, pace the next one. Called by run_once
+        (any lane) and by run_once_lane (one lane). The probe itself — the page load and the dwell on it — runs
+        without holding any lock, so it can take as long as it likes without blocking another lane."""
+        hour = self._local_hour()
         ex = getattr(self.profile, "extras", None)
         if ex is not None and getattr(ex, "geoban", True) and target.kind == "html" and target.role != "search":
             import urllib.parse as _up
@@ -729,12 +823,12 @@ class Runner:
         elif lane.linger and lane.linger["mode"] == "away" and target.role != "linger" \
                 and self.clock() >= lane.linger.get("other_at", math.inf):
             lane.linger["other_at"] = self.clock() + self._away_detour_gap()    # a detour while away, then quiet again
-        self.current = {"lane": lane.name, "engine": eng_name, "url": target.url, "started": time.time(),
-                        "role": target.role}
+        self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": target.url,
+                                 "started": time.time(), "role": target.role})
         try:
             result = self._probe(lane, identity, target)
         finally:
-            self.current = None
+            self._clear_current(lane)
         if target.kind == "html" and target.role != "search" and result.ok:
             if not getattr(result, "login_wall", False) \
                     and not getattr(lane.transport, "is_browser", False):
@@ -748,10 +842,11 @@ class Runner:
                     h = (_up.urlparse(u).hostname or "").removeprefix("www.")
                     if h and not any(x in h for x in ("accounts.", "login.", "auth.")):
                         self._rest_host(h, self.rng.uniform(3, 8) * 3600)    # rest the site for a few hours
-        if eng_name == "onion" and not result.ok and _onion_offline(result):
-            result.error = "site offline (common for .onion sites; skipped for a while)"
-            result.offline = True
-            self._onion_seen_dead(target.url)
+        if eng_name == "onion" and not result.ok:
+            if _onion_offline(result):
+                result.error = "site offline (common for .onion sites; skipped for a while)"
+                result.offline = True
+            self._onion_seen_dead(target.url)       # any failure counts: two in a row and the site is rested
         if lane.name == "tor":
             self._tor_patience(lane, eng_name, target, result)
         if target.role == "search" and result.status == 429:
@@ -846,13 +941,15 @@ class Runner:
                 hits_left = sum(b.remaining for ln in self.lanes for e, b in ln.budgets.items()
                                 if e not in self.side_streams)
                 seconds_left = max(60.0, self._hour_end - self.clock())
-                gap = self._sessions.next_gap(hits_left, seconds_left, self.profile.realtime_scale)
+                with self._pace_lock:
+                    gap = self._sessions.next_gap(hits_left, seconds_left, self.profile.realtime_scale)
                 pacer.sleep_fn(gap)
         return True
 
     def _record_hit(self, lane: Lane, eng_name: str, identity: Identity,
                     target: Target, result: HitResult) -> dict:
-        self._hit_seq += 1
+        with self._rec_lock:
+            self._hit_seq += 1
         status = f"HTTP {result.status}" if result.status else (result.error or "ERROR")
         shown = (target.url.split("/", 3)[-1] if target.kind == "dns"                # dns: just the name
                  else target.note if target.kind in ("pkg", "upload") else target.url)     # pkg: "pip install numpy"
@@ -1056,8 +1153,13 @@ class Runner:
         return lane.search_factory.for_query(query, note=f"looking for {urllib.parse.urlparse(visit.url).netloc}")
 
     def _follow_due(self, options):
-        """A search was just done: its click-through comes next, right away, not whenever the dice allow."""
+        """A search was just done: its click-through comes next, right away, not whenever the dice allow.
+        Only for a lane in `options`: in the multi-threaded runner each lane thread asks for its own lane, and a
+        click-through belonging to another lane must stay with that lane."""
+        wanted = {id(lane) for lane, _eng in options} or {id(lane) for lane in self.lanes}
         for lane in self.lanes:
+            if id(lane) not in wanted:
+                continue
             nxt = lane.follow_next
             if nxt is not None and lane.open and not self._lane_away(lane):
                 lane.follow_next = None
@@ -1161,7 +1263,10 @@ class Runner:
     def _linger_due(self, options) -> tuple | None:
         """The page a long session goes back to now, if one is due: (lane, engine, target)."""
         now = self.clock()
+        wanted = {id(lane) for lane, _eng in options} or {id(lane) for lane in self.lanes}
         for lane in self.lanes:
+            if id(lane) not in wanted:
+                continue
             lg = lane.linger
             if not lg or not lane.open:
                 continue
@@ -1320,9 +1425,21 @@ class Runner:
             self._side_threads.append(th)
 
     def run_forever(self) -> None:
-        """Long-running mode for the app: honours stop/pause, resets budgets daily."""
+        """Long-running mode for the app: honours stop/pause, resets budgets daily.
+
+        Multi-threaded, by design: one thread per lane (plus the side streams), and this thread only supervises —
+        day/hour rollover, the heartbeat, and stopping. A lane thread does only its own lane's visits, so a long
+        dwell (up to 30 minutes) or a long session (up to 2 hours) on one lane sleeps only that lane's thread:
+        the Tor lane keeps visiting onion sites while a clearnet lane sits on a page, and vice versa. Several
+        rule sets — pacing, linger sessions, habits, the Tor keep-alive — are therefore acting at the same time,
+        the way a person has several things going on at once, instead of one thing after another in sequence."""
         self._emit("info", "scheduler", "Noise generation started.")
         self._start_side_streams()
+        if not self._lane_threads:
+            for lane in self.lanes:
+                th = threading.Thread(target=self._lane_loop, args=(lane,), daemon=True, name=f"lane-{lane.name}")
+                th.start()
+                self._lane_threads.append(th)
         while not self._stopped():
             self.last_beat = time.time()
             now = time.localtime()
@@ -1340,20 +1457,9 @@ class Runner:
                     self._emit("info", "scheduler", f"First action in about {wait:.0f} seconds.")
                 self.sleep_fn(wait * self.profile.realtime_scale)
                 continue
-            if self.paused:
-                self.sleep_fn(1.0)
-                continue
-            if self._activity_says_wait():
-                continue
-            try:
-                worked = self.run_once()
-            except MaxFailuresExceeded as exc:
-                self._emit("warn" if "data cap" in str(exc) else "error", "scheduler",
-                           f"{str(exc)[0].upper()}{str(exc)[1:]}. Pausing until tomorrow.")
-                self.paused = "failures"           # auto-resumes at the next day reset
-                continue
-            if not worked:
-                self.sleep_fn(2.0)       # all budgets spent or lanes gated: idle politely
+            self.sleep_fn(1.0)       # the lane threads do the visits; this thread supervises
+        for th in self._lane_threads:      # a lane in a dwell yields on stop, so this is normally quick
+            th.join(timeout=10.0)
         self.close()
         self._emit("info", "scheduler", "Noise generation stopped.")
 

@@ -219,6 +219,7 @@ class RemoteTab(Tab):
         ttk.Entry(w["secrets"], textvariable=w["ph"], show="•", width=18).pack(side="left", padx=(6, 0))
         w["counts"] = ttk.Label(fr, text="", style="CardMuted.TLabel")
         w["counts"].pack(fill="x", anchor="w")
+        ttk.Label(fr, text="Log — ↓ Newest first", style="CardMuted.TLabel").pack(fill="x", anchor="w")
         w["log"] = tk.Text(fr, height=7, wrap="none", state="disabled", relief="flat", borderwidth=0, highlightthickness=1,
                            font=app.fonts["mono"], padx=8, pady=6)
         w["log"].pack(fill="x", pady=(4, 0))
@@ -259,16 +260,16 @@ class RemoteTab(Tab):
             w["secrets"].pack(fill="x", pady=(4, 0), after=w["err"])
         w["counts"].configure(text=counts_text(m))
         lg = w["log"]
-        text = "\n".join(m["log"]) or "Nothing yet. The runner's log appears here."
+        text = "\n".join(reversed(m["log"])) or "Nothing yet. The runner's log appears here."
         if text != w.get("_text"):
             w["_text"] = text
-            stick = lg.yview()[1] >= 0.99
+            at_top = lg.yview()[0] <= 0.01
             lg.configure(state="normal")
             lg.delete("1.0", "end")
             lg.insert("1.0", text)
             lg.configure(state="disabled")
-            if stick:
-                lg.see("end")
+            if at_top:
+                lg.see("1.0")
 
     # ── actions (each runs off the UI thread) ───────────────────────────────
     def _secrets(self, mid: str) -> dict:

@@ -607,8 +607,9 @@ class ToolsTab(Tab):
         app.btn(r, "Clear app log now", None, "secondary", self.clear_log).pack(side="left")
         c = add_card(self, app, "Related checks")
         c.note("Outside links, opened in your browser only when you click them.")
-        c.note("To check that your traffic really leaves through Tor, use Test Tor on the Tor tab: it asks "
-               "check.torproject.org through the app's own Tor. (Opening that page in a normal browser can only say no.)")
+        c.note("To check that Tor works, use Test Tor on the Tor tab: it loads an onion site through Tor. To see "
+               "the Tor exit address, use “Show Tor exit IP” there instead: it asks check.torproject.org through "
+               "Tor, once, when you press it. (Opening that page in a normal browser can only say no.)")
         self.link(c, "About OpenNIC resolvers (opennicproject.org)", "https://www.opennicproject.org/")
         c = add_card(self, app, "Files")
         c.note(f"Config file: {app.ctl.profile_path}")
