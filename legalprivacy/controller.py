@@ -54,7 +54,7 @@ APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": F
                 "ml_auto": False, "ml_history": [],
                 "clear_logs_on_restart": True,   # on start, clear App log and Requests entries older than…
                 "log_keep_days": 7,              # …this many days (0 = clear everything)
-                "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False,
+                "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False, "migrated_defaults_v9": False,
                 "migrated_anon_off": False, "migrated_tor_dns_off": False,
                 "alarm": True,                    # on: the page flashes red and whines while the noise is down when it should run
                 "tor_exit_check": False,          # off: checking the Tor exit means one clearnet request through a Tor exit
@@ -136,11 +136,18 @@ def move_old_defaults_v6(profile) -> list[str]:
 
 
 def move_old_defaults_v8(profile) -> list[str]:
-    """duck.ai chats are off for now (the chat method does not work yet): duck.ai is visited like any other site. Moves once;
-    switch "Chat noise on duck.ai" on again in Settings and it stays on."""
-    if profile.extras.duck_chat:
-        profile.extras.duck_chat = False
-        return ["chat noise on duck.ai: off for now (duck.ai is visited like any other site)"]
+    """Retired: this once switched duck.ai chats off because the chat method did not work yet. The method works
+    now (see move_old_defaults_v9), so the force-off no longer applies to anyone it has not reached yet."""
+    return []
+
+
+def move_old_defaults_v9(profile) -> list[str]:
+    """duck.ai chats are on again: the chat method works now (it used to fail before the page even loaded, because
+    the chat opened the page without saying so and the tab guard blocked it). Moves once; switch "Chat noise on
+    duck.ai" off again in Settings and it stays off."""
+    if not profile.extras.duck_chat:
+        profile.extras.duck_chat = True
+        return ["chat noise on duck.ai: on again (the chat method works now)"]
     return []
 
 
@@ -376,6 +383,9 @@ class Controller:
             if not self.app.get("migrated_defaults_v8"):
                 self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v8(self.profile)
                 self.app["migrated_defaults_v8"] = True
+            if not self.app.get("migrated_defaults_v9"):
+                self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v9(self.profile)
+                self.app["migrated_defaults_v9"] = True
             if not self.app.get("migrated_anon_off"):
                 tor = self.profile.transports.get("tor")
                 if tor is not None and tor.anon_os == "auto":
@@ -2401,18 +2411,23 @@ class Controller:
             rep: dict = {}
             r = None
             try:
-                if self.running and self.runner:
-                    self.runner.run_once(wait=False, report=rep)
-                else:
-                    prof = self.profile
-                    words = load_wordlist(next((e.wordlist for e in prof.engines.values() if e.enabled and e.wordlist),
-                                               None))
-                    lanes = [l for l in build_lanes(prof, words) if l.name == "clearnet"] or build_lanes(prof, words)
-                    import random as _r
-                    r = Runner(profile=prof, lanes=lanes, wordlist=words, log=self.log, sleep_fn=lambda s: None,
-                               local_hour_fn=lambda: 12.0, queries=self._query_source(words),
-                               domains=self._domain_pool(_r), dns_plan=self._fresh_dns_plan())
-                    r.run_once(wait=False, report=rep)
+                # A test visit always runs in its own throwaway runner with its own fresh browser, never on
+                # the noise runner's transports: a browser driver belongs to the thread that started it, and
+                # using the live lane's browser from this thread did not just fail the test visit — it broke
+                # the browser for the noise too, until the next start ("browser unavailable" everywhere).
+                prof = self.profile
+                words = load_wordlist(next((e.wordlist for e in prof.engines.values() if e.enabled and e.wordlist),
+                                           None))
+                browser_tr = None
+                if self.running and getattr(self, "_browser_tr", None) is not None:
+                    browser_tr = self._clearnet_transport(threading.Event())
+                lanes = [l for l in build_lanes(prof, words, clearnet_transport=browser_tr)
+                         if l.name == "clearnet"] or build_lanes(prof, words)
+                import random as _r
+                r = Runner(profile=prof, lanes=lanes, wordlist=words, log=self.log, sleep_fn=lambda s: None,
+                           local_hour_fn=lambda: 12.0, queries=self._query_source(words),
+                           domains=self._domain_pool(_r), dns_plan=self._fresh_dns_plan())
+                r.run_once(wait=False, report=rep)
             except MaxFailuresExceeded as exc:
                 self.log.error("scheduler", str(exc))
                 if not rep:
@@ -2424,7 +2439,10 @@ class Controller:
                 return
             finally:
                 if r is not None:
-                    r.close()
+                    try:
+                        r.close()
+                    except Exception:
+                        pass        # a close that fails must not leave the visit stuck on "running"
             if not rep:
                 finish(ok=False, why="nothing was sent: every kind of noise has used today's allowance, is outside "
                                      "your active hours or is resting for a while. Try again later.")
@@ -2643,13 +2661,19 @@ class Controller:
             add("Recommended settings", "info", f"not checked ({exc})")
         try:
             import random as _r
-            from .fingerprint_audit import audit_identity
+            from . import fingerprint as _fp
+            from .fingerprint_audit import audit_identity, audit_window
             from .identity import make_identity
             rng, bad = _r.Random(0), []
             for k in range(300):
-                bad += audit_identity(make_identity(rng, k, []))
+                ident = make_identity(rng, k, [])
+                bad += audit_identity(ident)
+                if not ident.mobile:                # the window this identity would open, outer size
+                    w, h = _fp.window_size(_fp.seed_for(ident.id))
+                    bad += audit_window(ident, w, h)
             add("Identity consistency", "ok" if not bad else "warn",
-                "300 sample identities checked: user agent, platform, client hints and language all agree" if not bad
+                "300 sample identities checked: user agent, platform, client hints, language and window size "
+                "all agree" if not bad
                 else f"{len(bad)} contradictions in 300 sample identities, for example: {bad[0]}")
         except Exception as exc:
             add("Identity consistency", "info", f"not checked ({exc})")

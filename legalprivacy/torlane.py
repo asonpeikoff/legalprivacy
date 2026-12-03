@@ -134,6 +134,8 @@ class TorBrowserTransport:
             opts.add_argument("-headless")
         opts.set_preference("browser.security_level.security_slider", 1)          # Safest, like the browser we open for you
         opts.set_preference("browser.security_level.security_custom", False)      # (true would make the slider count for nothing)
+        opts.set_preference("dom.webdriver.enabled", False)      # a site must not see that this browser is driven;
+                                                                 # Marionette control does not depend on this flag
         opts.set_preference("browser.startup.homepage_override.mstone", "ignore")
         d = webdriver.Firefox(options=opts, service=Service(env=env))
         try:                                                                 # never maximised, steady for hours (Tor Browser rounds it)

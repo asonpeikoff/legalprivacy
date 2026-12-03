@@ -770,6 +770,19 @@ class Runner:
         """One lane's own thread: keep doing that lane's jobs until stopped. A dwell of 10-30 minutes, or a long
         session of hours, sleeps only this thread; the other lanes carry on, and the Tor lane keeps visiting onion
         sites while a clearnet lane sits on a page."""
+        try:
+            self._lane_loop_body(lane)
+        finally:
+            # This thread started this lane's browser (if it has one); only it can close it — a close from the
+            # supervising thread would not work and could break the driver instead.
+            fn = getattr(lane.transport, "close", None)
+            if fn:
+                try:
+                    fn()
+                except Exception:
+                    pass
+
+    def _lane_loop_body(self, lane: Lane) -> None:
         while not self._stopped():
             if self.paused or self.hour is None:
                 self.sleep_fn(1.0)
@@ -1472,7 +1485,9 @@ class Runner:
         self._emit("info", "scheduler", "Noise generation stopped.")
 
     def close(self) -> None:
-        """Release transport resources (real browsers) from the thread that used them."""
+        """Release transport resources. A lane's own transport is closed by its lane thread when it stops
+        (only that thread can close its browser); this is the fallback for transports that never ran on a
+        lane thread, such as a one-off runner's."""
         for lane in self.lanes:
             fn = getattr(lane.transport, "close", None)
             if fn:
