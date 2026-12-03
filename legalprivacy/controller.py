@@ -2073,16 +2073,68 @@ class Controller:
 
     def _tor_trouble(self, level: int) -> None:
         """Many onion visits failed in a row. Level 1: ask Tor for fresh circuits. Level 2: restart Tor, if this app runs it.
-        The noise itself carries on either way (a dead onion site is no reason to stop)."""
+        The noise itself carries on either way (a dead onion site is no reason to stop).
+
+        Every call here IS a troubleshooting step (deliberate per-visit identity rotation, e.g. torlane's own "new
+        identity" walk, never calls this) — so this is the one place that counts how often Tor actually needed help,
+        for the health picture and to decide whether bridges should be turned on."""
         t = self.tor
         if t is None:
             return
+        now = time.time()
+        fixes = getattr(self, "_tor_fix_times", None)
+        if fixes is None:
+            fixes = self._tor_fix_times = []
+        fixes[:] = [ts for ts in fixes if now - ts < 3600] + [now]
+        rate_10min = sum(1 for ts in fixes if now - ts < 600)
+        last_err = ""
+        r = getattr(self, "runner", None)
+        if r is not None:
+            lane = next((ln for ln in getattr(r, "lanes", []) if ln.name == "tor"), None)
+            last_err = (getattr(lane, "last_error", None) or "") if lane else ""
+        unhealthy = rate_10min >= 3
+        if unhealthy:
+            self.log.warn("tor", f"Tor's health looks bad: it has needed fixing {rate_10min} times in the last 10 "
+                                 "minutes (not counting any identity rotation done on purpose).")
+        want_bridges = (unhealthy or "introduction point" in last_err.lower()) \
+            and getattr(t, "mode", "") == "managed" and getattr(t, "bridge_mode", "off") == "off"
+        if want_bridges:
+            self.log.warn("tor", "Switching on built-in bridges: direct connections keep failing"
+                                 + (" (can't reach introduction points)." if "introduction point" in last_err.lower() else "."))
+            t.configured_bridge_mode = t.bridge_mode = "obfs4"
+            level = max(level, 2)
         if level >= 2 and getattr(t, "mode", "") == "managed" and not getattr(t, "share_browser", False):
             self.log.warn("tor", "Onion visits keep failing: restarting Tor.")
             t.restart()
         else:
             self.log.warn("tor", "Many onion visits failed in a row: asking Tor for fresh circuits.")
             t.new_identity()
+
+    def export_troubleshooting_log(self, dest_dir: str | Path | None = None) -> Path:
+        """Write the in-memory app log (never stored on disk otherwise) to one timestamped text file, for sharing when
+        troubleshooting. Returns the exact path written. Delete it yourself when done (or call
+        delete_troubleshooting_log), since it holds a record of this session's activity."""
+        out_dir = Path(dest_dir) if dest_dir else (app_dir() / "troubleshooting")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / f"legalprivacy-log-{time.strftime('%Y%m%d-%H%M%S')}.txt"
+        lines = []
+        for e in self.log.since(0, min_level="debug", limit=100000):
+            ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["ts"]))
+            lines.append(f"{ts} [{e['level']}] {e['source']}: {e['message']}")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.log.info("app", f"Troubleshooting log written to {path}. Delete it yourself when you're done with it "
+                             "(or ask to delete it).")
+        return path
+
+    def delete_troubleshooting_log(self, path: str | Path) -> bool:
+        """Remove a file written by export_troubleshooting_log. Returns whether a file was actually removed."""
+        p = Path(path)
+        try:
+            p.unlink()
+            self.log.info("app", f"Deleted {p}.")
+            return True
+        except FileNotFoundError:
+            return False
 
     def stop(self, stop_tor: bool = False) -> None:
         self.wanted_running = False
