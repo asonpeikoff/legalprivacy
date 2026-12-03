@@ -120,6 +120,32 @@ def test_a_desktop_browser_reads_like_a_real_windows_chrome():
         srv.shutdown()
 
 
+def test_a_claimed_older_chrome_reports_its_own_full_version_not_the_engines():
+    """The full version must be the claimed one even when the engine is newer: the DevTools override
+    has no uaFullVersion field, so only the fingerprint script can answer it. (CI's Chrome 158 caught
+    this: the claimed 159 came back as the engine's 158, while the same test passed here only because
+    the local engine happens to be 159 too.)"""
+    ok, _ = browser_support()
+    if not ok:
+        print("    (skipped: no browser)")
+        return
+    srv, base = _server()
+    import dataclasses
+    import random
+    old = dataclasses.replace(WIN, id=3, user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                              "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36")
+    tr = BrowserTransport(scale=lambda: 0.08, rng=random.Random(7))
+    try:
+        r = _probe(tr, old, base)
+        he = r["he"]
+        assert he.get("uaFullVersion", "").startswith("157."), he
+        assert {b["version"] for b in he.get("fullVersionList", [])} == {"8.0.0.0", "157.0.0.0"}, he
+        assert audit_browser_values(old, _observed(old, r)) == []
+    finally:
+        tr.close()
+        srv.shutdown()
+
+
 def test_an_iphone_reads_like_safari_not_chromium():
     ok, _ = browser_support()
     if not ok:
@@ -184,3 +210,12 @@ def test_the_fingerprint_script_covers_the_platform_it_claims():
     js = fingerprint.init_script(123, platform="Windows")
     assert "webdriver" in js and "outerWidth" in js and "Screen.prototype" in js
     assert fingerprint.seed_for(1) != fingerprint.seed_for(2)
+
+
+def test_the_fingerprint_script_answers_the_high_entropy_hints():
+    js = fingerprint.init_script(123, platform="Windows",
+                                 hints={"uaFullVersion": "157.0.0.0", "platformVersion": "10.0.0"})
+    assert "getHighEntropyValues" in js
+    assert "157.0.0.0" in js and "10.0.0" in js
+    js_no_hints = fingerprint.init_script(123, platform="Windows")
+    assert '"hints": {}' in js_no_hints        # no claim, nothing answered: the real values pass through

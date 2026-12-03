@@ -650,7 +650,9 @@ class BrowserTransport(Transport):
             brands.append({"brand": brand, "version": major})
         # The high-entropy values must say the same thing as the low-entropy ones: a site that asks for them
         # would otherwise see the real engine (its own major, no "Google Chrome", an empty platform version)
-        # behind the claimed user agent. The full version is the claimed major, never the engine's.
+        # behind the claimed user agent. Note `uaFullVersion` is NOT a field Chrome reads from this metadata
+        # — it is kept here as the claim, and the fingerprint script answers it (see fingerprint.init_script);
+        # without the script the page would read the engine's own version.
         full = [{"brand": b["brand"], "version": (b["version"] + ".0.0.0" if b["version"] != "8" else "8.0.0.0")}
                 for b in brands]
         if plat == "Windows":
@@ -698,6 +700,16 @@ class BrowserTransport(Transport):
         plat = getattr(identity, "platform", "") or ("Android" if mobile else "Windows")
         from . import fingerprint
         fseed = fingerprint.seed_for(key)              # this identity's own fingerprint, not the shared one
+        # The client-hint override is computed once: the DevTools override below sets the low-entropy hints,
+        # and the same values go into the fingerprint script, which answers the high-entropy ones.
+        # Safari and Firefox identities get no metadata and no hints.
+        override = self._ua_override(identity, mobile, ios, lang) if self.engine == "chromium" else None
+        hints = None
+        if override is not None:
+            md = override.get("userAgentMetadata") or {}
+            if md:
+                hints = {k: md[k] for k in ("uaFullVersion", "fullVersionList", "platformVersion",
+                                            "architecture", "bitness", "model") if k in md}
         if self.engine == "firefox":
             # Firefox has no DevTools user-agent override: the user agent is set on the context instead.
             w, h = fingerprint.window_size(fseed)      # not maximised; steady for hours
@@ -723,7 +735,7 @@ class BrowserTransport(Transport):
             # identities, each with its own canvas, WebGL, fonts, screen and hardware. It must go on
             # before the tab's first page loads (the first hit navigates right after this).
             page.add_init_script(fingerprint.init_script(
-                fseed, mobile=mobile, ios=ios, platform=plat, window=(w, h), screen=scr))
+                fseed, mobile=mobile, ios=ios, platform=plat, window=(w, h), screen=scr, hints=hints))
         except Exception:
             pass
         if not mobile:
@@ -756,7 +768,7 @@ class BrowserTransport(Transport):
             # is closed and nothing is visited with it.
             try:
                 cdp = ctx.new_cdp_session(page)
-                cdp.send("Emulation.setUserAgentOverride", self._ua_override(identity, mobile, ios, lang))
+                cdp.send("Emulation.setUserAgentOverride", override)
                 try:
                     self._guard_tab(page, cdp)
                 except Exception:
