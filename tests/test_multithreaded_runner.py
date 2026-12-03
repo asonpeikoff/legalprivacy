@@ -66,6 +66,38 @@ def test_each_lane_thread_only_runs_its_own_lane():
     assert all(h["lane"] == "tor" for h in r.hit_log)
 
 
+def test_a_dimmed_lane_tries_about_one_pass_in_ten():
+    r, stop, _started = _runner_with_slow_clearnet()
+    lane = [ln for ln in r.lanes if ln.name == "clearnet"][0]
+    lane.transport.dimmed = True
+    r.rng = random.Random(7)
+    r._activity_says_wait = lambda: False
+    attempts = {"n": 0}
+
+    def counted(_lane):
+        attempts["n"] += 1
+        return False
+
+    r.run_once_lane = counted
+    calls = {"n": 0}
+
+    def sleep_n(s):
+        calls["n"] += 1
+        if calls["n"] >= 300:
+            stop.set()
+
+    r.sleep_fn = sleep_n
+    r._lane_loop(lane)
+    assert 5 < attempts["n"] < 80, f"a dimmed lane tried {attempts['n']} of 300 passes"
+    # And undimmed, the same lane tries every pass.
+    lane.transport.dimmed = False
+    stop.clear()
+    attempts["n"] = 0
+    calls["n"] = 0
+    r._lane_loop(lane)
+    assert attempts["n"] == 300
+
+
 def test_run_forever_starts_one_thread_per_lane():
     r, stop, _started = _runner_with_slow_clearnet()
     th = threading.Thread(target=r.run_forever, daemon=True)
