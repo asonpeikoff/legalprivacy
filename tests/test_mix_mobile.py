@@ -37,7 +37,8 @@ class _CDP:
 
 
 class _Page:
-    def __init__(self): self.closed, self.handlers, self.viewport = False, {}, None
+    def __init__(self): self.closed, self.handlers, self.viewport, self.scripts = False, {}, None, []
+    def add_init_script(self, js): self.scripts.append(js)
     def on(self, ev, fn): self.handlers.setdefault(ev, []).append(fn)
     def close(self):
         self.closed = True

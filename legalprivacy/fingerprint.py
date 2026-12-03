@@ -137,27 +137,62 @@ def monitor_size(seed: int, window: tuple[int, int]) -> tuple[int, int]:
 
 
 def init_script(seed: int, *, mobile: bool = False, ios: bool = False, platform: str = "Windows",
-                window: tuple[int, int] | None = None, screen: tuple[int, int] | None = None) -> str:
+                window: tuple[int, int] | None = None, screen: tuple[int, int] | None = None,
+                hints: dict | None = None) -> str:
+    """The fingerprint a page sees, as a script that runs before any page script.
+
+    `hints` is the claimed high-entropy client hints (uaFullVersion, fullVersionList, platformVersion,
+    architecture, bitness, model) for a Chromium identity. They cannot come from the DevTools user-agent
+    override: `uaFullVersion` is not a field of that override, so without this script a page asking for
+    the high-entropy values would see the real engine's version behind the claimed user agent (CI's
+    Chrome 158 caught this: the claimed 159 came back as the engine's 158). The script answers the
+    hints itself instead. Safari and Firefox identities get no hints: Safari sends none at all, and
+    Firefox's userAgentData must not be answered with Chrome's values."""
     p = profile(seed, platform, mobile, ios)
     sw, sh = screen or monitor_size(seed, window or window_size(seed))
-    extra = json.dumps({"p": p, "screen": [sw, sh], "mobile": mobile, "ios": ios})
+    extra = json.dumps({"p": p, "screen": [sw, sh], "mobile": mobile, "ios": ios, "hints": hints or {}})
     return ("(() => { const X = " + extra + "; const P = X.p;\n" + """
 let s = P.noise >>> 0; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 const def = (o, k, v) => { try { Object.defineProperty(o, k, { get: () => v, configurable: true }); } catch (e) {} };
-def(Navigator.prototype, 'webdriver', false);
+def(Navigator.prototype, 'webdriver', false); def(navigator, 'webdriver', false);
 def(Navigator.prototype, 'hardwareConcurrency', P.cores); def(Navigator.prototype, 'deviceMemory', P.memory);
+def(navigator, 'hardwareConcurrency', P.cores); def(navigator, 'deviceMemory', P.memory);
+// The high-entropy hints are answered here, not by the DevTools override, which has no uaFullVersion
+// field: a page asking for them would otherwise read the real engine's version. Values the page did
+// not ask for, and hints the identity does not claim, pass through untouched. The patch goes on the
+// PROTOTYPE, not the instance: every navigator.userAgentData access returns a fresh object, so a
+// property defined on one instance would never be seen again.
+if (X.hints && Object.keys(X.hints).length && typeof NavigatorUAData !== 'undefined' && NavigatorUAData.prototype) {
+  try {
+    const _origHE = NavigatorUAData.prototype.getHighEntropyValues;
+    const H = X.hints;
+    const spoofed = function (hints) { return _origHE.call(this, hints).then(real => {
+      const out = Object.assign({}, real);
+      for (const k of (hints || [])) { if (k in H) out[k] = H[k]; }
+      return out; }); };
+    try { Object.defineProperty(spoofed, 'name', { value: 'getHighEntropyValues' }); } catch (e) {}
+    spoofed.toString = () => 'function getHighEntropyValues() { [native code] }';
+    Object.defineProperty(NavigatorUAData.prototype, 'getHighEntropyValues', { value: spoofed, configurable: true });
+  } catch (e) {}
+}
 const flip = (d) => { let h = 2166136261 >>> 0; for (let i = 0; i < d.length; i += 4096) { h ^= d[i]; h = Math.imul(h, 16777619); }
   h ^= P.noise; let s2 = h >>> 0; const r2 = () => { s2 = (s2 * 1664525 + 1013904223) >>> 0; return s2 / 4294967296; };
   for (let i = 0; i < d.length; i += 4 * 97) { d[i] = d[i] ^ (r2() < 0.5 ? 1 : 0); } return d; };
-const gid = CanvasRenderingContext2D.prototype.getImageData;
-CanvasRenderingContext2D.prototype.getImageData = function (...a) { const r = gid.apply(this, a); flip(r.data); return r; };
-for (const k of ['toDataURL', 'toBlob']) { const o = HTMLCanvasElement.prototype[k];
-  HTMLCanvasElement.prototype[k] = function (...a) { try { const c = this.getContext('2d'); if (c && this.width && this.height) { const d = gid.call(c, 0, 0, Math.min(this.width, 16), Math.min(this.height, 16)); flip(d.data); c.putImageData(d, 0, 0); } } catch (e) {} return o.apply(this, a); }; }
-for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) { if (!C) continue;
+// Each patch is guarded on its own: one browser refusing a patch must not stop the rest of the
+// script (and the phone branch below it) from running.
+let gid = null;
+try { gid = CanvasRenderingContext2D.prototype.getImageData;
+  CanvasRenderingContext2D.prototype.getImageData = function (...a) { const r = gid.apply(this, a); flip(r.data); return r; };
+} catch (e) {}
+try { for (const k of ['toDataURL', 'toBlob']) { const o = HTMLCanvasElement.prototype[k];
+  HTMLCanvasElement.prototype[k] = function (...a) { try { const c = this.getContext('2d'); if (gid && c && this.width && this.height) { const d = gid.call(c, 0, 0, Math.min(this.width, 16), Math.min(this.height, 16)); flip(d.data); c.putImageData(d, 0, 0); } } catch (e) {} return o.apply(this, a); }; }
+} catch (e) {}
+try { for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) { if (!C) continue;
   const gp = C.prototype.getParameter;
   C.prototype.getParameter = function (p) { if (p === 37445) return P.gpu[0]; if (p === 37446) return P.gpu[1]; return gp.call(this, p); };
   const rp = C.prototype.readPixels;
   C.prototype.readPixels = function (...a) { rp.apply(this, a); const b = a[6]; if (b && b.length) flip(b); }; }
+} catch (e) {}
 if (window.AnalyserNode) { const f = AnalyserNode.prototype.getFloatFrequencyData;
   AnalyserNode.prototype.getFloatFrequencyData = function (arr) { f.call(this, arr); for (let i = 0; i < arr.length; i += 13) arr[i] += (rnd() - 0.5) * 1e-4; }; }
 if (document.fonts && document.fonts.check) { const fc = document.fonts.check.bind(document.fonts);
@@ -178,11 +213,14 @@ try { const scr = window.screen;
   }
 } catch (e) {}
 if (X.mobile) {
-  def(Navigator.prototype, 'maxTouchPoints', 5);
+  // Both the prototype and the navigator itself: a prototype property a browser refuses to
+  // redefine must not leave the real value visible (CI's Chrome 158 kept reporting Google Inc.).
+  def(Navigator.prototype, 'maxTouchPoints', 5); def(navigator, 'maxTouchPoints', 5);
   const noPlugins = { length: 0, item: () => null, namedItem: () => null, refresh: () => {} };
   def(Navigator.prototype, 'plugins', noPlugins); def(Navigator.prototype, 'mimeTypes', noPlugins);
+  def(navigator, 'plugins', noPlugins); def(navigator, 'mimeTypes', noPlugins);
   if (X.ios) {   // Safari has no window.chrome and no userAgentData at all; Chromium must not show them either.
-    def(Navigator.prototype, 'vendor', 'Apple Computer, Inc.');
+    def(Navigator.prototype, 'vendor', 'Apple Computer, Inc.'); def(navigator, 'vendor', 'Apple Computer, Inc.');
     const gone = (o, k) => { try { return delete o[k]; } catch (e) { return false; } };
     if (!gone(Navigator.prototype, 'userAgentData')) {
       try { Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true }); } catch (e) {}
