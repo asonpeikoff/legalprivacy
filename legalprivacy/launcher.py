@@ -46,7 +46,11 @@ def main(argv: list[str] | None = None) -> int:
                 port = int((raw.get("app") or {}).get("port", 8765))
             except (OSError, ValueError, yaml.YAMLError):
                 port = 8765
-        print(f"http://127.0.0.1:{port}/?t={_load_token()}")
+        # Prefer the running server's own link when it answers with this install's token: the
+        # configured port can still belong to a dying older copy during a restart, or the server
+        # can have fallen back to another port, so the configured port is only the fallback.
+        from .webui import running_instance
+        print(running_instance(port) or f"http://127.0.0.1:{port}/?t={_load_token()}")
         return 0
     from .paths import ensure_utf8_console
     ensure_utf8_console()

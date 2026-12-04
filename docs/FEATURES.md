@@ -174,6 +174,11 @@ service worker background) comes later.
 
 - **Dashboard**: `http://127.0.0.1:8765/?t=<token>` (local only, token-protected). Order: the "Protection is on" banner
   beside the browser line; today's counts; Quick controls; Nudge the mix; hits per minute; each route.
+  The token is per-install and kept between launches, so a bookmarked link keeps working; a link the server
+  rejects is a stale one, and the rejection page says where the current link is (`systemctl status legalprivacy`,
+  or `./start-legalprivacy.sh --url`). The update script prints a link only after the server answers it with
+  that link's token, and re-reads the link on every attempt, so a restart handover cannot leave a stale link
+  printed as the dashboard.
 - **Background** (`./start-legalprivacy.sh`): detached, always exactly one copy.
 - **System service** (`./start-legalprivacy.sh --service`): `/etc/systemd/system/legalprivacy.service`, runs as you
   (not root), starts at boot, controllable from any local account with `systemctl start|stop|restart|status
