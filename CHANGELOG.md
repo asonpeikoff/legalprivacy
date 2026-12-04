@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The alarm sound no longer trips over itself.** The whine in the web dashboard could be silenced for good by a mute or a flicker of the alarm itself: stopping it left a delayed close behind that could shut a freshly started whine, and in the desktop app stopping and starting the alarm quickly left two blink loops flashing and beeping over each other, faster every time. Both now belong to one sound at a time: a stop closes exactly the sound it stopped, and a leftover desktop blink stops instead of joining the new loop.
+
 - **The Logo setting is gone.** Settings had a "Header logo" dropdown and a "Change the logo as I change tabs" tickbox that did not work, in the desktop app and in the web dashboard. The whole card is removed from both; the header logo itself is unchanged (red, white and blue, with the Easter egg still there), and a logo choice saved earlier still applies.
 
 - **Chats on duck.ai are on again.** They were switched off because the chat method did not work — and the reason it did not work was in our own code: a chat opened duck.ai without telling the tab guard it was moving, so the guard blocked the page before it even loaded. That is fixed, and the chat was checked end to end (terms screen, two typed messages, replies waited for) plus against duck.ai's current page, whose "Agree and Continue" button and chat box are exactly what the method looks for. Saved settings move back to on once; switch it off in Settings and it stays off.

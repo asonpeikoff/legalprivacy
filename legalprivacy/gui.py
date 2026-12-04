@@ -299,7 +299,7 @@ def build_app_class():
                                       anchor="w", justify="left")
             self.alarm_lbl.grid(row=1, column=0, columnspan=8, sticky="ew", pady=(8, 0))
             self.alarm_lbl.grid_remove()
-            self._alarm_on, self._alarm_phase = False, 0
+            self._alarm_on, self._alarm_phase, self._alarm_token = False, 0, 0
             ttk.Separator(r, orient="horizontal").grid(row=0, column=0, sticky="sew")
 
             self.nb = ttk.Notebook(r)
@@ -508,21 +508,25 @@ def build_app_class():
                 t.update_state(st)
             self._resync()
 
-        # -- the alarm (keepalive.py says when): a flashing red bar, a beep every two seconds, a flashing title
+        # -- the alarm (keepalive.py says when): a flashing red bar, a beep every two seconds, a flashing title.
+        # The blink loop carries a token: if the alarm stops and starts again before a scheduled blink runs, the
+        # leftover blink belongs to the old loop and stops at once instead of joining the new one.
         def _show_alarm(self, alarm: dict | None) -> None:
             if alarm:
                 self.alarm_lbl.configure(text=L.alarm_text(alarm))
                 if not self._alarm_on:
                     self._alarm_on = True
+                    self._alarm_token += 1
                     self.alarm_lbl.grid()
-                    self._alarm_blink()
+                    self._alarm_blink(self._alarm_token)
             elif self._alarm_on:
                 self._alarm_on = False
+                self._alarm_token += 1
                 self.alarm_lbl.grid_remove()
                 self.root.title(TITLE)
 
-        def _alarm_blink(self) -> None:
-            if not self._alarm_on or self.closing:
+        def _alarm_blink(self, token: int) -> None:
+            if token != self._alarm_token or not self._alarm_on or self.closing:
                 return
             self._alarm_phase += 1
             on = self._alarm_phase % 2 == 0
@@ -533,7 +537,7 @@ def build_app_class():
                     self.root.bell()
                 except tk.TclError:
                     pass
-            self.root.after(500, self._alarm_blink)
+            self.root.after(500, lambda: self._alarm_blink(token))
 
         def _paint_light(self) -> None:
             kind = getattr(self, "_light_kind", "stopped")

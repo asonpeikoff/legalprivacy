@@ -1253,7 +1253,7 @@ $('#bQuit').onclick=async()=>{if(confirm('Stop everything and quit legalPrivacy?
 // ---------- the alarm: while the noise is down when it should be running, the page flashes red and whines
 let alarmAudio=null,alarmMuted=false,alarmWas=false;
 function alarmSound(on){
-  if(!on||alarmMuted){if(alarmAudio){try{alarmAudio.g.gain.setTargetAtTime(0,alarmAudio.c.currentTime,0.05);clearInterval(alarmAudio.t)}catch(e){}setTimeout(()=>{try{alarmAudio&&alarmAudio.c.close()}catch(e){}alarmAudio=null},200)}return}
+  if(!on||alarmMuted){if(alarmAudio){const audio=alarmAudio;alarmAudio=null;try{audio.g.gain.setTargetAtTime(0,audio.c.currentTime,0.05);clearInterval(audio.t)}catch(e){}setTimeout(()=>{try{audio.c.close()}catch(e){}},200)}return}
   if(alarmAudio)return;
   try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();
     o.type='sawtooth';o.frequency.value=700;g.gain.value=0;o.connect(g).connect(c.destination);o.start();
