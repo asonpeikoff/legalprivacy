@@ -564,3 +564,54 @@ def test_send_a_test_visit_shows_its_result_on_the_dashboard(tk_app):
     app.root.update()
     assert dash.test_banner.winfo_ismapped() and "Why: the site refused" in dash.test_banner.cget("text")
     assert not dash.b_test.instate(["disabled"])
+
+
+# ── the alarm blink loop (needs no display: the app object is built without a window) ──
+def test_a_restarted_alarm_does_not_leave_two_blink_loops_beeping():
+    pytest.importorskip("tkinter")
+    from legalprivacy import gui
+
+    class _Root:
+        def __init__(self):
+            self.scheduled, self.bells = [], 0
+
+        def after(self, _ms, fn):
+            self.scheduled.append(fn)
+
+        def bell(self):
+            self.bells += 1
+
+        def title(self, _text):
+            pass
+
+    class _Label:
+        def configure(self, **_kw):
+            pass
+
+        def grid(self, **_kw):
+            pass
+
+        def grid_remove(self):
+            pass
+
+    app = gui.build_app_class().__new__(gui.build_app_class())
+    app._alarm_on, app._alarm_phase, app._alarm_token = False, 0, 0
+    app.closing, app.root, app.alarm_lbl = False, _Root(), _Label()
+    alarm = {"reason": "The noise is not running.", "since": 0, "next_try": 0}
+
+    def _run_one():
+        app.root.scheduled.pop(0)()
+
+    app._show_alarm(alarm)
+    for _ in range(3):                       # phases 2, 3, 4: one beep at phase 4
+        _run_one()
+    assert app.root.bells == 1 and len(app.root.scheduled) == 1
+    app._show_alarm(None)                    # the alarm stops, then starts again before the next blink runs
+    app._show_alarm(alarm)
+    assert len(app.root.scheduled) == 2      # the leftover blink is still queued, next to the new loop's
+    _run_one()                               # the leftover blink: it belongs to the old loop and stops at once
+    assert len(app.root.scheduled) == 1
+    for _ in range(4):                       # one loop only: phases 6, 7, 8, 9, one more beep at phase 8
+        _run_one()
+        assert len(app.root.scheduled) == 1
+    assert app.root.bells == 2

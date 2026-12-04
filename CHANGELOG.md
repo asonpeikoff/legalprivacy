@@ -7,6 +7,7 @@
 - **Your settings folder moves to its new name.** Upgraded installs still used the folder from before the rename (`~/.noisycricket`, `%APPDATA%\noisyCricket`). On the next start it is copied to `~/.legalprivacy` (`%APPDATA%\legalPrivacy`) and the old folder is left behind as a backup — delete it yourself once the new one works. If the copy fails (a locked file, a full disk), the old folder keeps being used, exactly as before, and the move is tried again on the next start.
 
 - **The Logo setting is gone.** Settings had a "Header logo" dropdown and a "Change the logo as I change tabs" tickbox that did not work, in the desktop app and in the web dashboard. The whole card is removed from both; the header logo itself is unchanged (red, white and blue, with the Easter egg still there), and a logo choice saved earlier still applies.
+- **The alarm sound no longer trips over itself.** The whine in the web dashboard could be silenced for good by a mute or a flicker of the alarm itself: stopping it left a delayed close behind that could shut a freshly started whine, and in the desktop app stopping and starting the alarm quickly left two blink loops flashing and beeping over each other, faster every time. Both now belong to one sound at a time: a stop closes exactly the sound it stopped, and a leftover desktop blink stops instead of joining the new loop.
 
 ## v2.27.0
 
