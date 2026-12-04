@@ -66,6 +66,11 @@ class Pacer:
         self._backoff = min(2 ** attempt, 600) * (0.8 + 0.4 * self.rng.random())
         return self._backoff
 
+    def clear_backoff(self) -> None:
+        """Forget any failure backoff at once: the next visit goes out now, not after a wait. Used by the Tor
+        lane, which recovers by changing identity and site instead of sleeping (see scheduler._tor_recover)."""
+        self._backoff = 0.0
+
 
 def diurnal_factor(hour: float) -> float:
     """Local-hour activity multiplier: smooth diurnal curve peaking 19:00–22:00, trough 04:00–05:00.

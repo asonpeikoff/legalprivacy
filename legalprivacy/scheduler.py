@@ -35,6 +35,15 @@ def _no_descriptor(result) -> bool:
     return any(k in e for k in ("0xf0", "hsdir", "hidden service director", "descriptor", "address not found"))
 
 
+def _tor_side_failure(result) -> bool:
+    """The visit failed inside Tor itself (introduction/rendezvous failed, no descriptor, Tor timed out), not at the
+    site: the site did not get a chance to answer, so it must not be rested and the failure must not count against it."""
+    e = (result.error or "").lower()
+    return any(k in e for k in ("introduction failed", "rendezvous failed", "no hidden-service directory",
+                                "descriptor", "0xf0", "0xf2", "0xf3", "onion connection timed out",
+                                "timed out inside tor", "hsdir"))
+
+
 class MaxFailuresExceeded(RuntimeError):
     """Raised when the daily data cap you set is reached (failures never stop the noise: a dead site is not a reason to quit)."""
 
@@ -418,6 +427,36 @@ class Runner:
                                         mobile_share=tc.mobile_share, device=tc.device)
         member = self._household.pick(self.rng)
         return member["entry"] if member["entry"] is not None else self._ua.choose()
+
+    def _tor_recover(self, lane: Lane) -> None:
+        """Recover from a failed Tor visit at once: new identity, fresh circuits, a different site — never a sleep.
+        A Tor failure is usually Tor's circuit or the site's introduction point, and waiting 5 minutes after each
+        one left the Tor lane nearly idle all day. So: rotate the lane identity immediately, ask Tor for fresh
+        circuits (NEWNYM) at most once every 10 seconds — Tor itself ignores faster NEWNYM signals, and hammering
+        the control port buys nothing — and let the next visit draw a fresh site from the walk (the failure branch
+        below resets onion_next). If no control port is available the lane still moves on to another site at once.
+        The 10-second cap is the only guard here, and it caps identity requests, not visits: visits never wait."""
+        now = self.clock()
+        last = self.__dict__.get("_tor_recover_at")
+        if last is not None and now - last < 10.0:
+            return
+        self.__dict__["_tor_recover_at"] = now
+        ok = False
+        for fn in ("renew_circuits", "reconnect"):
+            try:
+                ok = bool(getattr(lane.transport, fn, lambda: False)())
+            except Exception:
+                ok = False
+            if ok:
+                break
+        if not ok and self.on_tor_trouble is not None:
+            try:
+                self.on_tor_trouble(1)
+                ok = True
+            except Exception as exc:
+                self._emit("warn", "scheduler", f"Could not fix Tor: {exc!r}")
+        self._emit("info", "tor", "A Tor visit failed: asked Tor for a new identity and fresh circuits, "
+                   f"moving on to another site at once{'' if ok else ' — control port unavailable, new circuits only'}.")
 
     def _tor_patience(self, lane: Lane, eng_name: str, target: Target, result: HitResult) -> None:
         """Act like a patient person on Tor: a failed onion page is usually worth one more try (80% of the time,
@@ -867,7 +906,10 @@ class Runner:
             if _onion_offline(result):
                 result.error = "site offline (common for .onion sites; skipped for a while)"
                 result.offline = True
-            self._onion_seen_dead(target.url)       # any failure counts: two in a row and the site is rested
+            if not _tor_side_failure(result):
+                self._onion_seen_dead(target.url)   # any failure counts: two in a row and the site is rested
+            # A Tor-side failure (introduction failed, no descriptor) says nothing about the site: resting it
+            # for 1-2 hours would hide a healthy site behind a broken circuit, so it is not rested.
         if lane.name == "tor":
             self._tor_patience(lane, eng_name, target, result)
         if target.role == "search" and result.status == 429:
@@ -920,12 +962,23 @@ class Runner:
             lane.last_error = result.error or f"HTTP {result.status}"
             lane.note_result(False, lane.last_error)
             lane.consecutive_failures += 1
-            pacer.on_failure(max(1, budget.failures))
-            # Rotate identity & request new circuit if failing repeatedly
-            if lane.consecutive_failures >= 3:
+            if lane.name == "tor":
+                # Never sleep on a Tor failure: cumulative failures used to feed an exponential backoff
+                # (min(2**attempt, 600)s, only cleared at midnight), so after 8 failures the lane slept ~5
+                # minutes after every failure and looked dead. Instead, clear any backoff, rotate the identity
+                # at once, and let _tor_recover ask Tor for fresh circuits; the next visit draws a fresh site.
+                pacer.clear_backoff()
                 lane.identity = None
                 lane.hits_by_identity = 0
                 lane.consecutive_failures = 0
+                self._tor_recover(lane)
+            else:
+                pacer.on_failure(max(1, budget.failures))
+                # Rotate identity & request new circuit if failing repeatedly
+                if lane.consecutive_failures >= 3:
+                    lane.identity = None
+                    lane.hits_by_identity = 0
+                    lane.consecutive_failures = 0
             if eng_name == "onion":          # a dead onion is normal; restart the walk
                 lane.onion_next, lane.onion_depth = None, 0
                 if target.role == "linger" and lane.linger and lane.linger.get("engine") == "onion":
@@ -955,6 +1008,13 @@ class Runner:
         if wait:
             if any(ln.follow_next is not None for ln in self.lanes):       # about to click a result: a few seconds
                 pacer.sleep_fn(self.rng.uniform(4, 18) * self.profile.realtime_scale)
+            elif lane.name == "tor" and not result.ok:
+                # A failed Tor visit never waits: no failure backoff, no session gap. The visit itself took
+                # time (a Tor probe is seconds, not milliseconds); only if it came back instantly — Tor down,
+                # connection refused before it started — do we pause 1 second, so a dead Tor cannot spin the
+                # lane in a tight loop. That 1 second is the only guard, and it is not a backoff.
+                if (getattr(result, "latency_ms", None) or 0) < 1000:
+                    pacer.sleep_fn(1.0)
             elif self.rate is None or pacer.backoff_pending():
                 pacer.wait(hour)                       # CLI/tests, or honouring a failure backoff
             else:
