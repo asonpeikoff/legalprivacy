@@ -276,6 +276,11 @@ class Controller:
         self._save_lock = threading.RLock()       # autosave: concurrent saves are serialised
         self.profile_path = profile_path or str(config_path())
         self.first_run = not Path(self.profile_path).exists()
+        # Which settings file this copy is reading: when an upgrade shows the setup wizard instead of the
+        # keep-or-reset question, the answer is almost always here (a first run means no settings file was
+        # found), so it belongs in the log where `journalctl -u legalprivacy` can show it.
+        self.log.info("app", f"Settings: {self.profile_path}"
+                      + (" (first run — no settings file yet)" if self.first_run else ""))
         self.app: dict[str, Any] = dict(APP_DEFAULTS)
         self.profile: Profile = Profile(name="default")
         self._pending_v9 = False                 # _load may defer the duck.ai chat move; see _apply_pending_v9

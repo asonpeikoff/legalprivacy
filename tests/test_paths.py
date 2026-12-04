@@ -41,6 +41,38 @@ def test_a_new_folder_is_used_as_it_is(home):
     assert (home / ".noisycricket" / "config.yaml").read_text(encoding="utf-8") == "old\n"
 
 
+def test_a_new_folder_missing_the_settings_gets_them_from_the_old_one(home):
+    """The hole that showed the setup wizard after an upgrade: the new folder was already in use (a fresh
+    dashboard token, a Tor download) while the settings were still in the old folder — and the old code then
+    used the new folder as-is, so the app started as a first run with no upgrade question. The missing files
+    are copied in; what the new folder already has is never overwritten."""
+    old = home / ".noisycricket"
+    (old / "tor").mkdir(parents=True)
+    (old / "config.yaml").write_text("level: 5\n", encoding="utf-8")
+    (old / "ui_token").write_text("old-token-that-the-saved-link-uses\n", encoding="utf-8")
+    new = home / ".legalprivacy"
+    (new / "tor").mkdir(parents=True)
+    (new / "tor" / "bundle").mkdir()
+    assert app_dir() == new
+    assert (new / "config.yaml").read_text(encoding="utf-8") == "level: 5\n"
+    assert (new / "ui_token").read_text(encoding="utf-8") == "old-token-that-the-saved-link-uses\n"
+    assert (new / "tor" / "bundle").is_dir()            # the new folder's own files are untouched
+    assert (old / "config.yaml").read_text(encoding="utf-8") == "level: 5\n"   # the backup stays behind
+
+
+def test_a_new_folder_keeps_its_own_token_when_the_old_one_has_one_too(home):
+    new = home / ".legalprivacy"
+    new.mkdir()
+    (new / "ui_token").write_text("new-token\n", encoding="utf-8")
+    old = home / ".noisycricket"
+    old.mkdir()
+    (old / "ui_token").write_text("old-token\n", encoding="utf-8")
+    (old / "config.yaml").write_text("old\n", encoding="utf-8")
+    assert app_dir() == new
+    assert (new / "ui_token").read_text(encoding="utf-8") == "new-token\n"   # never overwritten
+    assert (new / "config.yaml").read_text(encoding="utf-8") == "old\n"     # but the missing settings come over
+
+
 def test_no_old_folder_creates_a_new_one(home):
     assert app_dir() == home / ".legalprivacy"
     assert (home / ".legalprivacy").is_dir()
