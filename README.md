@@ -587,6 +587,14 @@ legalprivacy relay bridges | gen-client | gen  # bridges and relay configuration
 legalprivacy mac status|randomize|set|restore|rotate   # MAC address spoofing (Linux, root)
 ```
 
+## Support
+
+legalPrivacy is free and open source, and it stays that way. If it is useful to you, you can
+help keep it going:
+
+- [Sponsor Ason on GitHub](https://github.com/sponsors/asonpeikoff) — monthly or one-off,
+  through GitHub Sponsors.
+
 ## Credits
 
 - **Name and inspiration:** the blog [*Legalizing Privacy*](https://legalizingprivacy.substack.com) by Amy Peikoff
