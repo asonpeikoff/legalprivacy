@@ -22,6 +22,14 @@ default), **tor** (onion engine only). Each lane runs on its own thread, alongsi
 streams, so a long session on one lane never blocks the others — several rule sets act at the same time, the way a
 person has several things going on at once.
 
+- **A plain visit loads the page's subresources.** After a page loads on the no-browser lane or the Tor lane, the
+  visit fetches up to 6 of the page's own same-site images, stylesheets and scripts, in parallel with a small random
+  stagger, so the front of the visit looks like a browser's burst instead of one bare request (website-fingerprinting
+  research — WTF-PAD, FRONT — finds the front of a page load carries most of the signal). Same-site only: no third
+  party the page mentioned is ever fetched. A failed subresource never changes the visit's result, and a non-HTML
+  answer loads nothing extra. Measured against real Chromium on a local test page: burst and browser both make 6
+  requests moving 75,009 bytes, spanning 0.068s and 0.066s.
+
 ## 2. Hard safety rules (never configurable)
 
 - **The Tor lane visits `.onion` addresses only.** `config.active_engines("tor")` is `["onion"]`; `TorTransport.hit`
