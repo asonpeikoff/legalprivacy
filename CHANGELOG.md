@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Your settings folder moves to its new name.** Upgraded installs still used the folder from before the rename (`~/.noisycricket`, `%APPDATA%\noisyCricket`). On the next start it is copied to `~/.legalprivacy` (`%APPDATA%\legalPrivacy`) and the old folder is left behind as a backup — delete it yourself once the new one works. If the copy fails (a locked file, a full disk), the old folder keeps being used, exactly as before, and the move is tried again on the next start.
+
 - **The Logo setting is gone.** Settings had a "Header logo" dropdown and a "Change the logo as I change tabs" tickbox that did not work, in the desktop app and in the web dashboard. The whole card is removed from both; the header logo itself is unchanged (red, white and blue, with the Easter egg still there), and a logo choice saved earlier still applies.
 
 ## v2.27.0
