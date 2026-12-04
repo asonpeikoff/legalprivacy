@@ -2,7 +2,7 @@
 
 Prepared 2026-11-24 for the legalPrivacy team. Defensive scope only: protecting ordinary people from mass surveillance, ISP-level profiling and data brokers.
 
-**Evidence level.** Sources were found by search this session. For most papers I read the abstract/snippet, not the full text. Numbers below are the authors' own reported numbers (abstract level), in their lab conditions, and are cited per row. Anything I could not confirm is in "Unverified". Repo statements come from reading `/home/user/noisyCricket/legalprivacy/*.py` (selftest.py, rate.py, transports.py, dnsplan.py, scheduler.py, identity.py, browser.py).
+**Evidence level.** Sources were found by search this session. For most papers I read the abstract/snippet, not the full text. Numbers below are the authors' own reported numbers (abstract level), in their lab conditions, and are cited per row. Anything I could not confirm is in "Unverified". Repo statements come from reading `legalprivacy/*.py` in this repo (selftest.py, rate.py, transports.py, dnsplan.py, scheduler.py, identity.py, browser.py).
 
 ---
 
