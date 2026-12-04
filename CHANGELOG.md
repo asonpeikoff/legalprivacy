@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Stopping waits for the noise to actually stop, and starting no longer stalls everything else.** Stopping only waited 8 seconds for the runner to wind down, but winding down waits for every lane's visit in turn — with two lanes that is up to 20 seconds — so a stop routinely gave up while the run was still alive, and the next start then waited 15 seconds holding the lock (stalling stops and the dashboard) or failed as "still shutting down". The lanes now share one 15-second wait instead of one each, stopping waits 20 seconds for that to finish, and starting waits for a dying run without holding the lock.
+
 - **Your settings folder moves to its new name.** Upgraded installs still used the folder from before the rename (`~/.noisycricket`, `%APPDATA%\noisyCricket`). On the next start it is copied to `~/.legalprivacy` (`%APPDATA%\legalPrivacy`) and the old folder is left behind as a backup — delete it yourself once the new one works. If the copy fails (a locked file, a full disk), the old folder keeps being used, exactly as before, and the move is tried again on the next start.
 
 - **The Logo setting is gone.** Settings had a "Header logo" dropdown and a "Change the logo as I change tabs" tickbox that did not work, in the desktop app and in the web dashboard. The whole card is removed from both; the header logo itself is unchanged (red, white and blue, with the Easter egg still there), and a logo choice saved earlier still applies.

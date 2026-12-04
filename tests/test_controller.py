@@ -166,3 +166,31 @@ def test_map_node_actions_block_a_site_for_the_noise_and_give_firewall_commands(
         raise AssertionError("expected ConfigError")
     except ConfigError:
         pass
+
+
+def test_start_waits_for_a_dying_run_without_holding_the_lock():
+    import threading
+    import time
+    c = _ctl()
+    c.apply_config({"transports": {"clearnet": {"enabled": False}, "tor": {"enabled": False}}})
+    dying = threading.Thread(target=lambda: time.sleep(2), daemon=True)
+    dying.start()
+    c._thread = dying
+    c._stop.set()                                # a stop is under way: start() must wait for the old run
+    errors = []
+
+    def _go():
+        try:
+            c.start()
+        except ConfigError as exc:
+            errors.append(str(exc))
+
+    t = threading.Thread(target=_go, daemon=True)
+    t.start()
+    time.sleep(0.5)                              # start() is still waiting for the dying run
+    assert dying.is_alive() and t.is_alive()
+    assert c._lock.acquire(blocking=False), "start() must not hold the lock while it waits for the old run"
+    c._lock.release()
+    t.join(10)
+    assert not t.is_alive()
+    assert errors and "Nothing to run" in errors[0]

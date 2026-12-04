@@ -110,3 +110,31 @@ def test_run_forever_starts_one_thread_per_lane():
     stop.set()
     th.join(15)
     assert not th.is_alive()
+
+
+def test_a_stuck_lane_does_not_hold_up_shutdown(monkeypatch):
+    import legalprivacy.scheduler as sched
+    monkeypatch.setattr(sched, "LANE_JOIN_DEADLINE", 1.0)
+    p = Profile(name="t")
+    apply_overrides(p, {"rate": {"mode": "steady", "level": 6}})
+    stop = threading.Event()
+    entered = threading.Event()
+
+    def probe(lane, identity, target):
+        if lane.name == "clearnet":
+            entered.set()
+            time.sleep(30)           # a visit that will not finish: the page load hangs
+        return HitResult(200, "")
+
+    r = Runner(profile=p, lanes=build_lanes(p, ["w"]), wordlist=["w"],
+               sleep_fn=lambda s: time.sleep(min(s, 0.05)),
+               probe_fn=probe, rate=RatePlanner(random.Random(2), p.rate),
+               stop_event=stop)
+    r.plan_hour(14)
+    th = threading.Thread(target=r.run_forever, daemon=True)
+    th.start()
+    assert entered.wait(10), "the clearnet lane never started its visit"
+    stop.set()
+    th.join(5)
+    assert not th.is_alive(), "stopping waited on the stuck lane instead of giving up on it"
+    assert any(t.is_alive() for t in r._lane_threads), "the stuck lane should still be finishing its visit"

@@ -1967,12 +1967,14 @@ class Controller:
         return bool(self._thread and self._thread.is_alive())
 
     def start(self, reason: str = "you pressed Start") -> None:
+        old = self._thread
+        if old is not None and old.is_alive() and self._stop.is_set():
+            # Wait outside the lock: stopping needs it to set the event, and the dashboard reads state through it
+            # too — holding it here would stall both for the whole wait.
+            old.join(timeout=15)             # a run that is still shutting down: let it finish first
+            if old.is_alive():
+                raise ConfigError("The previous run is still shutting down; try again in a moment.")
         with self._lock:
-            old = self._thread
-            if old is not None and old.is_alive() and self._stop.is_set():
-                old.join(timeout=15)             # a run that is still shutting down: let it finish first
-                if old.is_alive():
-                    raise ConfigError("The previous run is still shutting down; try again in a moment.")
             if self.running:
                 return
             self._stop = threading.Event()
@@ -2467,7 +2469,10 @@ class Controller:
             self._stop.set()
             t = self._thread
         if t:
-            t.join(timeout=8)
+            # Stopping waits for the visits in progress: the lanes together get 15 seconds to finish, then the
+            # transports close. Eight seconds gave up while the runner was still winding down, so the next start
+            # either waited again or failed as "still shutting down".
+            t.join(timeout=20)
             if t.is_alive():
                 self.log.warn("app", "The noise is taking a while to wind down; it will stop on its own.")
         self.log.info("app", "Stopped.")
