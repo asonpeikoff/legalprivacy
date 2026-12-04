@@ -1063,6 +1063,23 @@ class TorManager:
         total = 0
         attempt = 0
         while True:
+            # The folder and the half-downloaded file may not survive between attempts — a restart, a
+            # concurrent copy, a move of the settings folder. Never resume from bytes that are not on
+            # disk any more: a Range request for bytes the file does not hold downloads the tail onto an
+            # empty file, and opening the file at all fails when its folder is gone (that is the
+            # "[Errno 2] No such file or directory ... got 5505024 of 33776202 bytes" failure seen live:
+            # the first attempt stalled halfway, and every retry then died opening the file).
+            tor_dir()
+            if got:
+                try:
+                    have = dest.stat().st_size
+                except OSError:
+                    have = -1
+                if have != got:
+                    self.log.warn("tor", f"The half-downloaded Tor ({got} bytes) is gone; starting the download over.")
+                    got = 0
+                    h = hashlib.sha256()
+                    dest.unlink(missing_ok=True)
             headers = {"User-Agent": "legalPrivacy-installer"}
             if got:
                 headers["Range"] = f"bytes={got}-"
