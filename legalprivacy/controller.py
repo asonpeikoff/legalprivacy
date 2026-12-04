@@ -2032,7 +2032,9 @@ class Controller:
             plain_tr = None
             if browser_tr is not None and prof.traffic.plain > 0:      # both kinds of clearnet noise
                 from .transports import ClearnetTransport
-                plain_tr = ClearnetTransport(proxy=prof.transports["clearnet"].proxy)
+                shaped_url = self._start_packet_shaper(prof)
+                plain_tr = ClearnetTransport(
+                    proxy=shaped_url or prof.transports["clearnet"].proxy)
             from . import browser as _bw
             _bw.MULTI_TAB = bool(getattr(prof.extras, "multi_tab", True))
             lanes = build_lanes(prof, words, tor_gate=gate, clearnet_transport=browser_tr,
@@ -2485,6 +2487,38 @@ class Controller:
         except FileNotFoundError:
             return False
 
+    def _start_packet_shaper(self, prof) -> str | None:
+        """Start the local shaping proxy when packet shaping is on, and return its URL for the
+        plain transport to use. Returns None when shaping is off or the proxy could not start —
+        a proxy that fails to start never stops the noise; the run continues unshaped and the
+        log says so (never fail silently). The mode and block size come from settings; the
+        gaps and pad randomness are drawn fresh for each run."""
+        cfg = prof.transports["clearnet"]
+        if not cfg.packet_shaping:
+            return None
+        self._stop_packet_shaper()  # never leave an earlier run's proxy behind
+        import random as _r
+        from .packetshaper import ShapingProfile, ShapingProxy
+        profile = ShapingProfile.for_session(_r.Random(), mode=cfg.packet_shaping_mode)
+        profile.block_bytes = cfg.packet_block_bytes
+        proxy = ShapingProxy(profile, upstream_proxy=cfg.proxy, port=cfg.packet_shaping_port,
+                             on_event=lambda lvl, msg: self.log.add(lvl, "app", msg))
+        try:
+            url = proxy.start()
+        except OSError as exc:
+            self.log.warn("app", "Packet shaping is on but the local shaping proxy could not start "
+                                 f"({exc}); the plain lane runs unshaped.")
+            return None
+        self._shaping_proxy = proxy
+        return url
+
+    def _stop_packet_shaper(self) -> None:
+        """Stop the shaping proxy, if one is running. Safe to call when none is."""
+        proxy = getattr(self, "_shaping_proxy", None)
+        self._shaping_proxy = None
+        if proxy is not None:
+            proxy.stop()
+
     def stop(self, stop_tor: bool = False, quitting: bool = False) -> None:
         """Stop the noise. Unless `quitting` (the app is closing), it stays wanted: the watchdog starts it again, so a
         restart whose start half fails is never mistaken for an end."""
@@ -2502,6 +2536,7 @@ class Controller:
             t.join(timeout=20)
             if t.is_alive():
                 self.log.warn("app", "The noise is taking a while to wind down; it will stop on its own.")
+        self._stop_packet_shaper()  # the plain lane's shaping proxy ends with the run
         self.log.info("app", "Stopped.")
         if stop_tor and self.tor:
             self.tor.stop()

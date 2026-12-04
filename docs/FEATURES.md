@@ -215,3 +215,27 @@ service worker background) comes later.
 
 "Without a browser" pages are fetched over HTTPS (almost every site has it). The app says HTTP only where it means
 unencrypted HTTP.
+
+## 11. Packet shaping (experimental, off by default)
+
+Every byte of noise travels as packets, and a packet-level observer sees packet sizes, timing and order even when the
+traffic is encrypted. The request layer (which sites, how often, in what order) is shaped by the scheduler and pacer;
+the packet layer is shaped by a small proxy that runs on this computer only (`packetshaper.py`, design in
+`docs/packet-layer-design.md`).
+
+- **Packet shaping** (off): when on, plain-lane visits go through the local shaping proxy (`127.0.0.1`, a port the app
+  picks). Three modes: **block** (default — bytes are held and released in blocks with small gaps between them, the
+  deliberate-delay defence with the strongest evidence behind it), **pad** (plain-HTTP response bodies padded with
+  random bytes up to a multiple of the block size) and **fragment** (plain-HTTP bodies sent as several chunks of random
+  size with small gaps). **Block size** (1024 bytes) and **local port** (0 = pick a free one) are set alongside it.
+- **What it does not do yet**: encrypted traffic can only be shaped for timing and chunking — the proxy cannot pad
+  inside TLS without breaking certificate checks, so it does not try. It adds no cover requests of its own, does not
+  shape uploads, does not cover the browser lane or the Tor lane (Tor ships no padding defence of its own today), and
+  bodies over 2 MB are relayed in blocks but never padded. If the proxy fails to start, the run continues unshaped and
+  the log says so.
+- **Cost, measured locally** (50 KB test page, 20 fetches): the proxy itself adds about a millisecond; `pad` adds
+  about 176 bytes (+0.35%); `fragment` adds about 198 ms; `block` adds about 429 ms — the gaps dominate, as expected.
+  The cost is delay, not bytes. No defence claim is made: nothing here has been evaluated against a
+  website-fingerprinting classifier yet.
+- **Setting it**: in the settings file for now (`transports` → `clearnet` → `packet_shaping`); there is no dashboard or
+  desktop-app toggle yet.
