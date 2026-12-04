@@ -174,8 +174,14 @@ class UIServer:
                     return self._json({"error": "bad host"}, 403)
                 if u.path == "/":
                     if not self._auth(q):
-                        return self._send(403, b"<h3>Open legalPrivacy using the full link it printed "
-                                          b"(it includes a one-time token).</h3>", "text/html")
+                        # The token is per-install and kept between launches, so a rejected link is a
+                        # stale one (reinstall, settings reset, or an old copy still running): say where
+                        # the current link is instead of just refusing.
+                        return self._send(403, b"<h3>This link is not the current one.</h3>"
+                                          b"<p>The dashboard link changes when the app is reinstalled or its "
+                                          b"settings are reset. The current link is on "
+                                          b"<code>systemctl status legalprivacy</code>, or run "
+                                          b"<code>./start-legalprivacy.sh --url</code>.</p>", "text/html")
                     return self._send(200, _index_html(), "text/html; charset=utf-8",
                                       {"Content-Security-Policy":
                                        "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "

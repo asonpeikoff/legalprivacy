@@ -31,6 +31,19 @@ def _req(srv, method, path, body=None, headers=None, token=True):
     return out
 
 
+def test_wrong_token_dashboard_page_points_at_the_current_link():
+    _, srv = _serve()
+    try:
+        status, _, body = _req(srv, "GET", "/?t=not-the-token", token=False)
+        assert status == 403
+        text = body.decode()
+        assert "one-time" not in text                     # the token is per-install, not one-time
+        assert "systemctl status legalprivacy" in text and "--url" in text
+        assert _req(srv, "GET", f"/?t={srv.token}", token=False)[0] == 200   # the real link still works
+    finally:
+        srv.httpd.shutdown()
+
+
 def test_non_ascii_token_is_refused_not_a_crash():
     _, srv = _serve()
     try:

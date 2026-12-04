@@ -67,20 +67,28 @@ service_active() { command -v systemctl >/dev/null 2>&1 && systemctl is-active -
 old_service_active() { command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet legalprivacy.service 2>/dev/null; }
 # systemctl for the service: without a password where the polkit rule allows it, else with sudo.
 sctl() { systemctl --no-ask-password "$@" 2>/dev/null || sudo systemctl "$@"; }
-# Wait until the dashboard answers (up to 30 s) and print its link; if it never does, say so and show why.
+# Wait until the dashboard answers with a valid link (up to 30 s) and print it; if it never does, say so and show why.
+# The link is re-read on every attempt, and the probe asks for /api/state with the token from that link and wants
+# a version back: the old probe stripped the token and treated any answer — including the "wrong link" page — as
+# up, so it could print a stale link and declare success while the server rejected that token.
 show_url() {
-  U=$(.venv/bin/python -m legalprivacy.launcher --url 2>/dev/null)
+  U=""
   for _ in $(seq 1 30); do
-    if .venv/bin/python - "${U%%\?*}" <<'PYEOF' 2>/dev/null; then echo "Dashboard:  $U"; return 0; fi
-import sys, urllib.request, urllib.error
+    U=$(.venv/bin/python -m legalprivacy.launcher --url 2>/dev/null)
+    if .venv/bin/python - "${U%%\?*}" "${U##*t=}" <<'PYEOF' 2>/dev/null; then echo "Dashboard:  $U"; return 0; fi
+import json, sys, urllib.request
+base, tok = sys.argv[1], sys.argv[2]
+req = urllib.request.Request(base + "/api/state", headers={"X-Token": tok})
 try:
-    urllib.request.urlopen(sys.argv[1], timeout=2)
-except urllib.error.HTTPError:
-    pass                     # any answer (even "needs the token") means it is up
+    with urllib.request.urlopen(req, timeout=2) as r:
+        sys.exit(0 if r.status == 200 and "version" in json.loads(r.read().decode() or "{}") else 1)
+except Exception:
+    sys.exit(1)
 PYEOF
     sleep 1
   done
-  echo "The dashboard is not answering (it should be at $U)."
+  echo "The dashboard did not answer with a valid link (last tried $U)."
+  echo "The running copy's current link is on 'systemctl status legalprivacy', or run './start-legalprivacy.sh --url'."
   if has_service; then
     echo "The service's state and last messages:"
     systemctl status legalprivacy.service --no-pager -n 15 2>/dev/null | sed 's/^/  /'
