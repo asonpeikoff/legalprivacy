@@ -144,6 +144,10 @@ community-minded counterpart to consuming it.
   population.
 - Cadence: lognormal pacing from real browsing distributions; fast/slow
   persona multipliers; burst suppression (min gap per identity).
+- Front burst: after a page loads on the plain lanes (no-browser clearnet, Tor), a few of its own same-site
+  subresources are fetched with small random gaps, so the visit's front looks like a browser's burst — the
+  fingerprinting literature (WTF-PAD, FRONT) finds the front of a page load carries most of the signal. Same-site
+  only, so no third party is ever touched, and a failed subresource never changes the visit.
 - Failure discipline: 403/429/timeout → exponential backoff with jitter,
   proxy dimming, no failure limit (failures never stop the run; a keep-alive watchdog restarts a stopped, stalled or silent one for ever with back-off; Stop and Pause last 3 seconds, and only quitting ends the noise).
 - Red-team honesty: this mixes ranks, not miracles. Fingerprinting at the

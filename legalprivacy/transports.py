@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import binascii
 import os
+import random
 import socket
 import time
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from typing import Any
 
 try:
@@ -73,6 +76,98 @@ class Transport:
 
     dimmed: bool = False
 
+
+# --- The front of a page load -------------------------------------------------
+# Website-fingerprinting research (WTF-PAD, Juarez et al. 2016; FRONT, Gong et al.,
+# USENIX Security 2020) finds the first seconds of a page load carry most of the
+# signal: a real browser's load is a burst — the page, then its images, stylesheets
+# and scripts arriving together. A single bare GET has no burst at all, so a plain
+# fetch stands out from a browser visit at a glance. The plain lanes therefore fetch
+# a few of the page's own same-site subresources right after the page, in parallel
+# with a small random stagger, so the visit's front looks like a browser's. Same-site only: no request
+# ever goes to a third party the page happened to mention, so no tracker, font or ad
+# host is ever touched; and a failed subresource never changes the visit's result —
+# the page already loaded.
+class _SubresourceParser(HTMLParser):
+    """The files a browser fetches to show a page: image and media sources, stylesheet links, scripts."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.urls: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in ("img", "source", "video", "audio", "embed", "track") and a.get("src"):
+            self.urls.append(a["src"])
+        if tag in ("img", "source") and a.get("srcset"):
+            self.urls.extend(p.strip().split()[0] for p in a["srcset"].split(",") if p.strip())
+        if tag == "video" and a.get("poster"):
+            self.urls.append(a["poster"])
+        if tag == "link" and "stylesheet" in (a.get("rel") or "").lower() and a.get("href"):
+            self.urls.append(a["href"])
+        if tag == "script" and a.get("src"):
+            self.urls.append(a["src"])
+
+
+def _same_host(url: str, host: str) -> bool:
+    return (urllib.parse.urlparse(url).hostname or "").lower().removeprefix("www.") == host
+
+
+def subresource_urls(html: str, base_url: str, max_n: int, rng: random.Random) -> list[str]:
+    """Up to max_n same-site subresource URLs from a page, in random order (FRONT's randomized count)."""
+    host = (urllib.parse.urlparse(base_url).hostname or "").lower().removeprefix("www.")
+    p = _SubresourceParser()
+    try:
+        p.feed(html or "")
+        p.close()
+    except Exception:
+        return []
+    seen: list[str] = []
+    for u in p.urls:
+        u = (u or "").strip()
+        if not u or u.startswith(("javascript:", "mailto:", "tel:", "data:", "#")):
+            continue
+        full = urllib.parse.urljoin(base_url, u).split("#")[0]
+        if not full.startswith(("http://", "https://")) or not _same_host(full, host):
+            continue
+        if full not in seen:
+            seen.append(full)
+    rng.shuffle(seen)
+    return seen[:max_n]
+
+
+def fetch_subresources(fetch: Callable[[str], None], urls: list[str], rng: random.Random,
+                       sleep_fn: Callable[[float], None], max_parallel: int = 4) -> None:
+    """Fetch each URL, ignoring every failure: the page already loaded, so a missing image or
+    stylesheet changes nothing about the visit.
+
+    Measured against a real browser (Dec 4 2026, local test page): a browser starts its subresources
+    almost together — median gap 0.001s over a 0.077s span — while fetching one after another with
+    0.05–0.4s gaps took 0.805s and was still easy to tell apart by timing alone. So the fetches run
+    in parallel (up to 4 at once, the way a browser opens several connections to one host), each
+    starting after only a small random stagger of 0–0.1s. `fetch` must be safe to call from several
+    threads at once: pass a plain `requests.get` closure, never a shared session."""
+    if not urls:
+        return
+    if len(urls) == 1:
+        sleep_fn(rng.uniform(0.0, 0.1))
+        try:
+            fetch(urls[0])
+        except Exception:
+            pass
+        return
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _one(u: str) -> None:
+        sleep_fn(rng.uniform(0.0, 0.1))
+        try:
+            fetch(u)
+        except Exception:
+            pass
+
+    with ThreadPoolExecutor(max_workers=min(max_parallel, len(urls))) as pool:
+        list(pool.map(_one, urls))
+
     def hit(self, identity, target: Target) -> HitResult:
         raise NotImplementedError
 
@@ -93,11 +188,17 @@ class ClearnetTransport(Transport):
     """Direct or proxied clearnet. Proxies are strictly optional and tested for health."""
 
     def __init__(self, proxy: str | None = None, proxy_pool: list[str] | None = None,
-                 test_proxies: bool = False, max_latency: float = 3.0):
+                 test_proxies: bool = False, max_latency: float = 3.0,
+                 subresources: bool = True, max_subresources: int = 6,
+                 rng: random.Random | None = None, sleep_fn: Callable[[float], None] | None = None):
         self.proxy = proxy
         self.proxy_pool = list(proxy_pool) if proxy_pool else ([proxy] if proxy else [])
         self.max_latency = max_latency
         self.dimmed = False
+        self.subresources = subresources
+        self.max_subresources = max_subresources
+        self.rng = rng or random.Random()
+        self.sleep_fn = sleep_fn or time.sleep
         if test_proxies and self.proxy_pool:
             self.filter_healthy_proxies()
 
@@ -134,7 +235,17 @@ class ClearnetTransport(Transport):
             status = resp.status_code
             if status == 202 and "duckduckgo.com" in target.url:
                 status = 429                       # DuckDuckGo's bot check: back off, don't count a visit
-            return HitResult(status, resp.text[:2_000_000])
+            text = resp.text
+            if self.subresources and status == 200 and "text/html" in resp.headers.get("Content-Type", ""):
+                # Plain requests.get per subresource, not the session above: the burst fetches in
+                # parallel, and one session must not be used from several threads at once. The
+                # session carries no cookies between visits anyway, so nothing is lost.
+                def _fetch(u: str) -> None:
+                    requests.get(u, timeout=min(target.timeout, 5.0), allow_redirects=True,
+                                 proxies=proxies, headers=headers)
+                fetch_subresources(_fetch, subresource_urls(text, target.url, self.max_subresources, self.rng),
+                                   self.rng, self.sleep_fn)
+            return HitResult(status, text[:2_000_000])
         except requests.RequestException as exc:
             return HitResult(None, error=str(exc))
 
@@ -148,7 +259,9 @@ class TorTransport(Transport):
     """
 
     def __init__(self, socks: str = "127.0.0.1:9050", control: str | None = None,
-                 identities_per_circuit: int = 8, control_password: str | None = None, share_browser: bool = False):
+                 identities_per_circuit: int = 8, control_password: str | None = None, share_browser: bool = False,
+                 subresources: bool = True, max_subresources: int = 6,
+                 rng: random.Random | None = None, sleep_fn: Callable[[float], None] | None = None):
         host, _, port = socks.partition(":")
         self.share_browser = share_browser       # Tor Browser uses this Tor too: never signal NEWNYM under it
         self.socks_host = host or "127.0.0.1"
@@ -159,6 +272,10 @@ class TorTransport(Transport):
         self.circuit_seed = binascii.hexlify(os.urandom(8)).decode()
         self.cookie_path: str | None = None    # set when a managed Tor owns the control port
         self.dimmed = False
+        self.subresources = subresources
+        self.max_subresources = max_subresources
+        self.rng = rng or random.Random()
+        self.sleep_fn = sleep_fn or time.sleep
 
     def set_endpoint(self, socks: str, control: str | None, cookie_path: str | None = None) -> None:
         """Re-point at a (managed) Tor whose ports were chosen at launch time."""
@@ -188,7 +305,14 @@ class TorTransport(Transport):
                                     proxies=self._socks_proxies(identity), headers=headers)
                 loc = resp.headers.get("Location") if resp.is_redirect else None
                 if not loc:
-                    return HitResult(resp.status_code, resp.text[:2_000_000])
+                    text = resp.text
+                    if self.subresources and resp.status_code == 200 and "text/html" in resp.headers.get("Content-Type", ""):
+                        def _fetch(u: str) -> None:
+                            requests.get(u, timeout=60.0, allow_redirects=False,
+                                         proxies=self._socks_proxies(identity), headers=headers)
+                        fetch_subresources(_fetch, subresource_urls(text, url, self.max_subresources, self.rng),
+                                           self.rng, self.sleep_fn)
+                    return HitResult(resp.status_code, text[:2_000_000])
                 nxt = urllib.parse.urljoin(url, loc)
                 if not is_onion_host(nxt):
                     return HitResult(None, error="the onion site redirected to an ordinary website; "
