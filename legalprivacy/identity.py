@@ -211,6 +211,46 @@ def navigation_headers(identity: Identity, url: str = "", referer: str | None = 
     return out
 
 
+# What a browser sends for a subresource, by file type — measured against Chromium 159 and the app's own
+# browser lane (Dec 4 2026, local test page). The navigation's Accept and Sec-Fetch-Dest: document are only
+# for the page itself; a stylesheet, script or image carries its own type here, and the page as Referer.
+SUBRESOURCE_ACCEPT = {
+    "style": "text/css,*/*;q=0.1",
+    "script": "*/*",
+    "image": "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+    "font": "*/*",
+    "video": "*/*",
+    "audio": "*/*",
+    "track": "text/vtt",
+    "other": "*/*",
+}
+
+_SUBRESOURCE_DEST = ("style", "script", "image", "font", "video", "audio", "track")
+
+
+def subresource_headers(identity: Identity, url: str, referer: str, kind: str) -> dict[str, str]:
+    """Headers for one subresource fetch from `referer`, the way a browser sends it: the file type's own
+    Accept and Sec-Fetch-Dest, no-cors, the site relation to the page, and the page as Referer. Never the
+    navigation's headers — a browser never fetches an image as if it were a new page, and neither do we
+    (the surveiller's-view harness caught the old code doing exactly that, Dec 4 2026). Navigation-only
+    headers (Upgrade-Insecure-Requests, Sec-Fetch-User) are left out on purpose."""
+    out: dict[str, str] = {"Connection": "keep-alive"}
+    out.update(_client_hints(identity))
+    out["User-Agent"] = identity.user_agent
+    out["Accept-Language"] = identity.accept_language
+    out["Accept"] = SUBRESOURCE_ACCEPT.get(kind, "*/*")
+    out["Sec-Fetch-Site"] = _site_relation(url, referer)
+    out["Sec-Fetch-Mode"] = "no-cors"
+    out["Sec-Fetch-Dest"] = kind if kind in _SUBRESOURCE_DEST else "empty"
+    if identity.gpc:
+        out["Sec-GPC"] = "1"
+    ref = referer_value(url, referer) if referer else ""
+    if ref:
+        out["Referer"] = ref
+    out["Accept-Encoding"] = accept_encoding()
+    return out
+
+
 def headers_for(identity: Identity) -> dict[str, str]:
     """Headers pinned to this identity (no per-request rotation — that is the point)."""
     headers = {
