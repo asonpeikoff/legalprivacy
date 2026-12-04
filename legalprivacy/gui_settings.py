@@ -479,6 +479,7 @@ class SettingsTab(Tab):
         r = c.row()
         c.lbl(r, "Browser engine").pack(side="left")
         self.f_combo(r, "engine", [("mine", "Your own Firefox, with your add-ons (recommended)"),
+                                   ("plugin", "Your Firefox, driven by the legalPrivacy plugin"),
                                    ("mix", "The app's own browsers, Chromium and Firefox mixed"),
                                    ("auto", "The app's own browser, the same kind as yours"),
                                    ("chromium", "The app's own Chromium only"), ("firefox", "The app's own Firefox only")],

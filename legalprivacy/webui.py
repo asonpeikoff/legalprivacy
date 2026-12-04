@@ -276,6 +276,10 @@ class UIServer:
                         return self._json({"checks": ctl.privacy_check()})
                     if u.path == "/api/browser/trace":
                         return self._json(ctl.browser_trace())
+                    if u.path == "/api/extension/next":
+                        return self._json(ctl.extension_next())
+                    if u.path == "/api/extension/state":
+                        return self._json(ctl.extension_state())
                     if u.path == "/api/interests":
                         return self._json(ctl.interests_state())
                     if u.path == "/metrics":
@@ -322,6 +326,10 @@ class UIServer:
                 try:
                     if path == "/api/start":
                         ctl.start()
+                    elif path == "/api/extension/enqueue":
+                        return self._json(ctl.extension_enqueue(body))
+                    elif path == "/api/extension/report":
+                        return self._json(ctl.extension_report(body))
                     elif path == "/api/stop":              # a 3-second break: only quitting ends the noise
                         return self._json(ctl.user_stop())
                     elif path == "/api/apply":

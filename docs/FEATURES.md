@@ -41,6 +41,8 @@ Order of choice (`controller._clearnet_transport`):
 
 1. **Your own Firefox** (`browser_engine: mine`, default): your installed Firefox on a private copy of your profile:
    settings, add-ons and bookmarks; never cookies, logins, history or sessions (`realfirefox.py`). Driven with Selenium.
+   With `browser_engine: plugin`, the same Firefox is driven from inside it by the legalPrivacy add-on instead
+   (section 3b); the browsers below are only the fallback for a visit the plugin does not answer.
 2. If your Firefox can't be used (no Selenium, Snap/Flatpak build, no profile, it fails to start), **the app's own
    browsers**: Playwright's Firefox and a Chromium-family browser (Chrome, Edge, Brave, Chromium) mixed, one engine per
    identity (`MixedBrowserTransport`); Firefox leads when installed and is installed by itself when missing. With no
@@ -51,6 +53,28 @@ With user agent **Mix**, identities that don't use your own browser's user agent
 browsers, so the noise also looks like other machines. The window is **hidden (headless)**; it is never maximised and
 never your real screen size. The dashboard names the browsers in use and whether the window is hidden
 (`browser.describe_transport`, `browser_summary`).
+
+## 3b. The browser plugin (Firefox first)
+
+`browser-extension/firefox/` is a Manifest V3 add-on that lets the desktop app drive your
+real Firefox instead of a separate Playwright or Selenium browser. It polls
+`GET /api/extension/next` on the dashboard (same token auth as the rest of the
+dashboard), opens each visit in a tab inside a dedicated "legalPrivacy" container,
+acts human for the dwell time (scroll, mouse moves, a little text selection — the
+content script is a port of `humanize.HumanDriver`), wipes the visit from history
+with `history.deleteUrl`, closes the tab, and reports back with
+`POST /api/extension/report` (including the page's own status and byte count, from its
+navigation timing). Pick it with Browser engine `plugin` (Settings, both UIs): the
+scheduler's clearnet lane then hands its page visits to the plugin (`PluginTransport`)
+instead of Playwright, and a visit the plugin does not answer — not installed, not
+connected, tab failed — falls back to the usual browser for that one visit, so a missing
+plugin never stops the noise. Downloads, uploads, DNS and chats always use the fallback.
+What the plugin does not do yet: no click-through from a search-results page (it opens
+the result address directly), and it sends no page HTML back, so a plugin visit cannot
+feed the lane's link-following from that page. A standalone mode — the plugin making its
+own noise with no desktop app — is planned after that. The plugin never touches tabs it
+did not open and never reads your cookies, logins, or other tabs. Chrome (same protocol,
+service worker background) comes later.
 
 ## 4. Behaving like a person
 
