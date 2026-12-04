@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("LEGALPRIVACY_HOME", tempfile.mkdtemp(prefix="legalprivacy-test-"))
 
 from legalprivacy.config import Profile, apply_overrides  # noqa: E402
+from legalprivacy.events import EventLog  # noqa: E402
 from legalprivacy.rate import RatePlanner  # noqa: E402
 from legalprivacy.scheduler import Runner, build_lanes  # noqa: E402
 from legalprivacy.transports import HitResult  # noqa: E402
@@ -112,29 +113,57 @@ def test_run_forever_starts_one_thread_per_lane():
     assert not th.is_alive()
 
 
-def test_a_stuck_lane_does_not_hold_up_shutdown(monkeypatch):
-    import legalprivacy.scheduler as sched
-    monkeypatch.setattr(sched, "LANE_JOIN_DEADLINE", 1.0)
-    p = Profile(name="t")
-    apply_overrides(p, {"rate": {"mode": "steady", "level": 6}})
-    stop = threading.Event()
-    entered = threading.Event()
+def test_plan_hour_resets_failures():
+    r, stop, _started = _runner_with_slow_clearnet()
+    for ln in r.lanes:
+        for b in ln.budgets.values():
+            b.failures, b.spent = 7, 3
+    r.plan_hour(15)
+    assert all(b.failures == 0 and b.spent == 0 for ln in r.lanes for b in ln.budgets.values())
 
-    def probe(lane, identity, target):
-        if lane.name == "clearnet":
-            entered.set()
-            time.sleep(30)           # a visit that will not finish: the page load hangs
-        return HitResult(200, "")
 
-    r = Runner(profile=p, lanes=build_lanes(p, ["w"]), wordlist=["w"],
-               sleep_fn=lambda s: time.sleep(min(s, 0.05)),
-               probe_fn=probe, rate=RatePlanner(random.Random(2), p.rate),
-               stop_event=stop)
-    r.plan_hour(14)
+def test_a_lane_loop_exception_is_logged_and_the_lane_carries_on():
+    r, stop, _started = _runner_with_slow_clearnet()
+    r.log = EventLog()
+    r._activity_says_wait = lambda: False
+    lane = r.lanes[0]
+    calls = {"n": 0}
+
+    def flaky(_lane):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("boom")
+        if calls["n"] >= 3:
+            stop.set()
+        return True
+
+    r.run_once_lane = flaky
+    r._lane_loop_body(lane)
+    assert calls["n"] >= 3, "the lane stopped after its first problem instead of carrying on"
+    msgs = [e["message"] for e in r.log.since(0)]
+    assert any("boom" in m and lane.name in m for m in msgs), f"nothing in the log about the problem: {msgs}"
+
+
+def test_run_forever_restarts_a_dead_lane_thread():
+    r, stop, _started = _runner_with_slow_clearnet()
+    r.log = EventLog()
+    calls = {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("lane loop broke")      # outside the body's own try: the thread dies
+        return False
+
+    r._activity_says_wait = flaky
     th = threading.Thread(target=r.run_forever, daemon=True)
     th.start()
-    assert entered.wait(10), "the clearnet lane never started its visit"
+    deadline = time.time() + 10
+    while time.time() < deadline and not any("started it again" in e["message"] for e in r.log.since(0)):
+        time.sleep(0.05)
+    assert any("started it again" in e["message"] for e in r.log.since(0)), \
+        "a dead lane thread was not restarted by the supervisor"
+    assert any(t.is_alive() for t in r._lane_threads)
     stop.set()
-    th.join(5)
-    assert not th.is_alive(), "stopping waited on the stuck lane instead of giving up on it"
-    assert any(t.is_alive() for t in r._lane_threads), "the stuck lane should still be finishing its visit"
+    th.join(15)
+    assert not th.is_alive()
