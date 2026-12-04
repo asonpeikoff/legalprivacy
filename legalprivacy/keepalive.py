@@ -59,6 +59,7 @@ class KeepAlive:
         self._lad_restart_at = -1e9
         self._lad_probe_at: float | None = None     # when the next test page is due
         self._lad_probe: dict | None = None         # {"done", "ok"} of a test page running in a thread
+        self._last_probe_ok: float = 0.0             # when a test page last loaded (a probe, not a real visit)
         self._tor_alarm_since: float | None = None
         self._tor_tries, self._tor_next = 0, 0.0
         self._down_since: float | None = None
@@ -213,15 +214,15 @@ class KeepAlive:
         tm = getattr(self.ctl, "tor", None)
         if not expected or tm is None or getattr(tm, "state", "ready") in ("stopped", "error"):
             self._expected_since = None                   # nothing is expected now (or Tor is down: _tor_down handles that)
-            self._lad_reset()
+            self._lad_reset(loaded=False)
             return None
         just_back = self._expected_since is None        # Tor has just become usable (a (re)connect)
         if just_back:
             self._expected_since = wall
         ok_at = float(getattr(r, "last_onion_ok", 0.0) or 0.0)
-        if ok_at > self._lad_last_ok:                     # a page loaded since: all clear
+        if ok_at > self._lad_last_ok:                     # a real page loaded since: all clear
             self._lad_last_ok = ok_at
-            self._lad_reset()
+            self._lad_reset(loaded=True)
         idle = wall - max(ok_at, float(getattr(r, "started_at", 0.0) or 0.0), self._expected_since)
         did = None
         if just_back and wall - ok_at > 60 and self._lad_probe is None and self._lad_probe_at is None:
@@ -234,11 +235,14 @@ class KeepAlive:
         probe = self._lad_probe
         if probe is not None and probe["done"]:
             self._lad_probe = None
-            if probe["ok"]:                               # the test page loaded: Tor works
-                r.last_onion_ok, r.onion_streak = wall, 0
-                self._lad_last_ok = r.last_onion_ok
-                self.ctl.log.info("tor", "The Tor test page loaded: Tor is working. Back to normal.")
-                self._lad_reset()
+            if probe["ok"]:                               # the test page loaded: Tor itself works
+                # A probe is not a visit: it must not stamp last_onion_ok, reset the streak, or clear the
+                # alarm — it only proves Tor can reach its own test page. Until a real onion visit loads,
+                # the ladder keeps its place and the alarm stays, so a Tor lane that visits nothing is
+                # never reported as healthy by its own test page.
+                self._last_probe_ok = wall
+                self.ctl.log.info("tor", "The Tor test page loaded: Tor itself is working, but no onion "
+                                  "visit has loaded yet — the alarm stays until a real onion page loads.")
                 return "tor"
             if self._lad_step >= 3 and self._lad_probe_at is None:
                 # The post-restart test page failed: before this fix nothing was scheduled next, so the ladder
@@ -276,9 +280,12 @@ class KeepAlive:
             did = "tor"
         return did
 
-    def _lad_reset(self) -> None:
+    def _lad_reset(self, loaded: bool = False) -> None:
+        """End a ladder episode. loaded: a real onion page loaded — only then does the alarm go off, and the
+        log says so. When onion pages are simply no longer expected (loaded=False), the alarm is cleared
+        silently: nothing loaded, so claiming a page loaded would be a lie."""
         self._lad_step, self._lad_probe_at = 0, None
-        if self._tor_alarm_since is not None:
+        if loaded and self._tor_alarm_since is not None:
             self.ctl.log.info("tor", "A Tor page has loaded: the Tor alarm is off.")
         self._tor_alarm_since = None
 

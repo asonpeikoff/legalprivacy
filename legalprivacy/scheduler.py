@@ -19,8 +19,6 @@ from .events import EventLog
 from .pacing import Budget, Pacer, SessionPacer
 from .transports import ClearnetTransport, HitResult, Target, TorTransport, Transport
 
-LANE_JOIN_DEADLINE = 15.0       # stopping waits this long, all lanes together, for visits still in progress
-
 
 def _onion_offline(result) -> bool:
     """Tor reports an unreachable .onion (offline, moved, or descriptor not found) with these."""
@@ -361,7 +359,7 @@ class Runner:
             self.hour, self.hour_target = hour, 0.0
             for lane in self.lanes:
                 for b in lane.budgets.values():
-                    b.per_day, b.spent = 0, 0
+                    b.per_day, b.spent, b.failures = 0, 0, 0
             self._emit("info", "scheduler", f"Hour {hour:02d}:00 is outside your active hours: resting.")
             return 0.0
         shares = self.engine_shares()
@@ -379,7 +377,8 @@ class Runner:
             for e, b in lane.budgets.items():
                 x = total * shares.get((lane.name, e), 0)
                 b.per_day = int(x) + (1 if self.rng.random() < x - int(x) else 0)   # unbiased rounding
-                b.spent = 0
+                b.spent = b.failures = 0          # failures are this hour's, not the day's: yesterday's failures
+                                                  # used to feed the backoff all day (see the Tor lane fix)
         gap = 3600.0 / max(total, 0.25)
         self._pace = (max(1.0, gap * 0.35), max(2.0, gap * 1.35))
         for lane in self.lanes:
@@ -843,8 +842,11 @@ class Runner:
             except MaxFailuresExceeded:
                 self.paused = "failures"
                 continue
-            except Exception:
-                # One lane must never take the others down with it.
+            except Exception as exc:
+                # One lane must never take the others down with it — but it must never fail silently
+                # either: a lane that kept throwing here used to sit dead with nothing in the log at all.
+                self._emit("warn", lane.name, f"The {lane.name} lane hit a problem ({exc!r}) and is carrying "
+                           "on with the next visit.")
                 self.sleep_fn(1.0)
                 continue
             if not worked:
@@ -1507,6 +1509,20 @@ class Runner:
             th.start()
             self._side_threads.append(th)
 
+    def _restart_dead_lanes(self) -> None:
+        """Start a fresh thread for any lane thread that stopped. A lane thread only stops if something escaped
+        its own loop (its body catches a failed visit, so that is not it) — until now that lane then sat dead
+        for the rest of the run, silently, while the other lanes carried on. A thread in a long dwell is alive
+        (it is sleeping, not dead), so this never restarts a lane that is merely busy."""
+        for i, th in enumerate(list(self._lane_threads)):
+            if th.is_alive() or i >= len(self.lanes):
+                continue
+            lane = self.lanes[i]
+            self._emit("warn", "scheduler", f"The {lane.name} lane thread stopped; started it again.")
+            new = threading.Thread(target=self._lane_loop, args=(lane,), daemon=True, name=f"lane-{lane.name}")
+            new.start()
+            self._lane_threads[i] = new
+
     def run_forever(self) -> None:
         """Long-running mode for the app: honours stop/pause, resets budgets daily.
 
@@ -1525,6 +1541,7 @@ class Runner:
                 self._lane_threads.append(th)
         while not self._stopped():
             self.last_beat = time.time()
+            self._restart_dead_lanes()
             now = time.localtime()
             if now.tm_yday != self.day:
                 self.day = now.tm_yday
@@ -1541,12 +1558,8 @@ class Runner:
                 self.sleep_fn(wait * self.profile.realtime_scale)
                 continue
             self.sleep_fn(1.0)       # the lane threads do the visits; this thread supervises
-        # One wait for all lanes together, not one per lane: stopping takes at most this long however many lanes
-        # there are. A lane in a dwell yields on stop, so this is normally quick; a lane stuck in a visit is left
-        # to its daemon thread instead of holding up the shutdown.
-        deadline = time.time() + LANE_JOIN_DEADLINE
-        for th in self._lane_threads:
-            th.join(timeout=max(0.0, deadline - time.time()))
+        for th in self._lane_threads:      # a lane in a dwell yields on stop, so this is normally quick
+            th.join(timeout=10.0)
         self.close()
         self._emit("info", "scheduler", "Noise generation stopped.")
 

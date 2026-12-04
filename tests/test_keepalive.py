@@ -267,17 +267,19 @@ def test_the_tor_ladder_tests_then_new_identity_then_restart_then_alarms_at_15_m
     assert steps.count(2) >= 2 and ka.alarm()
 
 
-def test_a_successful_test_page_or_visit_clears_the_ladder_and_the_alarm():
+def test_a_successful_test_page_does_not_clear_the_alarm_only_a_real_visit_does():
     ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=True)
+    start_ok = r.last_onion_ok
     advance(5 * 60 + 5)
-    assert len(probes) == 1 and steps == []                         # the test page worked: nothing else is done
-    assert r.last_onion_ok == wall[0] and ka.alarm() is None
-    ka2, r2, ctl2, steps2, probes2, advance2, wall2 = _ladder_setup(probe_ok=False)
-    advance2(16 * 60)
-    assert ka2.alarm()
-    r2.last_onion_ok = wall2[0]                                     # a normal visit loaded
-    advance2(5)
-    assert ka2.alarm() is None
+    assert len(probes) == 1 and steps == []                         # the test page worked: Tor itself is fine
+    assert r.last_onion_ok == start_ok                             # but a probe is not a visit: it stamps nothing
+    assert ka._last_probe_ok == wall[0]
+    advance(11 * 60)                                                # 16+ min, still no real visit: the alarm fires
+    al = ka.alarm()
+    assert al and al["kind"] == "tor" and "No Tor page has loaded" in al["message"]
+    r.last_onion_ok = wall[0]                                       # a normal visit loaded
+    advance(5)
+    assert ka.alarm() is None
 
 
 def test_no_ladder_or_alarm_while_no_onion_pages_are_expected():
