@@ -66,13 +66,23 @@ APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": F
 
 @__import__("functools").lru_cache(maxsize=1)
 def build_id() -> str:
-    """This copy's version, plus the commit for a git checkout ("2.20.0+1a2b3c4"), so a git pull counts as an update."""
+    """This copy's version, plus the commit for a git checkout ("2.20.0+1a2b3c4"), so a git pull counts as an update.
+    A packaged copy has no .git, so its build id used to be just the version — and a release that shipped the same
+    version number (or a copy that never saw the version change) never counted as an update at all, so the
+    after-update question never fired. Now a packaged copy also carries a short hash of the release file
+    ("2.27.0+rel-1a2b3c4"), so a new release changes the build id even when the version number does not."""
     try:
         from .updatecheck import local_commit
         c = local_commit()
     except Exception:
         c = None
-    return f"{__version__}+{c[:7]}" if c else __version__
+    if c:
+        return f"{__version__}+{c[:7]}"
+    try:
+        h = hashlib.sha256(Path(__file__).with_name("__init__.py").read_bytes()).hexdigest()[:7]
+        return f"{__version__}+rel-{h}"
+    except Exception:
+        return __version__
 
 
 # Turning on Tor DNS (ordinary website names answered by Tor exit relays) needs this typed, word for word.
@@ -268,9 +278,11 @@ class Controller:
         self.first_run = not Path(self.profile_path).exists()
         self.app: dict[str, Any] = dict(APP_DEFAULTS)
         self.profile: Profile = Profile(name="default")
+        self._pending_v9 = False                 # _load may defer the duck.ai chat move; see _apply_pending_v9
         self._load()
         if self.first_run:                        # a new install already has today's defaults: no old ones to move
             self.app |= {k: True for k in APP_DEFAULTS if k.startswith("migrated_")}
+            self._pending_v9 = False
         prev = str(self.app.get("settings_version") or "")
         # After an update (a new version, or a git pull that changed the code) the app asks once: keep your settings, or
         # start from the new defaults (traffic history, My List, sign-ins and the relay's identity are kept either way).
@@ -283,6 +295,14 @@ class Controller:
             self.log.info("app", f"Updated to {now_build}; your settings were kept (Settings: keep my settings when "
                                  "legalPrivacy updates).")
             self.app["settings_version"] = now_build
+            self._apply_pending_v9(keep=True, upgrade=True)
+        elif self.upgrade_pending:
+            self.log.info("app", f"Updated from {prev or 'an earlier version'} to {now_build}: asking whether to "
+                                 "keep your settings or start from the new defaults.")
+        elif self._pending_v9:
+            self._apply_pending_v9(keep=True, upgrade=False)   # no update to ask about: the move runs at once
+        elif prev:
+            self.log.info("app", f"No update: your settings were saved by this copy ({now_build}), so nothing to ask.")
         if self.profile.extras.persona == "Default mix" and self.app.get("migrated_ason") and not self.first_run:
             self._save()                          # remember that the one-time switch to the new default happened
         if getattr(self, "_moved_defaults", None):
@@ -384,8 +404,11 @@ class Controller:
                 self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v8(self.profile)
                 self.app["migrated_defaults_v8"] = True
             if not self.app.get("migrated_defaults_v9"):
-                self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v9(self.profile)
-                self.app["migrated_defaults_v9"] = True
+                # Deferred, not run here: moving duck.ai chats back on is an upgrade-time change, and _load runs
+                # before the after-update question is answered — running it here changed a setting with no
+                # prompt, before the user had chosen keep or reset. It runs in _apply_pending_v9 once the
+                # question is answered (or at once, if there is no question to ask — see __init__).
+                self._pending_v9 = True
             if not self.app.get("migrated_anon_off"):
                 tor = self.profile.transports.get("tor")
                 if tor is not None and tor.anon_os == "auto":
@@ -451,6 +474,26 @@ class Controller:
         new.relay.nickname = old.relay.nickname                     # the relay keeps its public name
         new.transports["tor"].bridges = list(old.transports["tor"].bridges)   # private bridge lines are hard to get again
 
+    def _apply_pending_v9(self, keep: bool, upgrade: bool) -> None:
+        """Run the deferred duck.ai chat move (see _load): once, after the after-update question is answered.
+        keep: the settings were kept, so a saved duck.ai off moves back to on. Not keep: the fresh defaults
+        already have duck.ai chats on, so there is nothing to move. Either way the flag is set, so it never
+        runs again. upgrade: whether an update was behind the answer — the log says so, so the change is never
+        a silent migration."""
+        if not getattr(self, "_pending_v9", False):
+            return
+        self._pending_v9 = False
+        self.app["migrated_defaults_v9"] = True
+        if not keep:
+            self._save()
+            return
+        moved = move_old_defaults_v9(self.profile)
+        if moved:
+            self.log.info("app", ("UPGRADE CHANGE: " if upgrade else "Settings change: ") + "; ".join(moved) +
+                          " — the chat method works now, so saved settings move back to on once; switch it off "
+                          "in Settings and it stays off.")
+        self._save()
+
     def resolve_upgrade(self, keep: bool, reason: str = "") -> dict:
         """Answer the after-update question. keep: carry on with your settings. Otherwise: save them as a backup file and
         start from this version's defaults, keeping only your own data (see _carry_user_data)."""
@@ -482,12 +525,13 @@ class Controller:
         if keep:
             self.log.info("app", f"Updated to {__version__}; your settings were kept{reason}.")
         else:
-            self.log.info("app", f"Updated to {__version__}; settings are back to their defaults. Your previous settings "
-                                 f"are saved in {backup}. Traffic history, My List, sign-ins and the relay's identity "
-                                 "were kept.")
+            self.log.info("app", f"Updated to {__version__}; settings are back to their defaults{reason}. Your previous "
+                                 f"settings are saved in {backup}. Traffic history, My List, sign-ins and the relay's "
+                                 "identity were kept.")
             if self.running:
                 self.reapply()
         self._after_upgrade_answer()
+        self._apply_pending_v9(keep=keep, upgrade=True)
         return {"ok": True, "pending": False, "kept": keep, "backup": str(backup) if backup else None}
 
     def _after_upgrade_answer(self) -> None:
@@ -2627,6 +2671,7 @@ class Controller:
             "alarm": self._keepalive.alarm() if self.app.get("alarm", True) is not False else None,
             "restarting": bool(self._keepalive.alarm()), "resume_in": max(0.0, self.resume_at - time.time()) if self.resume_at else 0,
             "upgrade": self.upgrade_pending,
+            "settings_version": self.app.get("settings_version", ""),   # the build that last saved these settings
             "paused": stats.get("paused", False), "uptime": stats.get("uptime", 0) if self.running else 0,
             "current": stats.get("current") if self.running else None,
             "log_epoch": getattr(self, "log_epoch", 0),
