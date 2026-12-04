@@ -1,0 +1,5 @@
+# How to support legalPrivacy. GitHub shows a Sponsor button on the repo from
+# the `github` entry; `custom` holds the other tip jars. The maintainer has to
+# enrol in GitHub Sponsors first (Stripe/bank + tax form) before the button
+# takes donations — this file alone does not turn it on.
+github: [asonpeikoff]
