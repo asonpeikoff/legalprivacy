@@ -11,6 +11,7 @@ import binascii
 import os
 import random
 import socket
+import threading
 import time
 import urllib.parse
 from collections.abc import Callable
@@ -89,32 +90,42 @@ class Transport:
 # host is ever touched; and a failed subresource never changes the visit's result —
 # the page already loaded.
 class _SubresourceParser(HTMLParser):
-    """The files a browser fetches to show a page: image and media sources, stylesheet links, scripts."""
+    """The files a browser fetches to show a page: image and media sources, stylesheet links, scripts.
+    Each entry is (url, kind) — the kind is what the browser puts in Sec-Fetch-Dest for that fetch."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.urls: list[str] = []
+        self.urls: list[tuple[str, str]] = []
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        if tag in ("img", "source", "video", "audio", "embed", "track") and a.get("src"):
-            self.urls.append(a["src"])
+        if tag in ("img", "source") and a.get("src"):
+            self.urls.append((a["src"], "image"))
         if tag in ("img", "source") and a.get("srcset"):
-            self.urls.extend(p.strip().split()[0] for p in a["srcset"].split(",") if p.strip())
+            self.urls.extend((p.strip().split()[0], "image") for p in a["srcset"].split(",") if p.strip())
         if tag == "video" and a.get("poster"):
-            self.urls.append(a["poster"])
+            self.urls.append((a["poster"], "image"))
+        if tag == "video" and a.get("src"):
+            self.urls.append((a["src"], "video"))
+        if tag == "audio" and a.get("src"):
+            self.urls.append((a["src"], "audio"))
+        if tag == "embed" and a.get("src"):
+            self.urls.append((a["src"], "other"))
+        if tag == "track" and a.get("src"):
+            self.urls.append((a["src"], "track"))
         if tag == "link" and "stylesheet" in (a.get("rel") or "").lower() and a.get("href"):
-            self.urls.append(a["href"])
+            self.urls.append((a["href"], "style"))
         if tag == "script" and a.get("src"):
-            self.urls.append(a["src"])
+            self.urls.append((a["src"], "script"))
 
 
 def _same_host(url: str, host: str) -> bool:
     return (urllib.parse.urlparse(url).hostname or "").lower().removeprefix("www.") == host
 
 
-def subresource_urls(html: str, base_url: str, max_n: int, rng: random.Random) -> list[str]:
-    """Up to max_n same-site subresource URLs from a page, in random order (FRONT's randomized count)."""
+def subresource_urls(html: str, base_url: str, max_n: int, rng: random.Random) -> list[tuple[str, str]]:
+    """Up to max_n same-site subresources from a page, as (url, kind) pairs, in random order
+    (FRONT's randomized count)."""
     host = (urllib.parse.urlparse(base_url).hostname or "").lower().removeprefix("www.")
     p = _SubresourceParser()
     try:
@@ -122,46 +133,46 @@ def subresource_urls(html: str, base_url: str, max_n: int, rng: random.Random) -
         p.close()
     except Exception:
         return []
-    seen: list[str] = []
-    for u in p.urls:
+    seen: list[tuple[str, str]] = []
+    for u, kind in p.urls:
         u = (u or "").strip()
         if not u or u.startswith(("javascript:", "mailto:", "tel:", "data:", "#")):
             continue
         full = urllib.parse.urljoin(base_url, u).split("#")[0]
         if not full.startswith(("http://", "https://")) or not _same_host(full, host):
             continue
-        if full not in seen:
-            seen.append(full)
+        if full not in [s[0] for s in seen]:
+            seen.append((full, kind))
     rng.shuffle(seen)
     return seen[:max_n]
 
 
-def fetch_subresources(fetch: Callable[[str], None], urls: list[str], rng: random.Random,
+def fetch_subresources(fetch: Callable[[str, str], None], urls: list[tuple[str, str]], rng: random.Random,
                        sleep_fn: Callable[[float], None], max_parallel: int = 4) -> None:
-    """Fetch each URL, ignoring every failure: the page already loaded, so a missing image or
-    stylesheet changes nothing about the visit.
+    """Fetch each (url, kind) pair, ignoring every failure: the page already loaded, so a missing image
+    or stylesheet changes nothing about the visit.
 
     Measured against a real browser (Dec 4 2026, local test page): a browser starts its subresources
     almost together — median gap 0.001s over a 0.077s span — while fetching one after another with
     0.05–0.4s gaps took 0.805s and was still easy to tell apart by timing alone. So the fetches run
     in parallel (up to 4 at once, the way a browser opens several connections to one host), each
-    starting after only a small random stagger of 0–0.1s. `fetch` must be safe to call from several
-    threads at once: pass a plain `requests.get` closure, never a shared session."""
+    starting after only a small random stagger of 0–0.1s. `fetch` is called as fetch(url, kind) and
+    must be safe to call from several threads at once: give it a thread-local session, never a shared one."""
     if not urls:
         return
     if len(urls) == 1:
         sleep_fn(rng.uniform(0.0, 0.1))
         try:
-            fetch(urls[0])
+            fetch(urls[0][0], urls[0][1])
         except Exception:
             pass
         return
     from concurrent.futures import ThreadPoolExecutor
 
-    def _one(u: str) -> None:
+    def _one(pair: tuple[str, str]) -> None:
         sleep_fn(rng.uniform(0.0, 0.1))
         try:
-            fetch(u)
+            fetch(pair[0], pair[1])
         except Exception:
             pass
 
@@ -214,7 +225,7 @@ class ClearnetTransport(Transport):
         return healthy
 
     def hit(self, identity: Identity, target: Target) -> HitResult:
-        from .identity import navigation_headers
+        from .identity import navigation_headers, subresource_headers
         proxies = {"http": self.proxy, "https": self.proxy} if self.proxy else None
         if target.kind in ("download", "upload"):
             from .files import transfer
@@ -237,14 +248,31 @@ class ClearnetTransport(Transport):
                 status = 429                       # DuckDuckGo's bot check: back off, don't count a visit
             text = resp.text
             if self.subresources and status == 200 and "text/html" in resp.headers.get("Content-Type", ""):
-                # Plain requests.get per subresource, not the session above: the burst fetches in
-                # parallel, and one session must not be used from several threads at once. The
-                # session carries no cookies between visits anyway, so nothing is lost.
-                def _fetch(u: str) -> None:
-                    requests.get(u, timeout=min(target.timeout, 5.0), allow_redirects=True,
-                                 proxies=proxies, headers=headers)
+                # One session per worker thread, so connections get reused the way a browser reuses
+                # them, without sharing a session across threads (requests sessions are not thread-safe).
+                # Each fetch carries its own file type's headers, not the navigation's: a browser
+                # fetches a stylesheet as a stylesheet, with the page as Referer.
+                local = threading.local()
+                sessions: list[requests.Session] = []
+
+                def _session() -> requests.Session:
+                    sess = getattr(local, "sess", None)
+                    if sess is None:
+                        sess = requests.Session()
+                        sess.headers.clear()
+                        local.sess = sess
+                        sessions.append(sess)
+                    return sess
+
+                def _fetch(u: str, kind: str) -> None:
+                    _session().get(u, timeout=min(target.timeout, 5.0), allow_redirects=True,
+                                   proxies=proxies,
+                                   headers=subresource_headers(identity, u, target.url, kind))
+
                 fetch_subresources(_fetch, subresource_urls(text, target.url, self.max_subresources, self.rng),
                                    self.rng, self.sleep_fn)
+                for sess in sessions:
+                    sess.close()
             return HitResult(status, text[:2_000_000])
         except requests.RequestException as exc:
             return HitResult(None, error=str(exc))
@@ -307,9 +335,10 @@ class TorTransport(Transport):
                 if not loc:
                     text = resp.text
                     if self.subresources and resp.status_code == 200 and "text/html" in resp.headers.get("Content-Type", ""):
-                        def _fetch(u: str) -> None:
+                        def _fetch(u: str, kind: str, page_url: str = url) -> None:
                             requests.get(u, timeout=60.0, allow_redirects=False,
-                                         proxies=self._socks_proxies(identity), headers=headers)
+                                         proxies=self._socks_proxies(identity),
+                                         headers=_tor_subresource_headers(page_url, u, kind))
                         fetch_subresources(_fetch, subresource_urls(text, url, self.max_subresources, self.rng),
                                            self.rng, self.sleep_fn)
                     return HitResult(resp.status_code, text[:2_000_000])
@@ -381,6 +410,23 @@ TOR_BROWSER_HEADERS = {
     "Accept-Encoding": "gzip, deflate, br",
     "Upgrade-Insecure-Requests": "1",
 }
+
+
+def _tor_subresource_headers(page_url: str, url: str, kind: str) -> dict[str, str]:
+    """Tor Browser's headers for one subresource of an onion page: the lane's fixed Tor Browser base,
+    with the file type's own Accept and fetch metadata, and the page as Referer — never the navigation's
+    document headers. The navigation-only Upgrade-Insecure-Requests is left out, as a browser leaves it out."""
+    from .identity import SUBRESOURCE_ACCEPT, _SUBRESOURCE_DEST, _site_relation, referer_value
+    h = dict(TOR_BROWSER_HEADERS)
+    h["Accept"] = SUBRESOURCE_ACCEPT.get(kind, "*/*")
+    h["Sec-Fetch-Site"] = _site_relation(url, page_url)
+    h["Sec-Fetch-Mode"] = "no-cors"
+    h["Sec-Fetch-Dest"] = kind if kind in _SUBRESOURCE_DEST else "empty"
+    ref = referer_value(url, page_url)
+    if ref:
+        h["Referer"] = ref
+    h.pop("Upgrade-Insecure-Requests", None)
+    return h
 
 
 _TOR_ERRORS = [   # SOCKS5 reply codes from Tor, in plain English
