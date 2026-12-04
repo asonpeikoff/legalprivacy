@@ -281,8 +281,8 @@ class Runner:
         tc = self.profile.traffic
         names = {l.name for l in self.lanes}
         has_plain = "clearnet-plain" in names
-        main_is_browser = type(next((l.transport for l in self.lanes if l.name == "clearnet"), None)).__name__ \
-            == "BrowserTransport"
+        main_tr = next((l.transport for l in self.lanes if l.name == "clearnet"), None)
+        main_is_browser = bool(getattr(main_tr, "is_browser", False))   # any real browser, plugin included
         base = {"clearnet": tc.browser + (0 if has_plain or main_is_browser else tc.plain),
                 "clearnet-plain": tc.plain, "tor": tc.onion}
         return {n: max(0.0, base.get(n, 1.0)) for n in names}

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>legalPrivacy settings</title>
+<style>
+  body { font-family: sans-serif; max-width: 560px; margin: 24px; line-height: 1.5; }
+  label { display: block; margin: 12px 0 4px; font-weight: bold; }
+  input[type="text"] { width: 100%; padding: 6px; box-sizing: border-box; }
+  .note { color: #555; font-size: 0.9em; }
+  #saved { color: green; display: none; }
+</style>
+</head>
+<body>
+<h1>legalPrivacy</h1>
+<p>When this is on, the legalPrivacy desktop app drives this browser for its
+background-noise visits. Visits open in a separate "legalPrivacy" container and
+are wiped from history afterwards. The plugin never touches your own tabs,
+cookies, or logins.</p>
+<label><input type="checkbox" id="enabled"> Let the desktop app drive this browser</label>
+<label for="dashboardUrl">Dashboard address</label>
+<input type="text" id="dashboardUrl" placeholder="http://127.0.0.1:8765">
+<label for="token">Dashboard token</label>
+<input type="text" id="token" placeholder="from the dashboard link (?t=...)">
+<p class="note">The token is the part after <code>?t=</code> in the dashboard link the app
+prints (or on <code>systemctl status legalprivacy</code>). It stays on this computer.</p>
+<button id="save">Save</button> <span id="saved">Saved.</span>
+<p class="note">Standalone mode — the plugin making its own noise with no desktop app —
+is coming in a later version. For now it needs the desktop app running.</p>
+<script src="options.js"></script>
+</body>
+</html>

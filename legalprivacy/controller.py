@@ -10,6 +10,7 @@ import copy
 import hashlib
 import json
 import platform
+import queue
 import re
 import random
 import socket
@@ -273,6 +274,11 @@ class Controller:
     def __init__(self, profile_path: str | None = None):
         wipe_old_log_files()                      # older versions wrote cricket.log to disk
         self.log = EventLog()                     # app log is memory-only (never written to disk)
+        self._extension_queue: queue.Queue = queue.Queue()   # visits waiting for the browser plugin
+        self._extension_reports: list[dict] = []             # what the plugin reported back (last 200)
+        self._extension_reports_by_id: dict[str, dict] = {}  # the same reports, keyed by visit id, for waiters
+        self._extension_report_cond = threading.Condition()
+        self._extension_last_poll: float | None = None       # last time the plugin asked for its next visit
         self._save_lock = threading.RLock()       # autosave: concurrent saves are serialised
         self.profile_path = profile_path or str(config_path())
         self.first_run = not Path(self.profile_path).exists()
@@ -1833,11 +1839,27 @@ class Controller:
             on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
 
     def _clearnet_transport(self, stop: threading.Event):
+        """The clearnet lane's browser. With browser_engine "plugin", visits go through the Firefox
+        plugin (your real Firefox) and the usual browser is only the fallback for a visit the plugin
+        does not answer; anything else returns the usual browser directly."""
+        cfg = self.profile.transports["clearnet"]
+        inner = self._browser_transport_inner(stop)
+        if cfg.browser_engine != "plugin" or inner is None:
+            return inner
+        from .plugin_transport import PluginTransport
+        self.log.info("browser", "Browser visits go through the Firefox plugin (your real Firefox); "
+                                 "Playwright is the fallback when the plugin is not connected.")
+        return PluginTransport(self, fallback=inner, stop_event=stop,
+                               on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
+
+    def _browser_transport_inner(self, stop: threading.Event):
         cfg = self.profile.transports["clearnet"]
         self._mine_skipped = ""
         if cfg.browser == "off":
             return None
-        if cfg.browser_engine == "mine":                 # your own Firefox, on a copy of your settings and add-ons
+        if cfg.browser_engine in ("mine", "plugin"):      # your own Firefox, on a copy of your settings and add-ons
+            # ("plugin" lands here too: the plugin is the visit path, and this — your Firefox, else the
+            # app's own browsers — is the fallback for a visit the plugin does not answer.)
             from . import realfirefox as RF
             ok, why = RF.support(cfg.firefox_path)
             if ok:
@@ -1870,7 +1892,7 @@ class Controller:
                 self.log.warn("browser", f"Real-browser mode is on but unavailable: {info['detail']}. "
                                          "Fetching pages without a browser (still HTTPS) instead until a browser is installed.")
             return None
-        mix = cfg.browser_engine in ("mix", "mine") and not ff_only
+        mix = cfg.browser_engine in ("mix", "mine", "plugin") and not ff_only
         engine = "chromium" if mix else self._browser_engine()
         import os as _os
         wayland = bool(_os.environ.get("WAYLAND_DISPLAY")) or _os.environ.get("XDG_SESSION_TYPE") == "wayland"
@@ -2710,6 +2732,75 @@ class Controller:
         if not self.runner:
             return []
         return [h for h in self.runner.hit_log if h["seq"] > after]
+
+    # ── browser plugin (Firefox first) ───────────────────────────────────────
+    def extension_enqueue(self, visit: dict) -> dict:
+        """Queue one visit for the browser plugin: {"url", "dwell_s", "actions"}.
+        The plugin polls /api/extension/next; the scheduler fills this queue in
+        place of driving Playwright when the plugin is connected (Phase 2)."""
+        url = str(visit.get("url") or "")
+        if not re.match(r"^https?://[^/]+", url):
+            raise ConfigError("a plugin visit needs a full http(s) address")
+        try:
+            dwell = float(visit.get("dwell_s") or 30)
+        except (TypeError, ValueError):
+            raise ConfigError("dwell_s must be a number of seconds") from None
+        dwell = min(max(dwell, 1.0), 600.0)
+        item = {"id": f"ext-{time.time_ns()}", "url": url, "dwell_s": dwell,
+                "actions": [a for a in (visit.get("actions") or ["scroll"]) if isinstance(a, str)][:8]}
+        self._extension_queue.put(item)
+        return {"ok": True, "id": item["id"], "queued": self._extension_queue.qsize()}
+
+    def extension_next(self) -> dict:
+        """The next visit waiting for the plugin, or {"visit": None} when the queue is empty.
+        Every poll — visit or not — proves the plugin is alive and listening."""
+        self._extension_last_poll = time.monotonic()
+        try:
+            return {"visit": self._extension_queue.get_nowait()}
+        except queue.Empty:
+            return {"visit": None}
+
+    def extension_connected(self, within_s: float = 15.0) -> bool:
+        """Has the plugin polled lately? It polls every few seconds, so silence means it is not there."""
+        return self._extension_last_poll is not None and time.monotonic() - self._extension_last_poll <= within_s
+
+    def extension_wait_report(self, visit_id: str, timeout_s: float) -> dict | None:
+        """Wait for the plugin's report on one visit; None when it never comes (the visit is then
+        handed to the fallback browser instead of being lost)."""
+        with self._extension_report_cond:
+            if not self._extension_report_cond.wait_for(
+                    lambda: visit_id in self._extension_reports_by_id, timeout=timeout_s):
+                return None
+            return self._extension_reports_by_id[visit_id]
+
+    def extension_report(self, report: dict) -> dict:
+        """What the plugin says after a visit: {"id", "ok", "loaded_ms", "final_url", "error",
+        "status", "bytes"} — status and bytes come from the page's own navigation timing."""
+        if not isinstance(report.get("id"), str) or not report["id"]:
+            raise ConfigError("a plugin report needs the visit id")
+        try:
+            status = int(report.get("status") or 0)
+        except (TypeError, ValueError):
+            status = 0
+        entry = {"id": report["id"], "ok": bool(report.get("ok")),
+                 "loaded_ms": int(report.get("loaded_ms") or 0),
+                 "final_url": str(report.get("final_url") or ""),
+                 "error": str(report.get("error") or "")[:300],
+                 "status": status if 100 <= status <= 599 else None,
+                 "bytes": max(0, int(report.get("bytes") or 0))}
+        self._extension_reports.append(entry)
+        del self._extension_reports[:-200]
+        with self._extension_report_cond:
+            self._extension_reports_by_id[entry["id"]] = entry
+            self._extension_report_cond.notify_all()
+        self.log.info("extension", f"plugin visit {entry['id']}: "
+                      + ("loaded" if entry["ok"] else f"failed ({entry['error'] or 'no reason given'})"))
+        return {"ok": True, "reports": len(self._extension_reports)}
+
+    def extension_state(self) -> dict:
+        """What the plugin queue holds and what it reported back lately."""
+        return {"queued": self._extension_queue.qsize(), "connected": self.extension_connected(),
+                "reports": self._extension_reports[-10:][::-1]}
 
     def browser_trace(self) -> dict:
         """Every address the noise browser's tabs showed recently, and what made each one change."""
