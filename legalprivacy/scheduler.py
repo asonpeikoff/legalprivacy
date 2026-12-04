@@ -19,6 +19,8 @@ from .events import EventLog
 from .pacing import Budget, Pacer, SessionPacer
 from .transports import ClearnetTransport, HitResult, Target, TorTransport, Transport
 
+LANE_JOIN_DEADLINE = 15.0       # stopping waits this long, all lanes together, for visits still in progress
+
 
 def _onion_offline(result) -> bool:
     """Tor reports an unreachable .onion (offline, moved, or descriptor not found) with these."""
@@ -1479,8 +1481,12 @@ class Runner:
                 self.sleep_fn(wait * self.profile.realtime_scale)
                 continue
             self.sleep_fn(1.0)       # the lane threads do the visits; this thread supervises
-        for th in self._lane_threads:      # a lane in a dwell yields on stop, so this is normally quick
-            th.join(timeout=10.0)
+        # One wait for all lanes together, not one per lane: stopping takes at most this long however many lanes
+        # there are. A lane in a dwell yields on stop, so this is normally quick; a lane stuck in a visit is left
+        # to its daemon thread instead of holding up the shutdown.
+        deadline = time.time() + LANE_JOIN_DEADLINE
+        for th in self._lane_threads:
+            th.join(timeout=max(0.0, deadline - time.time()))
         self.close()
         self._emit("info", "scheduler", "Noise generation stopped.")
 

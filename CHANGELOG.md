@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Stopping waits for the noise to actually stop, and starting no longer stalls everything else.** Stopping only waited 8 seconds for the runner to wind down, but winding down waits for every lane's visit in turn — with two lanes that is up to 20 seconds — so a stop routinely gave up while the run was still alive, and the next start then waited 15 seconds holding the lock (stalling stops and the dashboard) or failed as "still shutting down". The lanes now share one 15-second wait instead of one each, stopping waits 20 seconds for that to finish, and starting waits for a dying run without holding the lock.
+
 - **The Logo setting is gone.** Settings had a "Header logo" dropdown and a "Change the logo as I change tabs" tickbox that did not work, in the desktop app and in the web dashboard. The whole card is removed from both; the header logo itself is unchanged (red, white and blue, with the Easter egg still there), and a logo choice saved earlier still applies.
 
 - **Chats on duck.ai are on again.** They were switched off because the chat method did not work — and the reason it did not work was in our own code: a chat opened duck.ai without telling the tab guard it was moving, so the guard blocked the page before it even loaded. That is fixed, and the chat was checked end to end (terms screen, two typed messages, replies waited for) plus against duck.ai's current page, whose "Agree and Continue" button and chat box are exactly what the method looks for. Saved settings move back to on once; switch it off in Settings and it stays off.
