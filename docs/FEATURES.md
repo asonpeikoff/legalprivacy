@@ -23,15 +23,36 @@ streams, so a long session on one lane never blocks the others — several rule 
 person has several things going on at once.
 
 - **A plain visit loads the page's subresources.** After a page loads on the no-browser lane or the Tor lane, the
+  visit fetches a few of the page's own same-site images, stylesheets and scripts, in parallel with a small random
+  stagger, so the front of the visit looks like a browser's burst instead of one bare request (website-fingerprinting
+- **A plain visit loads the page's subresources.** After a page loads on the no-browser lane or the Tor lane, the
   visit fetches up to 6 of the page's own same-site images, stylesheets and scripts, in parallel with a small random
   stagger, so the front of the visit looks like a browser's burst instead of one bare request (website-fingerprinting
-  research — WTF-PAD, FRONT — finds the front of a page load carries most of the signal). Each fetch carries its
-  own file type's `Accept` and `Sec-Fetch-Dest`, `Mode: no-cors`, the site relation to the page, and the page as
-  `Referer` — never the navigation's document headers — and the fetches reuse a connection per worker thread
-  instead of opening a fresh one per file. Same-site only: no third party the page mentioned is ever fetched.
-  A failed subresource never changes the visit's result, and a non-HTML answer loads nothing extra. Measured
-  against real Chromium on a local test page: burst and browser both make 6 requests moving 75,009 bytes,
-  spanning 0.068s and 0.066s.
+  research — WTF-PAD, FRONT — finds the front of a page load carries most of the signal). How many, how staggered
+  and how many at once come from the session's shaping profile (below), so the burst's shape changes every session —
+  including the order the extras are fetched in. Each fetch carries its own file type's `Accept` and `Sec-Fetch-Dest`,
+  `Mode: no-cors`, the site relation to the page, and the page as `Referer` — never the navigation's document headers —
+  and the fetches reuse a connection per worker thread instead of opening a fresh one per file. Same-site only: no third party the page mentioned is ever fetched.
+  A failed subresource never changes the visit's result, and a non-HTML answer loads nothing extra. Measured against
+  real Chromium on a local test page: burst and browser both make 6 requests moving 75,009 bytes, spanning 0.068s
+  and 0.066s.
+- **Every session draws a fresh shaping profile.** When a lane starts a new identity it also draws a fresh
+  `pacing.ShapingProfile`: its own wait range, smallest gap, sitting size, busy-evening hour and strength, burst
+  size/stagger/parallelism, and whether big pages arrive in pieces — every value drawn from a range, never copied
+  from the settings or from another lane (`scheduler._identity_pacer_for`). The hour's plan only centres the draw.
+  Two sessions never share a shaping machine, on any lane. Each fresh profile is written to a short in-memory
+  history (last 200, gone when the app stops) so a developer troubleshooting can see what past sessions used.
+- **Big pages sometimes arrive in pieces.** When the session's profile says so, a page over 32 KB is fetched as
+  several HTTP Range requests with jittered boundaries and short pauses between pieces, the way a resuming browser
+  fetches (`transports._fragmented_get`). Only when the server answers 206 (which proves it does ranges); a server
+  that ignores ranges, or a small page, gets one plain GET instead, so fragmentation never breaks a visit.
+- **Lanes start their sittings together.** Sittings used to start whenever each lane happened to go quiet, so each
+  lane kept its own separate rhythm. Now new sittings start on shared windows a few minutes apart
+  (`scheduler._next_shared_window`), so the lanes' traffic lands in one mixed timeline instead of one clean stream
+  per lane. Only a sitting start waits for a window; gaps inside a sitting are never held back, and a sitting is
+  never held past what the hour has left. Noise and your own browsing share one timeline only through the Firefox
+  plugin (section 3b), which runs noise visits in your live Firefox: the app cannot see traffic it does not send,
+  so it cannot interleave with it any other way.
 
 ## 2. Hard safety rules (never configurable)
 
@@ -56,9 +77,20 @@ Order of choice (`controller._clearnet_transport`):
    (section 3b); the browsers below are only the fallback for a visit the plugin does not answer.
 2. If your Firefox can't be used (no Selenium, Snap/Flatpak build, no profile, it fails to start), **the app's own
    browsers**: Playwright's Firefox and a Chromium-family browser (Chrome, Edge, Brave, Chromium) mixed, one engine per
-   identity (`MixedBrowserTransport`); Firefox leads when installed and is installed by itself when missing. With no
-   Chromium-family browser, the app's Firefox alone.
-3. With no browser at all: direct HTTPS fetches without a browser (`ClearnetTransport`).
+   identity (`MixedBrowserTransport`). The mix is drawn where user agents are drawn (`useragents.UaChooser`, mix mode):
+   each identity uses your own browser's user agent with the share the setting says (85% by default) — each identity
+   draws its own browser against that share, so which browser any one identity gets is never fixed — and a random
+   library entry otherwise (Firefox leads the library when installed). The engine then follows the identity's user
+   agent: Firefox user agents go to Firefox, the rest to
+   Chromium — so a visit never claims one browser while running in another, which would contradict its own
+   fingerprint. An identity always stays in the engine its user agent says, so its fingerprint never flips. Firefox
+   is installed by itself when missing. With no Chromium-family browser, the app's Firefox alone.
+3. With no browser at all: direct HTTPS fetches without a browser — through `CurlCffiTransport`, which shakes hands
+   like the identity's own browser (TLS and HTTP/2 impersonation, picked from the user agent: Chrome version, Firefox
+   version or Safari version), so the visit is not trivially distinguishable by its JA4 fingerprint the way plain
+   Python `requests` is. If the `curl-cffi` package is not installed there is no plain lane at all: page visits go
+   through the browser lane only, and the log says so in plain words. The browser's own non-page fetches (DoH and
+   anything non-page) use the same impersonating transport.
 
 With user agent **Mix**, identities that don't use your own browser's user agent, and phones, browse in the app's own
 browsers, so the noise also looks like other machines. The window is **hidden (headless)**; it is never maximised and
@@ -136,8 +168,27 @@ service worker background) comes later.
 
 ## 6. DNS
 
-- **Mix** (default): your normal DNS most of the time (85%), switching in 10 to 60 minute blocks to the secure resolvers
-  (OpenNIC, no logs, DNSSEC).
+- **Secure resolvers only** (default): noise DNS goes only to the secure resolvers (OpenNIC, no logs, DNSSEC), never
+  to your normal DNS — your normal DNS is the one that sees your real browsing, so the noise never asks it anything.
+  Installs that still had the old Mix default are moved to Secure once, automatically (`migrated_dns_secure`), and the
+  log says how to put Mix back. **Mix**: your normal DNS most of the time (85%), switching in 10 to 60 minute blocks
+  to the secure resolvers. **Your normal DNS**: every noise lookup goes where your real lookups go.
+- **A lookup is refused rather than falling back.** In Secure mode, if no secure resolver is answering, the plan falls
+  back to your normal DNS — and the noise refuses the lookup instead (`scheduler._dns_probe`): the log says the lookup
+  was not sent to your normal DNS. Noise never leaks onto the resolver that sees your real browsing.
+- **The oracle guard.** Noise never looks up or visits a site you really visited, unless you seeded it
+  (`legalprivacy/oracle_guard.py`, `RealVisitGuard`). Real hosts come from your saved real browsing (a HAR file) and
+  your browser history (re-read at most every 10 minutes as it loads); seeded hosts are My List and the public
+  top-site lists (Tranco, Crux), which stay allowed because the noise could have learned them anywhere. The scheduler
+  checks every noise visit and DNS lookup at the last step before it goes out (`scheduler._run_once_lane`), re-makes
+  the target up to five times when it is blocked, and skips the round if all five are blocked; DNS bursts are filtered
+  the same way. The onion lane is exempt: `.onion` names never leave this computer as DNS, and its list is vetted.
+  Blocked visits and lookups are logged in plain words, and the guard counts them.
+- **No prefetching in the noise browser.** The Playwright browsers and the copy of your real Firefox get prefetching
+  switched off (DNS prefetch, link prefetch, speculative connects — `realfirefox.NOISE_PREFS`), so loading a noise page
+  never looks up a host the noise did not choose to visit. Your real Firefox profile is never touched: the prefs go
+  into the copy's user.js only. Chromium has no verified switch for this, so that part stays a documented residual: a
+  fresh profile has no real history or bookmarks to prefetch from.
 - **Encryption follows the resolver, with no switch**: on your normal DNS a lookup goes exactly as your computer sends it
   (encrypted only if you set your system up that way), so it looks like your own; every lookup to any other resolver
   goes over **DNS over TLS** (port 853, certificate checked), never in plain text. The old "Encrypt the DNS lookups"
@@ -167,7 +218,11 @@ service worker background) comes later.
 ## 8. Proof, ML and checks
 
 - **Proof**: your traffic against the noise, minute by minute; a "looks like you" score with p-values; off vs on.
-- **ML**: can a classifier tell your traffic from the noise?
+- **ML**: can a classifier tell your traffic from the noise? The strong-attacker self-test (`selftest.strong_attack`,
+  forward split) now also reports the true positive rate and the **accuracy** at a false positive rate of 1 in
+  100,000 (`selftest.accuracy_at_fpr`) — the share of all visits, real and noise, the attacker gets right, in plain
+  percent. With fewer than 100,000 of your visits recorded, those numbers rest on your single highest-scoring visit,
+  and the Proof tab says so in plain words.
 - **Health**: what is installed and working, with one-click fixes.
 - **Privacy score** (Kodachi-style), **who really answers your DNS** (external IP, owner, government or ISP flag), **your public IP**, **IPv6 privacy addresses**, and a **real IP alarm** if Tor ever shows your own address (only while the Tor exit check is switched on, since that check is what can see it)
 - **Tools**: privacy check, DNS leak check, speed test, data estimate, MAC address, ClamAV, scraper, load tester,

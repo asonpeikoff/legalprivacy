@@ -143,11 +143,16 @@ community-minded counterpart to consuming it.
   word set) so the query distribution mixes, not matches, a sampled
   population.
 - Cadence: lognormal pacing from real browsing distributions; fast/slow
-  persona multipliers; burst suppression (min gap per identity).
+  persona multipliers; burst suppression (min gap per identity). Every session draws a fresh shaping profile
+  (waits, sitting size, evening peak, burst shape, fragmentation) per lane, so no two sessions share a timing
+  machine; sittings start on shared windows so the lanes' traffic lands in one mixed timeline.
 - Front burst: after a page loads on the plain lanes (no-browser clearnet, Tor), a few of its own same-site
   subresources are fetched with small random gaps, so the visit's front looks like a browser's burst — the
   fingerprinting literature (WTF-PAD, FRONT) finds the front of a page load carries most of the signal. Same-site
-  only, so no third party is ever touched, and a failed subresource never changes the visit.
+  only, so no third party is ever touched, and a failed subresource never changes the visit. Big pages sometimes
+  arrive as Range-request pieces instead of one GET.
+- Plain-lane handshake: the no-browser lane shakes hands like the identity's own browser (curl_cffi impersonation),
+  not like Python; without curl-cffi there is no plain lane — page visits go through the browser lane only.
 - Failure discipline: 403/429/timeout → exponential backoff with jitter,
   proxy dimming, no failure limit (failures never stop the run; a keep-alive watchdog restarts a stopped, stalled or silent one for ever with back-off; Stop and Pause last 3 seconds, and only quitting ends the noise).
 - Red-team honesty: this mixes ranks, not miracles. Fingerprinting at the

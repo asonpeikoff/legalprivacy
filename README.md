@@ -173,6 +173,21 @@ When Chrome, Edge, Brave or Chromium is installed, legalPrivacy drives it in the
   iPhone 15, iPhone SE, Pixel 7, Galaxy S24, or a mix), with the phone's screen and touch input.
 - **Browser engine:** matches your own browser by default. If you use Firefox and Playwright's
   Firefox is installed (`python -m playwright install firefox`), the noise uses Firefox too.
+- **No two sessions shape the same way:** each lane draws a fresh shaping profile every
+  session (its own gaps, sitting size, busy-evening hour, burst shape — every value drawn
+  from a range), and new sittings start on shared windows a few minutes apart, so the
+  lanes' traffic lands in one mixed timeline instead of one clean stream per lane.
+  Page loads are bursty like a real browser's (the page plus its own subresources in
+  under a second, order shuffled every session; big pages sometimes in Range pieces),
+  not a steady drip.
+- **The plain lane shakes hands like a real browser:** the no-browser lane fetches
+  through curl_cffi, which impersonates the identity's own browser (TLS and HTTP/2
+  picked from its user agent), instead of plain Python requests — and the browser
+  lane uses your own browser most of the time, mixing in the others at random.
+  Without curl_cffi installed there is no plain lane at all; the browser lane
+  carries the noise instead. Full detail, including how to verify it and how the
+  impersonation targets stay current, is in
+  [docs/TRAFFIC-ANALYSIS-USER-GUIDE.md](docs/TRAFFIC-ANALYSIS-USER-GUIDE.md).
 
 ### Cookies
 
@@ -236,7 +251,9 @@ each site is, revisits and domain endings. A classifier tries to separate them, 
 - a score history, an optional daily automatic run, and a quick "would this look like noise?" check
 - **a stronger observer**: it also sees bursts, same-site runs and combinations of signals, is trained on the past and
   tested on the future, and is judged on how much noise it catches while rarely accusing you (at 1% and 0.1% false
-  alarms), plus how often a flagged event would really be noise if only 1 in 100 events were
+  alarms), plus how often a flagged event would really be noise if only 1 in 100 events were — and now also at
+  1 false alarm in 100,000, reporting the **accuracy** there (the share of all visits it gets right, in plain
+  percent), with an honest note when you have too few visits for that rate to be measured yet
 - **Try the demo**: compares the noise your current settings would make with a built-in, made-up typical person, so you
   can see what the tab shows before you have any history to use. A banner says it is not your history, and a demo score
   is never added to your score trend.
@@ -427,9 +444,11 @@ of the noise lookups. This covers the DNS noise on your normal connection. The T
 
 | Setting | What it does |
 |---|---|
-| **Mix** (default) | Switches between your normal DNS and the secure resolvers in random 10–60 minute blocks: about 85% of the time on your normal DNS, so the noise mostly lands where your real lookups do, and 15% on the secure resolvers (adjustable) |
+| **Secure resolvers only** (default) | Only the resolvers in the list in Settings. By default: OpenNIC ns2.de `80.152.203.134`, ns4.de `80.153.146.105`, ns27.de `217.91.179.72` and ns3.va.us `15.204.135.28` as primaries, picked from OpenNIC's server list for keeping no logs, not filtering, validating DNSSEC and speaking DNSCrypt, DoH and DoT, and Quad9 `9.9.9.9` as a fallback used only when they're down or slower than 250 ms. Lookups to them always go over DNS over TLS, with their certificates checked; there is no plain-text option. Every row is editable; extras: the whole OpenNIC directory, Quad9's pair, your own IPs. Noise DNS used to go through your normal resolver most of the time; installs that still had that old default are moved to Secure once, automatically. |
+| **Mix** | Switches between your normal DNS and the secure resolvers in random 10–60 minute blocks: about 85% of the time on your normal DNS, so the noise mostly lands where your real lookups do, and 15% on the secure resolvers (adjustable) |
 | **Your normal DNS** | Your computer's own resolver: router, ISP, VPN or your system's encrypted DNS. The noise uses it exactly as your computer does (encrypted only if you set it up that way), so those lookups look like your own |
-| **Secure resolvers only** | Only the resolvers in the list in Settings. By default: OpenNIC ns2.de `80.152.203.134`, ns4.de `80.153.146.105`, ns27.de `217.91.179.72` and ns3.va.us `15.204.135.28` as primaries, picked from OpenNIC's server list for keeping no logs, not filtering, validating DNSSEC and speaking DNSCrypt, DoH and DoT, and Quad9 `9.9.9.9` as a fallback used only when they're down or slower than 250 ms. Lookups to them always go over DNS over TLS, with their certificates checked; there is no plain-text option. Every row is editable; extras: the whole OpenNIC directory, Quad9's pair, your own IPs. |
+
+**The noise never looks up a site you really visited.** An "oracle" is anything that can answer "did this person visit X?" — a DNS resolver keeping logs, a certificate-status responder, an ad exchange. The app keeps a guard list of hosts you really visited (from your saved real browsing and your browser history) and checks every noise visit and DNS lookup against it before anything leaves this computer; a site you really visited is skipped, and the log says so. Sites you seeded yourself (My List, public top-site lists) stay allowed. If no secure resolver is answering, a noise lookup is refused rather than falling back to your normal DNS. The noise browser also never prefetches, so loading a noise page never looks up a host the noise did not choose to visit. Full detail is in [docs/TRAFFIC-ANALYSIS-USER-GUIDE.md](docs/TRAFFIC-ANALYSIS-USER-GUIDE.md).
 
 Each lookup in Requests shows which resolver answered it. **Check now** times each resolver and asks it for `whoami.akamai.net`, which reveals the machine that really answered. If something on your network secretly answers in their place (some ISPs, workplaces, hotels and cloud hosts do), the list says **⚠ intercepted**.
 

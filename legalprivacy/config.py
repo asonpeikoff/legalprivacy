@@ -190,7 +190,7 @@ OLD_RECOMMENDED_IPS = ["80.152.203.134", "193.31.24.55", "80.153.146.105", "9.9.
 @dataclass
 class DnsConfig:
     """Which resolver the DNS noise uses. See legalprivacy/dnsplan.py."""
-    mode: str = "mix"             # mix (default: blocks on your normal DNS, system_share of the time, + the table) | secure | system
+    mode: str = "secure"          # secure (default: only the secure resolvers, never your normal DNS) | mix | system
     encrypted: bool = True        # always on: every lookup that is not on your normal DNS goes over TLS (kept so old settings load)
     resolvers: list[dict] = field(default_factory=lambda: [dict(r) for r in RECOMMENDED_RESOLVERS])
     slow_ms: int = 250            # a primary slower than this counts as "not working fast"

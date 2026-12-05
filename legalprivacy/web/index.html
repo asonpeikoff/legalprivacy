@@ -658,8 +658,8 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="small mute">In Requests and the App log each lookup shows the site looked up and which resolver answered, e.g. <code>www.reddit.com [via your normal DNS]</code>.</div>
     <div class="small mute" style="margin-bottom:4px">Lookups on your normal DNS go exactly as your computer sends them (encrypted if you set it up that way), so they look like your own. Every other lookup goes to the secure resolvers over TLS (DNS over TLS, port 853, certificate checked), never in plain text. Onion visits never use DNS: Tor looks those up.</div>
     <label class="opt"><input type="radio" name="dnsm" value="system"> <b>Your normal DNS</b> <span class="mute">— whatever your router, ISP, VPN or system already uses, so the noise lands exactly where your real lookups do</span></label>
-    <label class="opt"><input type="radio" name="dnsm" value="secure"> <b>Secure resolvers only</b> <span class="mute">— only the resolvers listed below, always encrypted</span></label>
-    <label class="opt"><input type="radio" name="dnsm" value="mix"> <b>Mix</b> <span class="mute">— recommended, the default: switch between the two in random 10–60 minute blocks, spending</span> <input type="number" id="dShare" min="0" max="100" style="width:64px"> <span class="mute">% of the time on your normal DNS</span></label>
+    <label class="opt"><input type="radio" name="dnsm" value="secure"> <b>Secure resolvers only</b> <span class="mute">— recommended, the default: only the resolvers listed below, always encrypted, so noise lookups never go to the DNS that sees your real browsing</span></label>
+    <label class="opt"><input type="radio" name="dnsm" value="mix"> <b>Mix</b> <span class="mute">— switch between the two in random 10–60 minute blocks, spending</span> <input type="number" id="dShare" min="0" max="100" style="width:64px"> <span class="mute">% of the time on your normal DNS</span></label>
     <div class="small" id="dSys" style="margin:6px 0"></div>
     <div id="dWarn"></div>
     <div class="row" style="margin-top:10px"><b>Resolvers</b> <span class="small mute">— the exact IPs used in Secure / Mix mode</span>
@@ -2236,6 +2236,8 @@ function mlStrong(g){
   if(!g)return '';
   const k=[['Stronger observer (AUC)',g.auc+'%'],['…judged on future events',g.forward_auc==null?'—':g.forward_auc+'%'],
     ['Noise caught at 1% false alarms',g.tpr_at_1pct_fpr+'%'],['Noise caught at 0.1% false alarms',g.tpr_at_01pct_fpr+'%'],
+    ['Noise caught at 1 in 100,000 false alarms',g.tpr_at_1_in_100000_fpr+'%'],
+    ['Accuracy at 1 in 100,000 false alarms',g.accuracy_at_1_in_100000_fpr+'%'],
     ['Flagged and really noise, if 1 in 100 is',g.precision_at_prevalence+'%']];
   return `<div style="margin-top:10px"><b>A stronger observer</b> <span class="small mute">— also sees bursts, same-site runs and combinations of signals, is trained on the past and tested on the future, and is judged on catching noise while rarely accusing you</span></div>
     <div class="kpis">${k.map(([a,b])=>`<div class="kpi"><b>${esc(String(b))}</b><span>${a}</span></div>`).join('')}</div>${g.note?`<div class="small mute">${esc(g.note)}</div>`:''}`}
