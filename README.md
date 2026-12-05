@@ -629,3 +629,8 @@ subset that needs no pytest. Lint: `pip install ruff` then `ruff check .` (setti
 Maintainer tools: `tools/build_feed_snapshot.py` rebuilds the bundled lists, and
 `tools/build_ua_catalog.py` rebuilds the user-agent library from the official release calendars.
 Design notes: [docs/DESIGN.md](docs/DESIGN.md). The 2016 Java prototype (noisyCricket) is in the git history before v2.21.
+
+## AI use
+
+Generative AI tools were substantially used to build this project — writing code, tests, and
+documentation — and the maintainer reviews and tests what they produce.
