@@ -32,7 +32,11 @@ person has several things going on at once.
   and how many at once come from the session's shaping profile (below), so the burst's shape changes every session —
   including the order the extras are fetched in. Each fetch carries its own file type's `Accept` and `Sec-Fetch-Dest`,
   `Mode: no-cors`, the site relation to the page, and the page as `Referer` — never the navigation's document headers —
-  and the fetches reuse a connection per worker thread instead of opening a fresh one per file. Same-site only: no third party the page mentioned is ever fetched.
+  and the fetches reuse a connection per worker thread instead of opening a fresh one per file. On the
+  no-browser lane the whole visit — page and burst together — now shares one connection, so concurrent
+  subresource fetches multiplex on it the way a browser's do on HTTP/2 instead of each opening its own
+  connection; that lane runs its burst as concurrent tasks on one async session, falling back to the
+  per-thread sessions if it is ever driven from code that already runs an event loop. Same-site only: no third party the page mentioned is ever fetched.
   A failed subresource never changes the visit's result, and a non-HTML answer loads nothing extra. Measured against
   real Chromium on a local test page: burst and browser both make 6 requests moving 75,009 bytes, spanning 0.068s
   and 0.066s.

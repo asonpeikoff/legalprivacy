@@ -7,6 +7,7 @@ beyond this interface — isolation semantics differ too much.
 
 from __future__ import annotations
 
+import asyncio
 import binascii
 import os
 import random
@@ -181,6 +182,34 @@ def fetch_subresources(fetch: Callable[[str, str], None], urls: list[tuple[str, 
 
     with ThreadPoolExecutor(max_workers=min(max_parallel, len(urls))) as pool:
         list(pool.map(_one, urls))
+
+
+async def fetch_subresources_async(fetch: Callable[[str, str], Any], urls: list[tuple[str, str]],
+                                   rng: random.Random, max_parallel: int = 4,
+                                   stagger_max: float = 0.1) -> None:
+    """Fetch each (url, kind) pair, ignoring every failure: the page already loaded, so a missing image
+    or stylesheet changes nothing about the visit.
+
+    The async twin of fetch_subresources: the same parallel burst — up to `max_parallel` fetches at
+    once, each starting after only a small random stagger of 0–`stagger_max` seconds — but every fetch
+    runs as a task on the caller's single async session, so concurrent fetches to one host share that
+    session's connection. That is the difference a surveiller can see: a browser multiplexes a page's
+    subresources on one HTTP/2 connection, while one session per fetch opens a new connection per file.
+    `fetch` is an async callable fetch(url, kind); the stagger uses asyncio.sleep.
+    """
+    if not urls:
+        return
+    sem = asyncio.Semaphore(max(1, max_parallel))
+
+    async def _one(pair: tuple[str, str]) -> None:
+        async with sem:
+            await asyncio.sleep(rng.uniform(0.0, stagger_max))
+            try:
+                await fetch(pair[0], pair[1])
+            except Exception:
+                pass
+
+    await asyncio.gather(*(_one(pair) for pair in urls))
 
 
 # --- Fetching a page in pieces -------------------------------------------------
@@ -461,12 +490,51 @@ class CurlCffiTransport(Transport):
         self.burst_parallel = profile.burst_parallel
 
     def hit(self, identity: Identity, target: Target) -> HitResult:
-        from curl_cffi import requests as crequests
-        from .identity import navigation_headers, subresource_headers
         proxies = {"http": self.proxy, "https": self.proxy} if self.proxy else None
         if target.kind in ("download", "upload"):
             from .files import transfer
             return transfer(target, proxies, None)
+        try:
+            return asyncio.run(self._hit_async(identity, target, proxies))
+        except RuntimeError:
+            # Already inside a running event loop (an embedding that drives us from async
+            # code): asyncio.run refuses, so fall back to the sync visit instead of failing.
+            return self._hit_sync(identity, target, proxies)
+
+    async def _hit_async(self, identity: Identity, target: Target, proxies) -> HitResult:
+        from curl_cffi import requests as crequests
+        from .identity import navigation_headers, subresource_headers
+        headers = navigation_headers(identity, target.url, target.referer)
+        try:
+            # One session for the whole visit — page and subresources together —
+            # impersonating the identity's own browser: no cookies are ever kept between
+            # visits, and the handshake matches the claimed browser. One session also
+            # means one connection: the subresource burst multiplexes on it the way a
+            # browser's does, instead of each fetch opening its own connection (the old
+            # per-fetch sessions were that tell, measured Dec 5 2026 on a local HTTP/2
+            # server: six sessions, stream id 1 every time, where a real browser uses one).
+            async with crequests.AsyncSession(impersonate=impersonate_for(identity.user_agent)) as sess:
+                resp = await sess.get(target.url, timeout=target.timeout, allow_redirects=True,
+                                      proxies=proxies, headers=headers)
+                status = resp.status_code
+                if status == 202 and "duckduckgo.com" in target.url:
+                    status = 429                       # DuckDuckGo's bot check: back off, don't count a visit
+                text = resp.text
+                if self.subresources and status == 200 and "text/html" in resp.headers.get("Content-Type", ""):
+                    async def _fetch(u: str, kind: str) -> None:
+                        await sess.get(u, timeout=min(target.timeout, 5.0), allow_redirects=True,
+                                       proxies=proxies,
+                                       headers=subresource_headers(identity, u, target.url, kind))
+                    await fetch_subresources_async(
+                        _fetch, subresource_urls(text, target.url, self.max_subresources, self.rng),
+                        self.rng, max_parallel=self.burst_parallel, stagger_max=self.burst_stagger_max)
+                return HitResult(status, text[:2_000_000])
+        except Exception as exc:
+            return HitResult(None, error=str(exc))
+
+    def _hit_sync(self, identity: Identity, target: Target, proxies) -> HitResult:
+        from curl_cffi import requests as crequests
+        from .identity import navigation_headers, subresource_headers
         headers = navigation_headers(identity, target.url, target.referer)
         try:
             # One session per visit, impersonating the identity's own browser: no cookies
