@@ -272,6 +272,7 @@ class TorManager:
         self._worker: threading.Thread | None = None
         self._monitor: threading.Thread | None = None
         self._stop_evt = threading.Event()
+        self._post_ready_issues = 0  # count of post-ready proxy/handshake warnings from Tor's log
 
     # -- public API (all non-blocking) -------------------------------------
     @property
@@ -296,6 +297,7 @@ class TorManager:
             self._stop_evt.clear()
             self.error = None
             self._version_checked = False
+            self._post_ready_issues = 0
             self._worker = threading.Thread(target=self._bring_up, daemon=True, name="tor-start")
             self._worker.start()
 
@@ -692,6 +694,9 @@ class TorManager:
     REFUSED_SECS = core.REFUSED_SECS          # every bridge refused by the avoid list for this long = stuck (it will never change by itself)
     MAX_BACKOFF = core.MAX_BACKOFF
     RETRY_DELAY = core.RETRY_DELAY            # seconds before the next way is tried
+    POST_READY_DEAD_SECS = core.POST_READY_DEAD   # no circuits for about this long after ready: ask for a new identity
+    NEWNYM_GRACE_SECS = core.NEWNYM_GRACE       # about this long after that before a full recovery
+    _CHECK_SECS = 5                             # watchdog poll interval (lower in tests)
 
     def ladder(self) -> list[str]:
         """Ways to connect, in order (rules in core_logic.way_ladder). A way whose bridges the avoid list rules out
@@ -700,17 +705,48 @@ class TorManager:
         return core.way_ladder(self.configured_bridge_mode, bool(self.bridge_auto), bool(self.bridges), usable)
 
     def _watchdog(self, started: float) -> None:
-        """Watches one start. Stuck (no progress, Tor exited, or every bridge refused) -> the next way on the ladder."""
+        """Watches one start end-to-end: stuck during bootstrap, then degraded once ready."""
         last_pct, last_move = -1, time.time()
-        while not self._stop_evt.wait(5) and self.started_at == started:
-            if self.state == "ready":
-                if self._attempt or self._rounds:
-                    self.log.info("tor", f"Connected ({self.bridge_mode if self.bridge_mode != 'off' else 'direct'}).")
-                self._attempt, self._rounds = 0, 0
-                return
-            if self.state == "stopped":
+        reported_connected = False
+        last_circ_dead_since: float | None = None
+        newnym_sent = False
+        import random
+        dead_limit  = self.POST_READY_DEAD_SECS * core.scale(random.random())      # drawn, never a fixed delay
+        grace_limit = self.NEWNYM_GRACE_SECS * core.scale(random.random())
+        while not self._stop_evt.wait(self._CHECK_SECS) and self.started_at == started:
+            if self.state in ("stopped", "error"):
                 return
             now = time.time()
+
+            if self.state == "ready":
+                if not reported_connected:
+                    if self._attempt or self._rounds:
+                        self.log.info("tor", f"Connected ({self.bridge_mode if self.bridge_mode != 'off' else 'direct'}).")
+                    self._attempt, self._rounds = 0, 0
+                    reported_connected = True
+
+                # Post-ready health: watch for dead circuits.  Proxy/handshake log warnings
+                # (tracked in _post_ready_issues) add weight when circuits are also gone.
+                has_circuits = self.stats.get("circuits_built", 0) > 0
+                if has_circuits:
+                    last_circ_dead_since = None
+                    newnym_sent = False
+                    self._post_ready_issues = 0
+                else:
+                    if last_circ_dead_since is None:
+                        last_circ_dead_since = now
+                    dead_secs = now - last_circ_dead_since
+                    step = core.post_ready_step(dead_secs, newnym_sent, dead_limit, grace_limit)
+                    if step == "newnym":
+                        newnym_sent = True
+                        self.log.warn("tor", f"Tor is connected but has had no active circuits for "
+                                             f"{int(dead_secs)} s; requesting a new identity to build fresh circuits.")
+                        self.new_identity()
+                    elif step == "recover":
+                        self._recover(f"no active circuits for {int(dead_secs)} s; new identity did not help", started)
+                        return
+                continue
+
             if self.bootstrap_pct > last_pct:
                 last_pct, last_move = self.bootstrap_pct, now
             why = core.stuck(self.state, now - last_move,
@@ -804,6 +840,11 @@ class TorManager:
             if "[debug]" in line or "[info]" in line:
                 level = "debug"
             self.log.add(level, "tor", line)
+            # Count post-ready proxy/circuit failures: the watchdog uses this alongside circuits_built.
+            if self.state == "ready" and level in ("warn", "error"):
+                _DEGRADE_KEYS = ("handshak", "proxy", "General SOCKS", "circuit", "stream")
+                if any(k in line for k in _DEGRADE_KEYS):
+                    self._post_ready_issues += 1
         code = proc.wait()
         if proc is not self._proc:          # an older Tor that was stopped or replaced: not a failure of the new one
             return

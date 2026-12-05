@@ -27,6 +27,8 @@ MAX_SHARE       <- 0.50
 DISPUTED_WEIGHT <- 0.3
 
 # Tor connecting constants
+POST_READY_DEAD     <- 90
+NEWNYM_GRACE        <- 20
 RETRY_DELAY         <- 2
 MAX_BACKOFF         <- 600
 ROUND_BACKOFF_FIRST <- 30
@@ -148,6 +150,12 @@ recover_step <- function(attempt, rounds, ladder_len, retry_delay = RETRY_DELAY,
   list(attempt = attempt, rounds = rounds, delay = delay, wipe = wipe)
 }
 
+post_ready_step <- function(dead_secs, newnym_sent, dead_limit, grace_limit) {
+  if (!newnym_sent && dead_secs >= dead_limit) return("newnym")
+  if (newnym_sent && dead_secs >= dead_limit + grace_limit) return("recover")
+  "wait"
+}
+
 stuck <- function(state, secs_since_progress, secs_refused, pct) {
   if (state == "error") return("Tor stopped")
   if (!is.null(secs_refused) && secs_refused > REFUSED_SECS && pct < 10)
@@ -266,6 +274,11 @@ for (k in V$next_way) check("next_way", next_way(unlist(k$ladder), k$current) ==
 for (k in V$recover_step) {
   got <- recover_step(k$`in`[[1]], k$`in`[[2]], k$`in`[[3]])
   check("recover_step", near(unlist(got[1:3]), unlist(k$out[1:3])) && got$wipe == k$out[[4]])
+}
+
+for (k in V$post_ready_step) {
+  a <- k$`in`
+  check("post_ready_step", post_ready_step(a$dead_secs, a$newnym_sent, a$dead_limit, a$grace_limit) == k$out)
 }
 
 for (k in V$stuck) {

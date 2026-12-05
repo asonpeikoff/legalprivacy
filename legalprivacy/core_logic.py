@@ -122,6 +122,8 @@ def first_pool(fast_primaries: list, fallbacks: list, slow_primaries: list) -> l
 
 
 # ── Tor: ways of connecting, and retrying a failed start (tormanager) ───────────────────────────────────────────────────
+POST_READY_DEAD = 90         # connected but no circuits for about this long: ask for a new identity (centre)
+NEWNYM_GRACE = 20            # about this long after that before a full recovery (centre)
 RETRY_DELAY = 2              # seconds before the next way is tried
 MAX_BACKOFF = 600            # longest wait between whole rounds of ways
 ROUND_BACKOFF_FIRST = 30     # first wait between rounds; doubles each round
@@ -160,6 +162,16 @@ def recover_step(attempt: int, rounds: int, ladder_len: int, retry_delay: float 
         delay = float(min(ROUND_BACKOFF_FIRST * 2 ** (rounds - 1), max_backoff))
         wipe = True
     return attempt, rounds, delay, wipe
+
+
+def post_ready_step(dead_secs: float, newnym_sent: bool, dead_limit: float, grace_limit: float) -> str:
+    """Tor says it is connected but has no circuits. dead_limit and grace_limit are this watch's own drawn times
+    (the centres times scale(u)). Returns "wait", "newnym" (ask for a new identity) or "recover" (start over)."""
+    if not newnym_sent and dead_secs >= dead_limit:
+        return "newnym"
+    if newnym_sent and dead_secs >= dead_limit + grace_limit:
+        return "recover"
+    return "wait"
 
 
 def stuck(state: str, secs_since_progress: float, secs_refused: float | None, pct: int) -> str | None:

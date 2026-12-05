@@ -72,6 +72,9 @@ V["recover_step"] = [{"in": [a, r, n], "out": list(c.recover_step(a, r, n))}
 V["stuck"] = [{"in": dict(state=s, secs_since_progress=p, secs_refused=r, pct=g),
                "out": c.stuck(s, p, r, g)}
               for s in ("ready", "error", "bootstrapping") for p in (0, 89, 91) for r in (None, 10, 25) for g in (5, 50)]
+V["post_ready_step"] = [{"in": dict(dead_secs=d, newnym_sent=n, dead_limit=90.0, grace_limit=20.0),
+                         "out": c.post_ready_step(d, n, 90.0, 20.0)}
+                        for d in (0, 89, 90, 100, 109, 110, 500) for n in (False, True)]
 V["backoff"] = [{"tries": n, "backoff": c.backoff(n), "tor_start_wait": c.tor_start_wait(n)} for n in range(-1, 12)]
 
 # onion failures

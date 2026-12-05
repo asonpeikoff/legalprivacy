@@ -12160,6 +12160,134 @@
    "out": "no progress"
   }
  ],
+ "post_ready_step": [
+  {
+   "in": {
+    "dead_secs": 0,
+    "newnym_sent": false,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "wait"
+  },
+  {
+   "in": {
+    "dead_secs": 0,
+    "newnym_sent": true,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "wait"
+  },
+  {
+   "in": {
+    "dead_secs": 89,
+    "newnym_sent": false,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "wait"
+  },
+  {
+   "in": {
+    "dead_secs": 89,
+    "newnym_sent": true,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "wait"
+  },
+  {
+   "in": {
+    "dead_secs": 90,
+    "newnym_sent": false,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "newnym"
+  },
+  {
+   "in": {
+    "dead_secs": 90,
+    "newnym_sent": true,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "wait"
+  },
+  {
+   "in": {
+    "dead_secs": 100,
+    "newnym_sent": false,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "newnym"
+  },
+  {
+   "in": {
+    "dead_secs": 100,
+    "newnym_sent": true,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "wait"
+  },
+  {
+   "in": {
+    "dead_secs": 109,
+    "newnym_sent": false,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "newnym"
+  },
+  {
+   "in": {
+    "dead_secs": 109,
+    "newnym_sent": true,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "wait"
+  },
+  {
+   "in": {
+    "dead_secs": 110,
+    "newnym_sent": false,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "newnym"
+  },
+  {
+   "in": {
+    "dead_secs": 110,
+    "newnym_sent": true,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "recover"
+  },
+  {
+   "in": {
+    "dead_secs": 500,
+    "newnym_sent": false,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "newnym"
+  },
+  {
+   "in": {
+    "dead_secs": 500,
+    "newnym_sent": true,
+    "dead_limit": 90.0,
+    "grace_limit": 20.0
+   },
+   "out": "recover"
+  }
+ ],
  "backoff": [
   {
    "tries": -1,

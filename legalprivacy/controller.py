@@ -2776,7 +2776,8 @@ class Controller:
             if what == "onion" and not mix["tor"]:
                 raise ConfigError("Tor is off, so there are no .onion sites to nudge. Turn Tor on first.")
             kinds = KINDS if mix["tor"] else ("browser", "plain")
-            new = nudge_shares({"browser": tc.browser, "plain": tc.plain, "onion": tc.onion}, what, d, kinds)
+            before_shares = {"browser": tc.browser, "plain": tc.plain, "onion": tc.onion}
+            new = nudge_shares(before_shares, what, d, kinds)
             raw = {"traffic": new}
         else:
             raise ConfigError(f"traffic mix: unknown part '{what}'")
