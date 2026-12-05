@@ -6,8 +6,8 @@
 # GitHub release workflow does (pip install the app, then
 # `pyinstaller legalprivacy.spec`), and installs the same files the
 # nfpm .rpm does (see packaging/linux/nfpm.yaml) — except the program
-# lives in %{_libexecdir} instead of /opt, which is where Fedora puts
-# programs users do not run directly.
+# lives under the libexec directory instead of /opt, which is where
+# Fedora puts programs users do not run directly.
 #
 # Build it in COPR from a source RPM:
 #   rpmbuild -bs packaging/fedora/legalprivacy.spec   (needs the tarball)
