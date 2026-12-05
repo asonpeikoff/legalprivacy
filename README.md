@@ -399,9 +399,8 @@ If Tk is missing it says so and opens the web dashboard instead.
 
 - **Requests:** recent hits, newest first (site names only), with filters and CSV/JSON export. **App log:** coloured by
   level, filter, pause scrolling, copy, clear.
-- **Tor:** status and progress, details, Start / Stop / Restart / New identity / Install / Test, the circuits table,
-  the onion seed editor (with Reset), bridges (modes, your own lines, auto-fallback, Get bridges for my country) and the
-  Tor log.
+- **Tor:** status and progress, the Tor log right under it, details, Start / Stop / Restart / New identity / Install / Test, the circuits table,
+  the onion seed editor (with Reset), bridges (modes, your own lines, auto-fallback, Get bridges for my country).
 - **Settings:** DNS (modes, the resolver table with the per-server verdicts, OpenNIC / Quad9 / your own), user agent,
   active hours, typos / polite / low-data and the other extras, persona, interests, household, your own activity,
   search-engine weights, the real-browser and cookie settings, query sources and their freshness, signed-in accounts,

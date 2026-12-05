@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- **You can now tip on Ko-fi.** The Ko-fi page (https://ko-fi.com/peikoff) is live with the project's description and logo, and it is linked from the README Support section and `.github/FUNDING.yml` alongside GitHub Sponsors. The maintainer still has to connect a payment method before it takes tips.
+- **The Tor log now sits next to the Tor status graph, and the test visit says which route it tests.** On the Tor tab (web and desktop app) the Tor log used to sit at the very bottom, far from the connecting graph at the top, so while Tor was connecting you had to scroll to see what it was doing; it now sits right under the Status card. And Quick controls no longer has one "Send a test visit" button that never said which route it tested: there are two, "Send a test visit (clearnet)" and "Send a test visit (Tor)", and each tests only the route it names — a clearnet test never falls back to Tor, and a Tor test never falls back to clearnet. If the route itself is off, the answer says so and which switch to turn on.
+
+- **You can now tip on Ko-fi.** The Ko-fi page (https://ko-fi.com/peikoff) is live with the project's description and logo, and it is linked from the README Support section and `.github/FUNDING.yml` alongside GitHub Sponsors. The maintainer has connected Stripe, so it takes tips.
 
 - **The README now says plainly that generative AI was substantially used to build this project.** Some listings (LinuxLinks) require that disclosure to be public on the project's own pages, not only on a submission form, so the README now carries it: AI tools wrote much of the code, tests, and documentation, and the maintainer reviews and tests what they produce.
 

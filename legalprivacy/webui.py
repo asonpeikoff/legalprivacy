@@ -355,7 +355,7 @@ class UIServer:
                     elif path == "/api/pause":
                         return self._json(ctl.user_pause(bool(body.get("paused", True))))
                     elif path == "/api/test":
-                        return self._json(ctl.test_once())
+                        return self._json(ctl.test_once(str(body.get("lane", "clearnet"))))
                     elif path == "/api/dns/check":
                         ctl.check_dns()
                     elif path == "/api/feeds/refresh":

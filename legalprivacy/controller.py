@@ -2606,15 +2606,23 @@ class Controller:
             self.runner.paused = paused
             self.log.info("app", "Paused." if paused else "Resumed.")
 
-    def test_once(self) -> dict:
-        """One immediate visit (no pacing delay), for the "Send a test visit" button. Returns at once with
-        state "running"; test_state() then says what was visited and whether it worked (and, if not, why)."""
+    def test_once(self, lane: str = "clearnet") -> dict:
+        """One immediate visit (no pacing delay), for the "Send a test visit" buttons. Returns at once with
+        state "running"; test_state() then says what was visited and whether it worked (and, if not, why).
+        `lane` is "clearnet" or "tor": the visit uses only that lane, so each button tests the route it names
+        and never falls back to the other one."""
+        if lane not in ("clearnet", "tor"):
+            raise ConfigError(f"a test visit can only test clearnet or Tor, not {lane!r}")
         lock = self.__dict__.setdefault("_test_lock", threading.Lock())
         with lock:
             cur = getattr(self, "_test", None) or {}
             if cur.get("state") == "running" and time.time() - cur.get("started", 0) < TEST_VISIT_MAX_S:
-                return dict(cur, note="A test visit is already on its way.")
-            self._test = {"state": "running", "id": int(cur.get("id", 0)) + 1, "started": time.time()}
+                word = {"tor": "Tor", "clearnet": "clearnet"}.get(cur.get("lane") or "", "")
+                note = (f"A {word} test visit is already on its way." if word else
+                        "A test visit is already on its way.")
+                return dict(cur, note=note)
+            self._test = {"state": "running", "id": int(cur.get("id", 0)) + 1, "started": time.time(),
+                          "lane": lane}
             run_id = self._test["id"]
 
         def finish(**out):
@@ -2641,7 +2649,21 @@ class Controller:
                 if self.running and getattr(self, "_browser_tr", None) is not None:
                     browser_tr = self._clearnet_transport(threading.Event())
                 lanes = [l for l in build_lanes(prof, words, clearnet_transport=browser_tr)
-                         if l.name == "clearnet"] or build_lanes(prof, words)
+                         if l.name == lane]
+                if not lanes:
+                    # No fallback to the other lane: a button that says clearnet must never test Tor, and
+                    # a button that says Tor must never test clearnet. Say which switch is off instead.
+                    if lane == "tor":
+                        tor = prof.transports.get("tor")
+                        why = ("Tor is off, so there is no Tor visit to send. Turn it on in the Tor tab."
+                               if not (tor and tor.enabled) else
+                               "Onion sites are off in the noise, so there is no Tor visit to send. Turn on "
+                               "“Include .onion sites in the noise” in the Tor tab.")
+                    else:
+                        why = ("Clearnet noise is off, so there is no clearnet visit to send. "
+                               "Turn it on in Settings.")
+                    finish(ok=False, why=why)
+                    return
                 import random as _r
                 r = Runner(profile=prof, lanes=lanes, wordlist=words, log=self.log, sleep_fn=lambda s: None,
                            local_hour_fn=lambda: 12.0, queries=self._query_source(words),

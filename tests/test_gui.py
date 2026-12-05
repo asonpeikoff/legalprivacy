@@ -563,13 +563,33 @@ def test_send_a_test_visit_shows_its_result_on_the_dashboard(tk_app):
     app = tk_app
     dash = next(t for t in app.tabs if type(t).__name__ == "DashboardTab")
     app.work = lambda fn, done=None, error=None: done and done(fn())          # run inline for the test
-    app.ctl.test_once = lambda: {"state": "running", "id": 1}
+    app.ctl.test_once = lambda lane="clearnet": {"state": "running", "id": 1}
     app.ctl.test_state = lambda: {"state": "done", "id": 1, "ok": False, "url": "https://blocked.example/",
                                   "why": "the site refused the visit (HTTP 403, often a block on automated visits)"}
     dash.test_hit()
     app.root.update()
     assert dash.test_banner.winfo_ismapped() and "Why: the site refused" in dash.test_banner.cget("text")
     assert not dash.b_test.instate(["disabled"])
+
+
+def test_the_tor_test_button_tests_the_tor_lane(tk_app):
+    app = tk_app
+    dash = next(t for t in app.tabs if type(t).__name__ == "DashboardTab")
+    seen: list = []
+    app.work = lambda fn, done=None, error=None: done and done(fn())          # run inline for the test
+
+    def _once(lane="clearnet"):
+        seen.append(lane)
+        return {"state": "running", "id": 2}
+
+    app.ctl.test_once = _once
+    app.ctl.test_state = lambda: {"state": "done", "id": 2, "ok": True, "url": "http://x.onion/",
+                                  "lane": "tor", "engine": "onion", "status": 200, "latency_ms": 100.0}
+    dash.test_hit("tor")
+    app.root.update()
+    assert seen == ["tor"]
+    assert dash.test_banner.winfo_ismapped() and "Onion (Tor)" in dash.test_banner.cget("text")
+    assert not dash.b_test.instate(["disabled"]) and not dash.b_test_tor.instate(["disabled"])
 
 
 # ── the alarm blink loop (needs no display: the app object is built without a window) ──
