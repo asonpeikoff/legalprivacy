@@ -173,8 +173,14 @@ class UIServer:
                     return self._json({"error": "bad host"}, 403)
                 if u.path == "/":
                     if not self._auth(q):
-                        return self._send(403, b"<h3>Open legalPrivacy using the full link it printed "
-                                          b"(it includes a one-time token).</h3>", "text/html")
+                        # The token is per-install and kept between launches, so a rejected link is a
+                        # stale one (reinstall, settings reset, or an old copy still running): say where
+                        # the current link is instead of just refusing.
+                        return self._send(403, b"<h3>This link is not the current one.</h3>"
+                                          b"<p>The dashboard link changes when the app is reinstalled or its "
+                                          b"settings are reset. The current link is on "
+                                          b"<code>systemctl status legalprivacy</code>, or run "
+                                          b"<code>./start-legalprivacy.sh --url</code>.</p>", "text/html")
                     return self._send(200, _index_html(), "text/html; charset=utf-8",
                                       {"Content-Security-Policy":
                                        "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
@@ -184,6 +190,8 @@ class UIServer:
                     return self._json({"error": "unauthorized"}, 401)
                 ctl = srv.ctl
                 try:
+                    if u.path == "/api/test":
+                        return self._json(ctl.test_state())
                     if u.path == "/api/update":
                         return self._json(ctl.update_state())
                     if u.path == "/api/torbrowser":
@@ -268,6 +276,10 @@ class UIServer:
                         return self._json({"checks": ctl.privacy_check()})
                     if u.path == "/api/browser/trace":
                         return self._json(ctl.browser_trace())
+                    if u.path == "/api/extension/next":
+                        return self._json(ctl.extension_next())
+                    if u.path == "/api/extension/state":
+                        return self._json(ctl.extension_state())
                     if u.path == "/api/interests":
                         return self._json(ctl.interests_state())
                     if u.path == "/metrics":
@@ -314,8 +326,12 @@ class UIServer:
                 try:
                     if path == "/api/start":
                         ctl.start()
-                    elif path == "/api/stop":
-                        ctl.stop()
+                    elif path == "/api/extension/enqueue":
+                        return self._json(ctl.extension_enqueue(body))
+                    elif path == "/api/extension/report":
+                        return self._json(ctl.extension_report(body))
+                    elif path == "/api/stop":              # a 3-second break: only quitting ends the noise
+                        return self._json(ctl.user_stop())
                     elif path == "/api/apply":
                         ctl.reapply()
                     elif path == "/api/leakcheck/run":
@@ -331,9 +347,9 @@ class UIServer:
                     elif path == "/api/panic":
                         return self._json(ctl.panic(str(body.get("level", "soft"))))
                     elif path == "/api/pause":
-                        ctl.pause(bool(body.get("paused", True)))
+                        return self._json(ctl.user_pause(bool(body.get("paused", True))))
                     elif path == "/api/test":
-                        ctl.test_once()
+                        return self._json(ctl.test_once(str(body.get("lane", "clearnet"))))
                     elif path == "/api/dns/check":
                         ctl.check_dns()
                     elif path == "/api/feeds/refresh":
@@ -342,6 +358,8 @@ class UIServer:
                         return self._json(ctl.get_bridges(str(body.get("country", ""))))
                     elif path == "/api/tor/selftest":
                         ctl.tor_selftest()
+                    elif path == "/api/tor/exit":
+                        return self._json(ctl.tor_exit_check())
                     elif path == "/api/tor/dns/test":
                         return self._json(ctl.tor_dns_test())
                     elif path == "/api/relay/preview":
@@ -357,12 +375,17 @@ class UIServer:
                         return self._json(ctl.tor_action(path.rsplit("/", 1)[1]))
                     elif path == "/api/config":
                         return self._json(ctl.apply_config(body))
+                    elif path == "/api/maxtraffic":
+                        on = body.get("on")
+                        return self._json(ctl.set_max_traffic(None if on is None else bool(on)))
                     elif path == "/api/nudge":
                         return self._json(ctl.nudge_mix(str(body.get("what", "")), int(body.get("direction", 0))))
                     elif path == "/api/torbrowser/open":
                         return self._json(ctl.torbrowser_open())
                     elif path == "/api/update/check":
                         return self._json(ctl.update_check())
+                    elif path == "/api/update/install":
+                        return self._json(ctl.update_install())
                     elif path == "/api/torbrowser/check":
                         return self._json(ctl.torbrowser_check())
                     elif path == "/api/defaults/recommended":
@@ -430,7 +453,7 @@ class UIServer:
 
     def shutdown(self) -> None:
         try:
-            self.ctl.stop(stop_tor=True)
+            self.ctl.stop(stop_tor=True, quitting=True)
         finally:
             self.quit_event.set()
 
@@ -449,36 +472,49 @@ def running_instance(port: int) -> str | None:
     return None
 
 
-UPGRADE_ANSWER_WAIT = 180      # seconds: with nobody answering the after-update question, the settings are kept
+UPGRADE_ANSWER_WAIT = 180      # seconds: with nobody answering the after-update question, the defaults are used
 
 
 def start_services(ctl) -> None:
     """Background pieces every front end needs once the dashboard server is up."""
     ctl._start_feed_timer()
+    ctl.start_keepalive()                 # the noise never stops while the app is open (keepalive.py)
     if ctl.app.get("observe", True):
         ctl.observer.start()              # Proof tab: local connection counts, never leaves this computer
     if getattr(ctl, "upgrade_pending", None):
         # After an update: the noise, Tor and the relay wait for "keep or reset", so they start on the settings you
-        # choose. With no answer (no window open) the settings are kept and everything starts as usual.
+        # choose. With no answer (no window open, as under a service) the new defaults are used, then everything starts.
         ctl._deferred_start = lambda: _start_rest(ctl)
-        t = threading.Timer(UPGRADE_ANSWER_WAIT, lambda: ctl.resolve_upgrade(True, " (no answer, so nothing changed)"))
+        t = threading.Timer(UPGRADE_ANSWER_WAIT, lambda: ctl.resolve_upgrade(False, " (no answer)"))
         t.daemon = True
         t.start()
         ctl.log.info("app", f"Updated from {ctl.upgrade_pending['from']} to {ctl.upgrade_pending['to']}: keep your settings, "
-                            "or start from the new defaults? (Asked in the window; kept if there is no answer.)")
+                            "or start from the new defaults? (Asked in the window; the defaults are used if there is no answer in 3 minutes.)")
         return
     _start_rest(ctl)
 
 
 def _start_rest(ctl) -> None:
-    if ctl.app.get("autostart") and not ctl.first_run:
-        try:
-            ctl.start(reason="autostart on launch")
-        except ConfigError as exc:
-            ctl.log.error("app", str(exc))
+    if not ctl.first_run:                 # Start is always pressed: the noise runs whenever the app is open
+        ctl.keep_running()
     ctl.torbrowser_watch()
     ctl.update_watch()
     ctl.relay_autostart()                 # "start the relay with the app" is on by default, as a public middle relay
+
+
+def _stop_on_sigterm() -> None:
+    """`kill` / `killall` (SIGTERM) stop the app the same tidy way Ctrl+C does: Tor and the relay are stopped too."""
+    import signal
+    import threading
+    if threading.current_thread() is not threading.main_thread():
+        return
+
+    def term(*_a):
+        raise KeyboardInterrupt
+    try:
+        signal.signal(signal.SIGTERM, term)
+    except (ValueError, OSError):
+        pass
 
 
 def run_ui(profile_path: str | None = None, port: int | None = None, open_browser: bool | None = None,
@@ -496,7 +532,14 @@ def run_ui(profile_path: str | None = None, port: int | None = None, open_browse
                 pass
         return 0
     srv = UIServer(ctl, want)
-    print_fn(f"\n  ⚖️ legalPrivacy dashboard: {srv.url}\n  (keep this window open; use Quit in the page, or Ctrl+C, to stop)\n")
+    if os.environ.get("LEGALPRIVACY_BACKGROUND") == "1":
+        print_fn(f"\n  ⚖️ legalPrivacy dashboard: {srv.url}\n  (running in the background; stop it with: killall legalprivacy)\n")
+    else:
+        print_fn(f"\n  ⚖️ legalPrivacy dashboard: {srv.url}\n  (keep this window open; use Quit in the page, or Ctrl+C, to stop)\n")
+    if os.environ.get("INVOCATION_ID"):                       # under systemd: the link on `systemctl status` and in the journal
+        from .service import notify_status
+        notify_status(f"Dashboard: {srv.url}")
+    _stop_on_sigterm()
     ctl.log.info("app", f"Dashboard listening on 127.0.0.1:{srv.port}")
     start_services(ctl)
     if open_browser if open_browser is not None else ctl.app.get("open_browser", True):
@@ -507,5 +550,5 @@ def run_ui(profile_path: str | None = None, port: int | None = None, open_browse
     except KeyboardInterrupt:
         pass
     finally:
-        ctl.stop(stop_tor=True)
+        ctl.stop(stop_tor=True, quitting=True)
     return 0

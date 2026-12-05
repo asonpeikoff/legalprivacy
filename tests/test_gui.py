@@ -352,7 +352,7 @@ def _tab(app, title):
 def test_window_builds_polls_and_saves_a_change(tk_app):
     app = tk_app
     app.pump_for(1.6)
-    assert [t.title for t in app.tabs] == ["Dashboard", "Activity", "Live Log", "Tor", "Remote", "Settings", "My List", "ML",
+    assert [t.title for t in app.tabs] == ["Dashboard", "Requests", "App log", "Tor", "Remote", "Settings", "My List", "ML",
                                            "Proof", "Antivirus", "Tools", "Health", "Help"]
     assert app.state.get("version") and app.status_var.get() == "Stopped"
     assert str(app.b_start.cget("state")) != "disabled" and "disabled" in app.b_stop.state()
@@ -454,9 +454,169 @@ def test_tor_tab_has_the_tor_browser_card_like_the_web_dashboard(tk_app, monkeyp
     assert F.FIELDS["tor_share_browser"][0] == ("transports", "tor", "share_browser")
 
 
-def test_logo_png_is_packaged():
-    """The red/white/blue wordmark is in the web folder."""
+def test_the_header_logo_is_the_red_white_and_blue_one_and_the_old_wordmark_files_are_gone():
+    """The header logo is the red, white and blue wordmark, the window icon is the square stacked logo,
+    and no file of the retired text-only wordmark still ships."""
     from pathlib import Path
     from legalprivacy import gui
     web = Path(gui.__file__).parent / "web"
-    assert (web / "logo.png").is_file()
+    assert (web / "logo-texas.png").is_file() and (web / "logo-texas.webp").is_file()
+    assert (web / "icon.png").is_file() and (web / "favicon.png").is_file()
+    assert not hasattr(gui, "TRAD_LOGOS")
+    for fname in ("logo.png", "logo_trad.png", "logo_trad_01-pop-type.png", "logo_trad_02-pop-shadow.png",
+                  "logo_trad_04-painted.png", "logo_trad_05-rope-two-tone.png", "logo_trad_07-terminal.png",
+                  "logo_v1.png", "logo_v2.png", "logo_v3.png", "logo_v4.png", "logo_v5.png", "logo_v6.png"):
+        assert not (web / fname).exists(), fname
+    assert not (web / "logos" / "trad").exists()
+    assert not (web / "logos" / "egg").exists()
+
+
+def test_go_through_every_setting_window(tk_app, monkeypatch, tmp_path):
+    app = tk_app
+    app.pump_for(1.0)
+    st = _tab(app, "Settings")
+    items = st._tour_items()
+    kinds = {k for _t, (k, *_r) in items}
+    assert len(items) > 30 and {"check", "radio", "combo"} <= kinds
+    from legalprivacy import gui
+    saved = {}
+    monkeypatch.setattr(gui, "load_prefs", lambda: dict(saved))
+    monkeypatch.setattr(gui, "save_prefs", lambda p: saved.update(p))
+    before = set(app.root.winfo_children())
+    st._tour_start()
+    win = next(w for w in app.root.winfo_children() if w not in before)
+    btns = {b.cget("text"): b for b in win.winfo_children()[0].winfo_children()[-1].winfo_children()}
+    btns["Next"].invoke()
+    btns["Next"].invoke()
+    assert saved["tour_at"] == 2                                 # carries on from here next time
+    btns["Stop for now"].invoke()
+
+
+def test_lane_result_text_shows_last_result_then_last_error_with_count():
+    import time
+    now = time.time()
+    ln = {"last_result": "success", "last_result_ts": now - 30, "last_error_kept": "boom", "last_error_ts": now - 600,
+          "errors_last_hour": 4}
+    t = L.result_text(ln, now)
+    assert t.startswith("success ") and "30 s ago" in t and "last error: boom" in t and "10 min ago" in t and "4 in the last hour" in t
+
+
+def test_check_for_updates_answers_on_the_dashboard_and_in_settings(tk_app):
+    app = tk_app
+    dash = next(t for t in app.tabs if type(t).__name__ == "DashboardTab")
+    sett = next(t for t in app.tabs if hasattr(t, "_check_updates"))
+    app.work = lambda fn, done=None, error=None: done and done(fn())          # run inline for the test
+    real = app.ctl.update_check
+    app.ctl.update_check = lambda: real(lambda v: {"status": "behind", "behind_by": 2, "how": "git pull"})
+    dash.check_updates()
+    app.pump_for(0.2)
+    assert "A newer version is out" in dash.upd_var.get() and dash.upd_banner.winfo_ismapped()
+    assert "git pull" in dash.upd_banner.cget("text") and not dash.b_upd_install.winfo_ismapped()
+    sett._check_updates()
+    assert "A newer version is out" in sett.upd_msg.cget("text")
+    dash._show_update({"version": "2.0", "status": "behind", "can_install": True, "latest_version": "2.1"})
+    app.root.update()
+    assert dash.b_upd_install.winfo_ismapped()
+    dash._show_update({"version": "2.1", "status": "current"})
+    app.root.update()
+    assert not dash.upd_banner.winfo_ismapped() and not dash.b_upd_install.winfo_ismapped()
+    assert dash.upd_var.get().startswith("2.1 · Up to date.")
+
+
+def test_max_traffic_button_turns_it_on_shows_it_and_turns_it_off(tk_app):
+    app = tk_app
+    dash = next(t for t in app.tabs if type(t).__name__ == "DashboardTab")
+    app.work = lambda fn, done=None, error=None: done and done(fn())          # run inline for the test
+    app.ctl.apply_config({"rate": {"level": 4}})
+    dash.toggle_max()
+    app.root.update()
+    assert app.ctl.profile.rate.level == 10.0 and dash.b_max.cget("text") == "Max traffic: ON"
+    assert dash.max_banner.winfo_ismapped() and "Press it again" in dash.max_banner.cget("text")
+    dash.toggle_max()
+    app.root.update()
+    assert app.ctl.profile.rate.level == 4.0 and dash.b_max.cget("text") == "Max traffic"
+    assert not dash.max_banner.winfo_ismapped()
+
+
+def test_send_a_test_visit_shows_its_result_on_the_dashboard(tk_app):
+    app = tk_app
+    dash = next(t for t in app.tabs if type(t).__name__ == "DashboardTab")
+    app.work = lambda fn, done=None, error=None: done and done(fn())          # run inline for the test
+    app.ctl.test_once = lambda lane="clearnet": {"state": "running", "id": 1}
+    app.ctl.test_state = lambda: {"state": "done", "id": 1, "ok": False, "url": "https://blocked.example/",
+                                  "why": "the site refused the visit (HTTP 403, often a block on automated visits)"}
+    dash.test_hit()
+    app.root.update()
+    assert dash.test_banner.winfo_ismapped() and "Why: the site refused" in dash.test_banner.cget("text")
+    assert not dash.b_test.instate(["disabled"])
+
+
+def test_the_tor_test_button_tests_the_tor_lane(tk_app):
+    app = tk_app
+    dash = next(t for t in app.tabs if type(t).__name__ == "DashboardTab")
+    seen: list = []
+    app.work = lambda fn, done=None, error=None: done and done(fn())          # run inline for the test
+
+    def _once(lane="clearnet"):
+        seen.append(lane)
+        return {"state": "running", "id": 2}
+
+    app.ctl.test_once = _once
+    app.ctl.test_state = lambda: {"state": "done", "id": 2, "ok": True, "url": "http://x.onion/",
+                                  "lane": "tor", "engine": "onion", "status": 200, "latency_ms": 100.0}
+    dash.test_hit("tor")
+    app.root.update()
+    assert seen == ["tor"]
+    assert dash.test_banner.winfo_ismapped() and "Onion (Tor)" in dash.test_banner.cget("text")
+    assert not dash.b_test.instate(["disabled"]) and not dash.b_test_tor.instate(["disabled"])
+
+
+# ── the alarm blink loop (needs no display: the app object is built without a window) ──
+def test_a_restarted_alarm_does_not_leave_two_blink_loops_beeping():
+    pytest.importorskip("tkinter")
+    from legalprivacy import gui
+
+    class _Root:
+        def __init__(self):
+            self.scheduled, self.bells = [], 0
+
+        def after(self, _ms, fn):
+            self.scheduled.append(fn)
+
+        def bell(self):
+            self.bells += 1
+
+        def title(self, _text):
+            pass
+
+    class _Label:
+        def configure(self, **_kw):
+            pass
+
+        def grid(self, **_kw):
+            pass
+
+        def grid_remove(self):
+            pass
+
+    app = gui.build_app_class().__new__(gui.build_app_class())
+    app._alarm_on, app._alarm_phase, app._alarm_token = False, 0, 0
+    app.closing, app.root, app.alarm_lbl = False, _Root(), _Label()
+    alarm = {"reason": "The noise is not running.", "since": 0, "next_try": 0}
+
+    def _run_one():
+        app.root.scheduled.pop(0)()
+
+    app._show_alarm(alarm)
+    for _ in range(3):                       # phases 2, 3, 4: one beep at phase 4
+        _run_one()
+    assert app.root.bells == 1 and len(app.root.scheduled) == 1
+    app._show_alarm(None)                    # the alarm stops, then starts again before the next blink runs
+    app._show_alarm(alarm)
+    assert len(app.root.scheduled) == 2      # the leftover blink is still queued, next to the new loop's
+    _run_one()                               # the leftover blink: it belongs to the old loop and stops at once
+    assert len(app.root.scheduled) == 1
+    for _ in range(4):                       # one loop only: phases 6, 7, 8, 9, one more beep at phase 8
+        _run_one()
+        assert len(app.root.scheduled) == 1
+    assert app.root.bells == 2
