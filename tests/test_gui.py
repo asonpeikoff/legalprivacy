@@ -416,7 +416,7 @@ def test_logo_easter_egg_needs_something_a_normal_user_would_not_do(tk_app, tmp_
     app = tk_app
     app._egg = False
     app._show_logo(0)
-    assert app._logo_now is app.logo_main                       # the Texas logo by default
+    assert app._logo_now is app.logo_main                       # the red-white-blue logo by default
     for _ in range(2):
         app._logo_click()
     assert not app._egg                                         # two clicks are nothing special
@@ -475,8 +475,8 @@ def test_tor_tab_has_the_tor_browser_card_like_the_web_dashboard(tk_app, monkeyp
     assert F.FIELDS["tor_share_browser"][0] == ("transports", "tor", "share_browser")
 
 
-def test_the_header_logo_is_the_texas_one_and_the_old_wordmark_files_are_gone():
-    """The header logo is the red, white and blue Texas wordmark, the window icon is the square stacked logo,
+def test_the_header_logo_is_the_red_white_and_blue_one_and_the_old_wordmark_files_are_gone():
+    """The header logo is the red, white and blue wordmark, the window icon is the square stacked logo,
     and no file of the retired text-only wordmark still ships."""
     from pathlib import Path
 

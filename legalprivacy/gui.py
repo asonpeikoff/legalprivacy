@@ -159,7 +159,7 @@ def build_app_class():
             self.logo_small = (load_logo(tk, "logo-texas.png", 1 if self.scale >= 2 else 2)
                                or make_logo(tk, 28 * self.scale, "#1d2733", "#4cc07d"))
             self.logo_alt = load_logo(tk, "logo_alt.png", 1 if self.scale >= 2 else 2)     # shown on every other tab
-            # The header shows the red, white and blue Texas logo, fixed. The Konami code, or three quick clicks on the logo,
+            # The header shows the red, white and blue logo, fixed. The Konami code, or three quick clicks on the logo,
             # swaps in the Easter egg set (which then follows the tab and switches when clicked); the Konami code again undoes it.
             sub = 1 if self.scale >= 2 else 2
             self.logo_main = load_logo(tk, "logo-texas.png", sub)
