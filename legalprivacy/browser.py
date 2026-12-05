@@ -295,7 +295,11 @@ class BrowserTransport(Transport):
         self.stop_event, self.scale, self.download_prob = stop_event, scale, download_prob
         self.on_event = on_event or (lambda level, msg: None)
         self.rng = rng or random.Random()
-        self.fallback = ClearnetTransport(proxy=proxy)     # DoH and anything non-page
+        # DoH and anything non-page: the same impersonating transport as the plain lane when
+        # curl_cffi is installed, so even the non-page fetches do not carry Python's handshake.
+        from .transports import CurlCffiTransport, curl_cffi_available
+        self.fallback = (CurlCffiTransport(proxy=proxy) if curl_cffi_available()
+                         else ClearnetTransport(proxy=proxy))
         self.dimmed = False
         self._pw = self._browser = None
         self._owner_thread = None          # the thread that started the browser: only it may use it (see _ensure)
@@ -350,6 +354,11 @@ class BrowserTransport(Transport):
                           "browser.safebrowsing.provider.google.updateURL": "",
                           "browser.safebrowsing.provider.google4.updateURL": "",
                           "browser.safebrowsing.provider.google5.updateURL": ""}
+                # No side-effect lookups: the noise browser must not prefetch DNS or pages for links on a
+                # noise page, or speculatively connect to address-bar suggestions — those lookups would go
+                # out for hosts the noise did not choose to visit (same set as realfirefox.NOISE_PREFS).
+                from .realfirefox import NOISE_PREFS
+                sb_off.update(NOISE_PREFS)
                 self._browser = self._pw.firefox.launch(headless=self.headless, firefox_user_prefs=sb_off,
                                                         proxy={"server": self.proxy} if self.proxy else None)
             except Exception:
@@ -430,6 +439,11 @@ class BrowserTransport(Transport):
     def describe(self) -> dict:
         name = "Firefox" if self.engine == "firefox" else chromium_name(self.executable)
         return {"engines": [f"the app's own {name}"], "hidden": bool(self.headless), "note": ""}
+
+    def apply_shaping(self, profile) -> None:
+        """Take a freshly drawn shaping profile: the browser's own randomness is re-seeded
+        for this session, so dwell, mouse and scroll draws differ every session."""
+        self.rng = random.Random(profile.seed)
 
     def close(self) -> None:
         if self._browser is not None and self._owner_thread is not None \
@@ -1146,7 +1160,12 @@ class BrowserTransport(Transport):
 
 class MixedBrowserTransport:
     """Uses every real browser that was found, one per identity: Firefox-style identities go to Firefox,
-    the rest to Chromium. A single identity always stays in one engine, so its fingerprint never flips."""
+    the rest to Chromium. A single identity always stays in one engine, so its fingerprint never flips.
+    The engine MUST follow the identity's user agent: sending a Chrome user agent from a Firefox
+    engine (or the reverse) would contradict the browser's own fingerprint. The mix itself — which
+    browser an identity claims — is drawn where user agents are drawn (useragents.UaChooser, with
+    your own browser leading 60–85% of the time, re-drawn every run), so the engines still mix, but
+    never against the user agent."""
     is_browser = True
 
     def __init__(self, chromium: "BrowserTransport", firefox: "BrowserTransport | None"):
@@ -1155,6 +1174,12 @@ class MixedBrowserTransport:
     def _pick(self, identity) -> "BrowserTransport":
         wants_firefox = not getattr(identity, "chromium", True) and "Firefox/" in (getattr(identity, "user_agent", "") or "")
         return self.firefox if (wants_firefox and self.firefox) else self.chromium
+
+    def apply_shaping(self, profile) -> None:
+        """Take a freshly drawn shaping profile: both browsers' randomness is re-seeded."""
+        for child in (self.chromium, self.firefox):
+            if child is not None:
+                child.apply_shaping(profile)
 
     def hit(self, identity, target):
         return self._pick(identity).hit(identity, target)

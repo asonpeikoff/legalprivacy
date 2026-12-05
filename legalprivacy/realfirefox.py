@@ -141,8 +141,18 @@ def _copy_bookmarks(src: Path, dst: Path) -> None:
         s.close()
 
 
+# Prefs the noise browser gets on top of your settings: no prefetching DNS or pages for links on a
+# noise page, no speculative connects to address-bar suggestions. A noise page's links are not
+# yours to look up. Your real profile is never touched — these go into the copy's user.js only.
+NOISE_PREFS = {"network.dns.disablePrefetch": True, "network.prefetch-next": False,
+               "network.http.speculative-parallel-limit": 0, "network.predictor.enabled": False,
+               "browser.urlbar.speculativeConnect.enabled": False}
+
+
 def copy_profile(src: Path, dst: Path) -> list[str]:
-    """Copy the parts of a Firefox profile that make the browser look like yours. Returns what was copied."""
+    """Copy the parts of a Firefox profile that make the browser look like yours. Returns what was copied.
+    The copy also gets the noise prefs (see NOISE_PREFS) appended to its user.js, so the noise browser
+    never prefetches a host you did not choose to visit."""
     dst.mkdir(parents=True, exist_ok=True)
     done = []
     for name in COPY_FILES:
@@ -159,6 +169,12 @@ def copy_profile(src: Path, dst: Path) -> list[str]:
         _copy_bookmarks(src / "places.sqlite", dst / "places.sqlite")
         if (dst / "places.sqlite").exists():
             done.append("bookmarks")
+    try:
+        with open(dst / "user.js", "a", encoding="utf-8") as fh:
+            for k, v in NOISE_PREFS.items():
+                fh.write(f'\nuser_pref("{k}", {str(v).lower()});')
+    except OSError:
+        pass
     return done
 
 

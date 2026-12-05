@@ -74,10 +74,10 @@ def test_default_avoid_list_is_the_us_and_there_is_no_governmental_name_filter()
     assert not (Path(legalprivacy.__file__).parent / "relayfilter.py").exists()
 
 
-def test_dns_defaults_lean_on_normal_dns_and_do_more_lookups():
+def test_dns_defaults_to_the_secure_resolvers_and_do_more_lookups():
     from legalprivacy.config import Profile
     p = Profile(name="d")
-    assert p.dns.mode == "mix" and p.dns.encrypted and p.dns.system_share == 0.85
+    assert p.dns.mode == "secure" and p.dns.encrypted and p.dns.system_share == 0.85
     assert p.engines["dns"].budget_per_day > p.engines["search"].budget_per_day
 
 

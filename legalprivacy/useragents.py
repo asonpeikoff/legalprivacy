@@ -242,6 +242,11 @@ class UaChooser:
     freshly drawn random library entry otherwise (so "70% real, 30% random").
     The draw is cached for the whole period, so one period looks like one device.
     `mobile` returns (phone share, device setting) and may change hour to hour.
+
+    The own-browser share is the setting (`ua_own_share`), honoured as it stands:
+    each identity draws its own browser against it, so the mix is probabilistic
+    per identity — which browser any one identity gets is never fixed — while the
+    share over many identities is the share you asked for.
     """
 
     def __init__(self, rng: random.Random, cfg, clock=time.time, mobile=None):

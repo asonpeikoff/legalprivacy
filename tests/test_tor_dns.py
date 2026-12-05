@@ -248,3 +248,15 @@ def test_a_tor_dns_left_on_from_before_is_switched_off_once(tmp_path, monkeypatc
     assert ctl.profile.transports["tor"].dns_port == 0 and ctl.app["migrated_tor_dns_off"] is True
     ctl.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": TOR_DNS_ACK}}})
     assert Controller(str(cfgp)).profile.transports["tor"].dns_port == 19053   # your own later choice stays
+
+
+def test_a_dns_mix_left_on_from_before_is_switched_to_secure_once(tmp_path, monkeypatch):
+    import yaml
+    from legalprivacy.controller import Controller
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    cfgp = tmp_path / "config.yaml"
+    cfgp.write_text(yaml.safe_dump({"profile": {"name": "x", "dns": {"mode": "mix"}}, "app": {}}))
+    ctl = Controller(str(cfgp))
+    assert ctl.profile.dns.mode == "secure" and ctl.app["migrated_dns_secure"] is True
+    ctl.apply_config({"dns": {"mode": "mix"}})               # your own later choice stays
+    assert Controller(str(cfgp)).profile.dns.mode == "mix"

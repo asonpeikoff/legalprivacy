@@ -16,7 +16,7 @@ from .config import Profile
 from .identity import Identity, make_identity
 from .useragents import UaChooser
 from .events import EventLog
-from .pacing import Budget, Pacer, SessionPacer
+from .pacing import Budget, Pacer, SessionPacer, ShapingProfile
 from .transports import ClearnetTransport, HitResult, Target, TorTransport, Transport
 
 
@@ -57,6 +57,8 @@ class Lane:
     budgets: dict[str, Budget]
     identity: Identity | None = None
     pacer: Pacer | None = None
+    shaping: ShapingProfile | None = None   # this session's whole shaping machine, drawn fresh with the identity
+    session_pacer: SessionPacer | None = None  # this lane's own sittings (never shared with another lane)
     hits_by_identity: int = 0
     ident_limit: int = 0                      # visits before the next new identity, drawn at random each time
     ident_expires: float = 0.0                # the identity is never kept past this time (at most two hours), drawn at random
@@ -119,9 +121,18 @@ def build_lanes(profile: Profile, wordlist: list[str],
 
     if tr.get("clearnet") and tr["clearnet"].enabled:
         names = profile.active_engines("clearnet")
+        if clearnet_transport is None:
+            # The plain lane's handshake must be a real browser's, not Python's: curl_cffi
+            # when it is installed, plain requests only when it is not (and the app's
+            # controller says so out loud and drops the plain lane instead — see
+            # controller._plain_transport). The command line has no browser lane to fall
+            # back on, so it keeps the requests lane and the dependency is required there.
+            from .transports import CurlCffiTransport, curl_cffi_available
+            clearnet_transport = (CurlCffiTransport(proxy=tr["clearnet"].proxy) if curl_cffi_available()
+                                  else ClearnetTransport(proxy=tr["clearnet"].proxy))
         lanes.append(Lane(
             name="clearnet",
-            transport=clearnet_transport or ClearnetTransport(proxy=tr["clearnet"].proxy),
+            transport=clearnet_transport,
             engines=names,
             budgets={n: _budget(n, share) for n in names},
         ))
@@ -166,6 +177,7 @@ class Runner:
     click_prob: float = 0.85           # chance a search is followed by opening a result
     rate: object | None = None         # RatePlanner: hourly plan (app mode). None = daily budgets (CLI/tests)
     dns_plan: object | None = None     # DnsPlan: which resolver DNS noise uses
+    guard: object | None = None        # RealVisitGuard: hosts you really visited, which noise never looks up or visits
     mix: bool = False                  # app mode: lane shares + pattern from profile.traffic
     side_streams: tuple = ()           # engines that run on their own thread, alongside the main stream
 
@@ -195,14 +207,17 @@ class Runner:
                                                        # re-entrant: a side stream holds it while recording a hit
         self._side_threads: list[threading.Thread] = []
         # One thread per lane (see run_forever): a long session on one lane must never block the others.
-        # Each lane has its own transport, budgets, identity, pacer and linger state, so a lane thread only
-        # touches its own lane; what lanes share (budgets are per-lane, but the hit log, the hit counter, the
-        # hourly sittings and the Tor streaks) is guarded by _rec_lock / _pace_lock or is thread-safe.
+        # Each lane has its own transport, budgets, identity, pacer, shaping profile, sitting pacer and
+        # linger state, so a lane thread only touches its own lane; what lanes share (the hit log, the hit
+        # counter and the Tor streaks) is guarded by _rec_lock or is thread-safe. Nothing mutable about
+        # timing is shared between lanes: a trigger on one lane can never change another lane's rhythm.
         self._lane_threads: list[threading.Thread] = []
-        self._pace_lock = threading.Lock()               # SessionPacer.next_gap is shared across lane threads
         self._current: dict[str, dict] = {}              # lane name -> the visit that lane is on right now
         self._current_lock = threading.Lock()
-        self._sessions = SessionPacer(self.rng)          # app mode: irregular "sittings"
+        self._shaping_history: deque[dict] = deque(maxlen=200)   # each fresh profile, for troubleshooting;
+        # in memory only: gone when the app stops, like everything else. The history is what lets a developer
+        # (or a future version of this app) see what shaping past sessions actually used, instead of guessing.
+        self._next_window_at: float = 0.0                # when the lanes' next shared sitting starts (see below)
         tc = getattr(self.profile, "traffic", None)
         self._mobile_now = tc.mobile_share if tc else 0.35
         self._lane_factor: dict[str, float] = {}
@@ -344,12 +359,21 @@ class Runner:
         tot = sum(w.values()) or 1.0
         return {k: v / tot for k, v in w.items()}
 
-    def _apply_pace(self, pacer: Pacer | None) -> None:
-        if pacer is None or self._pace is None:
-            return
-        pacer.min_delay, pacer.max_delay = self._pace
-        pacer.min_gap = min(pacer.min_gap, self._pace[0])
-        pacer.diurnal = False              # the hourly plan already follows the day/night curve
+    def _next_shared_window(self) -> float:
+        """The next moment every lane's new sitting starts together.
+
+        Lanes used to start their sittings whenever each one happened to go quiet, so each
+        lane kept its own separate rhythm — an observer could pull the streams apart by
+        timing alone. Now sittings start on shared windows, a few minutes apart, so the
+        lanes' traffic lands in one mixed timeline: fragments of every lane's noise in
+        the same window, not one clean stream per lane. A window is only a starting
+        point — each lane still waits its own jittered gap inside the sitting, and a
+        sitting is never held past what the hour has left.
+        """
+        now = self.clock()
+        if self._next_window_at <= now:
+            self._next_window_at = now + self.rng.uniform(120.0, 300.0)   # windows every 2–5 minutes
+        return self._next_window_at
 
     def plan_hour(self, hour: int) -> float:
         """Set this hour's per-engine allowances and pacing from the RatePlanner."""
@@ -380,9 +404,10 @@ class Runner:
                 b.spent = b.failures = 0          # failures are this hour's, not the day's: yesterday's failures
                                                   # used to feed the backoff all day (see the Tor lane fix)
         gap = 3600.0 / max(total, 0.25)
+        # The hour's base delay range only: each lane draws its own shaping profile around
+        # it when its identity rotates (see _identity_pacer_for), so lanes never share one
+        # timing machine. A new hour never reaches into a lane mid-session and re-times it.
         self._pace = (max(1.0, gap * 0.35), max(2.0, gap * 1.35))
-        for lane in self.lanes:
-            self._apply_pace(lane.pacer)
         self._emit("info", "scheduler", f"Hour {hour:02d}:00 plan: about {total:.0f} actions "
                    f"({self.profile.rate.mode}, level {self.profile.rate.level:g}).")
         return total
@@ -633,6 +658,15 @@ class Runner:
         res.latency_ms = getattr(res, "load_ms", None) or total     # page load only; time on page separate
         return res
 
+    def _guard_host(self, target: Target) -> str | None:
+        """The host a noise target would look up or visit, whatever kind it is (None when it has none)."""
+        if target.kind == "dns":
+            return target.url[len("dns://"):].partition("/")[2] or None
+        if target.kind == "html":
+            import urllib.parse as _up
+            return _up.urlparse(target.url).hostname
+        return None
+
     def _dns_probe(self, target: Target) -> HitResult:
         """Raw crafted-UDP DNS on the clearnet lane; the hit IS the packet."""
         from .engines import DnsNoise, build_dns_query
@@ -640,6 +674,15 @@ class Runner:
         server, _, domain = rest.partition("/")
         if not domain:
             return HitResult(None, error="malformed dns target")
+        if self.guard is not None and self.guard.blocks(domain):
+            # A site you really visited: the noise leaves it alone, so this lookup never happens.
+            return HitResult(None, error=f"skipped: you really visit {domain}, so the noise leaves it alone")
+        if server == "system" and self.dns_plan is not None \
+                and getattr(self.dns_plan.cfg, "mode", None) == "secure":
+            # No secure resolver is answering, and the plan fell back to your normal DNS: refuse instead.
+            # Your normal DNS is the oracle for your real browsing — noise must never ask it anything.
+            return HitResult(None, error="skipped: no secure DNS resolver is answering, so this lookup "
+                                         "was not sent to your normal DNS")
         packet = build_dns_query(domain, qid=self.rng.randint(0, 0xFFFF))
         ex = getattr(self.profile, "extras", None)
         if server == "system":
@@ -681,6 +724,8 @@ class Runner:
         from .engines import DnsNoise, build_dns_query, burst_hosts
         done: list[str] = []
         for host in burst_hosts(self.rng, self.domains, domain):
+            if self.guard is not None and self.guard.blocks(host):
+                continue                               # a site you really visit: not even in a burst
             if self._stopped():
                 break
             self.sleep_fn(self.rng.uniform(0.02, 0.35))
@@ -743,11 +788,29 @@ class Runner:
             self._ident_counter += 1
             lane.identity = make_identity(self.rng, self._ident_counter, self.wordlist,
                                           entry=self._entry_for_next_identity())
+            # A new identity starts a new session, and a new session draws a fresh shaping
+            # machine for this lane only: its own waits, sitting size, evening peak, burst
+            # shape and whether big pages arrive in pieces — every value drawn from a range,
+            # so no two sessions on any lane shape their traffic the same way. The hour's
+            # base range centres the draw; it never fixes it.
+            base_min, base_max = self._pace or (3.0, 25.0)
+            lane.shaping = ShapingProfile.draw(self.rng, base_min, base_max)
             lane.pacer = Pacer(self.rng,
                                pace_multiplier=lane.identity.pace_multiplier,
                                realtime_scale=self.profile.realtime_scale)
             lane.pacer.sleep_fn = self.sleep_fn
-            self._apply_pace(lane.pacer)
+            lane.pacer.apply_profile(lane.shaping)
+            lane.session_pacer = SessionPacer.from_profile(self.rng, lane.shaping)
+            shaping = getattr(lane.transport, "apply_shaping", None)
+            if shaping is not None:
+                shaping(lane.shaping)      # the burst's size and order change with the session too
+            self._shaping_history.append({"ts": time.time(), "lane": lane.name,
+                                          "identity": lane.identity.id, **lane.shaping.summary()})
+            s = lane.shaping.summary()
+            self._emit("info", lane.name,
+                       f"New shaping for this session: waits {s['waits_s'][0]}–{s['waits_s'][1]}s, "
+                       f"sittings of about {s['sitting_hits']}, {s['burst']}"
+                       + (", big pages in pieces" if lane.shaping.fragment else "") + ".")
             lane.hits_by_identity = 0
             lane.ident_expires = now + self.rng.uniform(35, 120) * 60 * self.profile.realtime_scale
             renew = getattr(lane.transport, "renew_circuits", None)
@@ -879,6 +942,25 @@ class Runner:
                 target = self._make_target(lane, eng_name, identity)
                 if target.kind != "html" or target.role == "search" or not self._host_rested(target.url):
                     break
+        if self.guard is not None and eng_name != "onion" and target.kind in ("html", "dns"):
+            # The oracle guard, last: never visit or look up a site you really visited, unless you seeded it.
+            # A search result or a link on a noise page can still lead to one — that is exactly the lookup
+            # this stops. (.onion names never leave this computer as DNS, and the onion lane's list is
+            # vetted by the app, so it is exempt.)
+            ok = True
+            for _ in range(5):
+                host = self._guard_host(target)
+                if host is None or not self.guard.blocks(host):
+                    ok = True
+                    break
+                ok = False
+                self._emit("info", lane.name,
+                           f"Skipped {host}: you really visit it, so the noise leaves it alone.")
+                target = self._make_target(lane, eng_name, identity)
+            if not ok:
+                host = self._guard_host(target)
+                if host is not None and self.guard.blocks(host):
+                    return False                    # five other tries were blocked too: this round is skipped
         if target.role == "search" and eng_name != "search":           # a visit that starts with a search
             eng_name = "search"
         if lane.linger and lane.linger["mode"] == "work" and lane.linger["engine"] == eng_name \
@@ -1022,12 +1104,19 @@ class Runner:
             elif self.rate is None or pacer.backoff_pending():
                 pacer.wait(hour)                       # CLI/tests, or honouring a failure backoff
             else:
-                # app mode: irregular sittings whose hourly total still fits the hour
+                # app mode: irregular sittings whose hourly total still fits the hour. Each
+                # lane waits on its own sitting pacer, and a new sitting starts on the lanes'
+                # next shared window (plus a small per-lane jitter), so the lanes' sittings
+                # overlap in time instead of each lane keeping its own separate rhythm.
+                if lane.session_pacer is None:
+                    lane.session_pacer = SessionPacer.from_profile(
+                        self.rng, lane.shaping or ShapingProfile())
                 hits_left = sum(b.remaining for ln in self.lanes for e, b in ln.budgets.items()
                                 if e not in self.side_streams)
                 seconds_left = max(60.0, self._hour_end - self.clock())
-                with self._pace_lock:
-                    gap = self._sessions.next_gap(hits_left, seconds_left, self.profile.realtime_scale)
+                gap = lane.session_pacer.next_gap(
+                    hits_left, seconds_left, self.profile.realtime_scale, now=self.clock(),
+                    align_to=self._next_shared_window() + self.rng.uniform(-20.0, 20.0))
                 pacer.sleep_fn(gap)
         return True
 

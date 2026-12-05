@@ -79,7 +79,7 @@ def test_ml_report_has_the_numbers_a_data_scientist_expects_and_predicts():
 
 
 def test_stronger_observer_reports_future_events_and_low_false_alarm_rates():
-    from legalprivacy.selftest import featurize, precision_at_prevalence, rates_at_fpr
+    from legalprivacy.selftest import accuracy_at_fpr, featurize, precision_at_prevalence, rates_at_fpr
     rng = random.Random(3)
     real = _person(rng)
     noise = sorted((t - (t % 86400) + random.Random(4).uniform(2, 8) * 3600, f"site{i}.example.com")
@@ -89,10 +89,18 @@ def test_stronger_observer_reports_future_events_and_low_false_alarm_rates():
     like_you = evaluate(_person(random.Random(1)), _person(random.Random(2)), {})["strong"]
     assert like_you["auc"] < 65 and like_you["tpr_at_1pct_fpr"] < 25
     assert "note" in g                                                  # few of your visits: the rare-error rate is rough
+    assert "1-in-100,000" in g["note"] and "1 false alarm in " in g["note"]   # the note says what it really allows
+    for key in ("tpr_at_1_in_100000_fpr", "accuracy_at_1_in_100000_fpr"):
+        assert 0 <= g[key] <= 100, f"{key} is a percentage a person can read: {g[key]}"
     # base rate: a 1% false-alarm rate still buries rare noise in accusations
     assert precision_at_prevalence(1.0, 0.01, 0.01) < 0.51 and precision_at_prevalence(1.0, 0.0, 0.01) == 1.0
     sc = [(float(i), 0) for i in range(1000)] + [(float(i) + 0.5, 1) for i in range(0, 1000, 2)]
     assert 0 <= rates_at_fpr(sc)[0.01] <= 1
+    # accuracy at 1 in 100,000, counted by hand: the bar is the highest "you" score (999), so 10 of 20
+    # noise events clear it and all 1,000 of your visits sit at or below it: (10 + 1000) / 1020
+    tiny = [(float(i), 0) for i in range(1000)] + [(1000.0, 1)] * 10 + [(0.0, 1)] * 10
+    assert rates_at_fpr(tiny, fprs=(0.00001,))[0.00001] == 0.5
+    assert abs(accuracy_at_fpr(tiny)[0.00001] - 1010 / 1020) < 1e-9
     # bursts: three requests within a minute are a burst, an isolated one is not
     rows = featurize([(0.0, "a.com", 0), (5.0, "b.com", 0), (9.0, "c.com", 0), (4000.0, "d.com", 0)], {})
     assert rows[0][0]["burst"] == "0" and rows[2][0]["burst"] == "2-3" and rows[3][0]["burst"] == "0"

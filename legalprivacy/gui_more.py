@@ -445,6 +445,8 @@ class MLTab(Tab):
                    ("Future events only", "—" if g.get("forward_auc") is None else f"{g['forward_auc']}%"),
                    ("Caught at 1% false alarms", f"{g['tpr_at_1pct_fpr']}%"),
                    ("Caught at 0.1% false alarms", f"{g['tpr_at_01pct_fpr']}%"),
+                   ("Caught at 1 in 100,000 false alarms", f"{g['tpr_at_1_in_100000_fpr']}%"),
+                   ("Accuracy at 1 in 100,000 false alarms", f"{g['accuracy_at_1_in_100000_fpr']}%"),
                    ("Right if 1 in 100 is noise", f"{g['precision_at_prevalence']}%")] if g else [])
         for k, v in (("Accuracy", f"{d['accuracy']}%"), ("Precision", f"{d['precision']}%"), ("Recall", f"{d['recall']}%"),
                      ("F1", f"{d['f1']}%"), ("Log loss", d["log_loss"]), ("Fold AUCs", " · ".join(str(x) for x in d["folds"])),
