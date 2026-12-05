@@ -8,14 +8,6 @@ real browser, behaves like a person, follows a daily rhythm, and can make option
 `.onion` noise. Everything it does is visible in a local dashboard, and nothing about your
 activity is stored after it stops.
 
-> **Named after a blog.** legalPrivacy is named in homage to [*Legalizing Privacy*](https://legalizingprivacy.substack.com)
-> by **Amy Peikoff**, "writing about why and how to legalize privacy, using the principles of private property and freedom
-> of contract". Read it: [home](https://legalizingprivacy.substack.com) · [about](https://legalizingprivacy.substack.com/about) ·
-> [archive](https://legalizingprivacy.substack.com/archive).
-
-This project was called noisyCricket until v2.9;
-existing settings, start-up commands (`cricket`, `cricket-launch`) and `CRICKET_*` environment variables keep working.
-
 <p align="center">
   <img src="docs/screenshots/dashboard.png" alt="The dashboard: a green Protection is on banner, quick controls, today's counts, hits per minute for the last half hour, and the activity of each route" width="900">
   <br><sub>The <b>Dashboard</b>: is it on, how much it did today, and the last half hour minute by minute (all screenshots use made-up example data).</sub>
@@ -567,8 +559,7 @@ Tested: Linux, against a real SSH server (paramiko's server side, on loopback) w
 ## MAC address spoofing (Linux)
 
 Your network card's hardware address (MAC) is a stable identifier that Wi-Fi and LAN operators can log. `legalprivacy mac`
-randomizes it and puts the original back. It is part of legalPrivacy, which is named in homage to the blog
-[*Legalizing Privacy*](https://legalizingprivacy.substack.com) by Amy Peikoff.
+randomizes it and puts the original back. It is part of legalPrivacy.
 
 ```
 sudo legalprivacy mac status [--json]                    # current vs permanent MAC per interface (no root needed)
@@ -617,10 +608,8 @@ help keep it going:
 
 ## Credits
 
-- **Name and inspiration:** the blog [*Legalizing Privacy*](https://legalizingprivacy.substack.com) by Amy Peikoff
-  ([about](https://legalizingprivacy.substack.com/about), [archive](https://legalizingprivacy.substack.com/archive)).
-  Its argument, that privacy should be protected through our rights to property and contract, is why this project exists.
 - Tor, the Tor Expert Bundle and its pluggable transports are the work of the [Tor Project](https://www.torproject.org).
+- *Named after the blog [Legalizing Privacy](https://legalizingprivacy.substack.com) by Amy Peikoff.*
 
 ## Development
 
@@ -629,7 +618,7 @@ native-window tests skip themselves when there is no browser or display). `pytho
 subset that needs no pytest. Lint: `pip install ruff` then `ruff check .` (settings in `pyproject.toml`).
 Maintainer tools: `tools/build_feed_snapshot.py` rebuilds the bundled lists, and
 `tools/build_ua_catalog.py` rebuilds the user-agent library from the official release calendars.
-Design notes: [docs/DESIGN.md](docs/DESIGN.md). The 2016 Java prototype (noisyCricket) is in the git history before v2.21.
+Design notes: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## AI use
 
