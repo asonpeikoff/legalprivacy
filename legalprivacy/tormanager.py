@@ -144,10 +144,20 @@ def _torrc_quote(path: Path) -> str:
 
 
 # ── bridges vs. the avoid list ───────────────────────────────────────────────
-# Snowflake, meek and conjure bridge lines carry a placeholder address from TEST-NET-1: the real connection goes to a broker
+# Snowflake, meek and conjure bridge lines carry a transport-only address from TEST-NET-1: the real connection goes to a broker
 # or a CDN, never to that address. Tor's GeoIP has no country for it, so with any {country} in ExcludeNodes Tor's default
 # (GeoIPExcludeUnknown auto) refuses those bridges outright: "Not using bridge at [scrubbed]: it is in ExcludeNodes".
-PLACEHOLDER_NETS = (ipaddress.ip_network("192.0.2.0/24"), ipaddress.ip_network("2001:db8::/32"))   # webtunnel uses the IPv6 one
+TRANSPORT_ONLY_NETS = (ipaddress.ip_network("192.0.2.0/24"), ipaddress.ip_network("2001:db8::/32"))   # webtunnel uses the IPv6 one
+_TRANSPORT_ONLY_IN_TEXT = re.compile(r"\[?(?:192\.0\.2\.\d{1,3}|2001:db8:[0-9A-Fa-f:]*)\]?:\d+")
+
+
+def _name_transport_only(line: str, mode: str) -> str:
+    """Tor logs a snowflake/meek bridge by its reserved-range address, which is no real server and only confuses
+    ("what is 192.0.2.18:80?"). Say what it is instead."""
+    what = f"the built-in {mode} bridge" if mode in ("snowflake", "meek", "obfs4") else "a built-in bridge"
+    return _TRANSPORT_ONLY_IN_TEXT.sub(f"{what} (its helper program makes the real connection)", line)
+
+
 _BRIDGE_ADDR = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*\s+)?(\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:.]+\]):\d+(?:\s+([0-9A-Fa-f]{40}))?")
 _geoip_cache: dict[str, tuple[list[int], list[tuple[int, str]]]] = {}
 
@@ -192,7 +202,7 @@ def bridge_refusal(line: str, countries: set[str], nets: list, fingerprints: set
         addr = ipaddress.ip_address(ip)
     except ValueError:
         return "bad address"
-    if any(addr.version == p.version and addr in p for p in PLACEHOLDER_NETS):
+    if any(addr.version == p.version and addr in p for p in TRANSPORT_ONLY_NETS):
         return None                                   # Snowflake/meek/webtunnel: not a real address, nothing to geolocate
     for n in nets:
         if addr.version == n.version and addr in n:
@@ -322,6 +332,22 @@ class TorManager:
             time.sleep(0.5)
             self.start()
         threading.Thread(target=_r, daemon=True, name="tor-restart").start()
+
+    def switch_way(self) -> str:
+        """Last resort before an alarm: stop Tor, delete its saved state, and start it again by the next way of connecting
+        (direct, then each built-in bridge type, then your own bridges). Returns the way chosen ("off" means direct)."""
+        ladder = self.ladder()
+        cur = self.bridge_mode
+        mode = ladder[(ladder.index(cur) + 1) % len(ladder)] if cur in ladder else ladder[0]
+
+        def _r():
+            self.stop()
+            self._wipe_state()
+            self.bridge_mode = mode
+            time.sleep(0.5)
+            self.start()
+        threading.Thread(target=_r, daemon=True, name="tor-switch-way").start()
+        return mode
 
     def new_identity(self) -> bool:
         """SIGNAL NEWNYM: fresh circuits for new connections."""
@@ -541,7 +567,7 @@ class TorManager:
             lines += ["ExcludeNodes " + ",".join(excl), "StrictNodes 1"]
             if countries:
                 # Unknown-address policy, in one place: Tor's default (GeoIPExcludeUnknown auto) would also refuse every
-                # address it cannot place in a country, which is exactly the placeholder address Snowflake and meek bridges
+                # address it cannot place in a country, which is exactly the transport-only address Snowflake and meek bridges
                 # use, so they could never connect — hence 0 here. Unknown-country RELAYS stay excluded anyway: they are
                 # listed one by one above, by fingerprint, from Tor's public relay list (see geoban.py), so opening the
                 # door for bridge addresses does not open it for relays nobody can place. There is no setting for this:
@@ -782,6 +808,7 @@ class TorManager:
                     self.log.warn("tor", line + "  (A bridge is on the avoid list, so Tor skips it. Further repeats of this "
                                                 "line are hidden; the app moves on to other bridges if none can be used.)")
                 continue                         # Tor repeats it every second for as long as it runs: once is enough
+            line = _name_transport_only(line, self.bridge_mode)
             level = "warn" if "[warn]" in line else "error" if "[err]" in line else "info"
             if "[debug]" in line or "[info]" in line:
                 level = "debug"
@@ -936,9 +963,9 @@ class TorManager:
             if line:
                 transport = line.split()[0] if re.match(r"[A-Za-z_]", line) else "vanilla"
                 addr = line.split()[1] if transport != "vanilla" else line.split()[0]
-                placeholder = addr.startswith(("192.0.2.", "[2001:db8:"))
-                return {"transport": transport, "address": None if placeholder else addr, "fingerprint": fp,
-                        "country": None if placeholder else geoip_country(addr.rsplit(":", 1)[0], self._bundle_data() / "geoip")}
+                transport_only = addr.startswith(("192.0.2.", "[2001:db8:"))
+                return {"transport": transport, "address": None if transport_only else addr, "fingerprint": fp,
+                        "country": None if transport_only else geoip_country(addr.rsplit(":", 1)[0], self._bundle_data() / "geoip")}
         return None
 
     # -- installer ---------------------------------------------------------

@@ -2510,7 +2510,14 @@ class Controller:
                                  + (" (can't reach introduction points)." if "introduction point" in last_err.lower() else "."))
             t.configured_bridge_mode = t.bridge_mode = "obfs4"
             level = max(level, 2)
-        if level >= 2 and getattr(t, "mode", "") == "managed" and not getattr(t, "share_browser", False):
+        if getattr(t, "state", "ready") != "ready":
+            level = max(level, 2)       # Tor never finished connecting: new circuits cannot help, restart it
+        managed = getattr(t, "mode", "") == "managed" and not getattr(t, "share_browser", False)
+        if level >= 3 and managed:
+            way = t.switch_way()
+            self.log.warn("tor", "Nothing else worked: Tor's saved state was deleted and it is starting again "
+                                 + ("connecting directly." if way == "off" else f"through its {way} bridges."))
+        elif level >= 2 and managed:
             self.log.warn("tor", "Onion visits keep failing: restarting Tor.")
             t.restart()
         else:
@@ -2820,6 +2827,7 @@ class Controller:
             "settings_version": self.app.get("settings_version", ""),   # the build that last saved these settings
             "paused": stats.get("paused", False), "uptime": stats.get("uptime", 0) if self.running else 0,
             "current": stats.get("current") if self.running else None,
+            "current_all": stats.get("current_all", []) if self.running else [],
             "log_epoch": getattr(self, "log_epoch", 0),
             "lanes": stats["lanes"], "app": self.app,
             "bytes_today": stats.get("bytes_today", 0) if self.running else 0,

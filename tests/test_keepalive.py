@@ -260,11 +260,12 @@ def test_the_tor_ladder_tests_then_new_identity_then_restart_then_alarms_at_15_m
     assert steps == [1, 2]
     advance(60)
     assert len(probes) == 3 and ka.alarm() is None                  # still under 15 minutes
-    advance(4 * 60)                                                 # 15+ min: the alarm
+    advance(4 * 60)                                                 # 13 min: reset + next way; 15+ min: the alarm
+    assert steps[:3] == [1, 2, 3]
     al = ka.alarm()
     assert al and al["kind"] == "tor" and "No Tor page has loaded" in al["message"]
     advance(11 * 60)                                                # still nothing: it restarts again
-    assert steps.count(2) >= 2 and ka.alarm()
+    assert steps.count(2) >= 2 and steps.count(3) >= 2 and ka.alarm()
 
 
 def test_a_successful_test_page_does_not_clear_the_alarm_only_a_real_visit_does():

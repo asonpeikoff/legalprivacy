@@ -247,12 +247,18 @@ class Runner:
         return bool(self.stop_event and self.stop_event.is_set())
 
     def _set_current(self, lane: Lane, rec: dict) -> None:
+        # Keyed by lane and thread: the main stream and the side streams can be on the same lane at once.
         with self._current_lock:
-            self._current[lane.name] = rec
+            self._current[f"{lane.name}#{threading.get_ident()}"] = rec
 
     def _clear_current(self, lane: Lane) -> None:
         with self._current_lock:
-            self._current.pop(lane.name, None)
+            self._current.pop(f"{lane.name}#{threading.get_ident()}", None)
+
+    def _current_all(self) -> list[dict]:
+        """Every visit in progress right now (any number, across lanes and side streams), oldest first."""
+        with self._current_lock:
+            return sorted((dict(r) for r in self._current.values()), key=lambda r: r.get("started", 0))
 
     def _current_snapshot(self) -> dict | None:
         """The visit in progress, for the UI: the most recently started one across all lanes, if any."""
@@ -287,7 +293,7 @@ class Runner:
             })
         ex = getattr(self.profile, "extras", None)
         return {"lanes": lanes, "paused": self.paused, "uptime": int(time.time() - self.started_at),
-                "current": self._current_snapshot(),
+                "current": self._current_snapshot(), "current_all": self._current_all(),
                 "bytes_today": self.bytes_today, "data_cap_mb": ex.daily_data_mb if ex else 0}
 
     # ── hourly plan (app mode) ──────────────────────────────────────────────
@@ -1571,10 +1577,14 @@ class Runner:
                 continue
             ident = lane.identity or self._identity_pacer_for(lane)[0]
             target = self._make_target(lane, eng_name, ident)
+            self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": target.url,
+                                     "started": time.time(), "role": target.role})
             try:
                 result = self._probe(lane, ident, target)
             except Exception as exc:                       # a side stream must never take the app down
                 result = HitResult(None, error=f"{type(exc).__name__}: {exc}")
+            finally:
+                self._clear_current(lane)
             with self._rec_lock:
                 self.bytes_today += int(getattr(result, "bytes", 0) or 0)
                 if result.ok:

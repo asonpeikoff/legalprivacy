@@ -8,7 +8,7 @@
     due this hour, or for an hour and a half at all): it is stopped and started;
   * TOR went down (crashed, or failed to start) while onion noise is on: Tor is started again, again with a growing wait.
   * TOR is up but no onion page has loaded: after 5 minutes a test page is loaded at once, after 8 a new identity, after 11 Tor is
-    restarted, and at 15 minutes the alarm goes off (the restarts go on every 10 minutes until a page loads);
+    restarted, after 13 its saved state is deleted and the next way of connecting is tried, and at 15 minutes the alarm goes off (the restarts go on every 10 minutes until a page loads);
 
 While the noise is down when it should not be, `alarm()` says why; both windows then flash red and whine until it is back.
 After the computer wakes from sleep the stuck and silent checks wait two minutes first, so a lid that was closed overnight
@@ -26,7 +26,8 @@ SILENT_ANYWAY_SECONDS = 90 * 60   # nothing sent at all: every hour gets a new p
 TOR_PROBE_AT = 5 * 60             # 1. load a test page now, whatever the pacing says
 TOR_NEWID_AT = 8 * 60             # 2. still nothing: ask for a new identity, then test again
 TOR_RESTART_AT = 11 * 60          # 3. still nothing: restart Tor completely, then test again
-TOR_ALARM_AT = 15 * 60            # 4. still nothing: the alarm (red bar and whine); the restarts go on
+TOR_RESET_AT = 13 * 60            # 4. still nothing: wipe Tor's saved state and try the next way of connecting
+TOR_ALARM_AT = 15 * 60            # 5. still nothing: the alarm (red bar and whine); the restarts go on
 TOR_RESTART_AGAIN = 10 * 60       # while the alarm is on, Tor is restarted again this often
 TOR_RETEST_AFTER_NEWID = 20.0     # seconds to let the new circuits build before the test page
 TOR_RETEST_AFTER_RESTART = 30.0   # seconds before the test page after a restart (it also waits for Tor to be ready)
@@ -54,7 +55,7 @@ class KeepAlive:
         self._grace_until = 0.0
         self.wall = time.time              # wall clock for "last onion page" (the runner stamps it with time.time())
         self._expected_since: float | None = None   # since when onion pages have been expected (the lane open, budget left)
-        self._lad_step = 0                 # 0 nothing done yet, 1 test page, 2 new identity, 3 restart
+        self._lad_step = 0                 # 0 nothing done yet, 1 test page, 2 new identity, 3 restart, 4 reset + next way of connecting
         self._lad_last_ok = 0.0            # the last_onion_ok this episode started from
         self._lad_restart_at = -1e9
         self._lad_probe_at: float | None = None     # when the next test page is due
@@ -255,11 +256,19 @@ class KeepAlive:
             if self._tor_alarm_since is None:
                 self._tor_alarm_since = wall - (idle - TOR_ALARM_AT)
                 self.ctl.log.warn("tor", f"No Tor page has loaded for {int(idle // 60)} minutes: alarm.")
-            if self._lad_step >= 3 and wall - self._lad_restart_at >= TOR_RESTART_AGAIN and not busy:
-                self._lad_step = 2                       # go round again: restart Tor
+            if self._lad_step >= 4 and wall - self._lad_restart_at >= TOR_RESTART_AGAIN and not busy:
+                self._lad_step = 2                       # go round again: restart Tor, then reset on the next way
         if self._lad_probe_at is not None and now >= self._lad_probe_at and not busy:
             self._lad_probe_at = None
             self._start_probe()
+            did = "tor"
+        elif idle >= TOR_RESET_AT and self._lad_step == 3 and not busy \
+                and wall - self._lad_restart_at >= 120:
+            self._lad_step = 4
+            self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes and a restart did not help: "
+                                     "deleting Tor's saved state and trying the next way of connecting.")
+            self._tor_fix(3)
+            self._lad_probe_at = now + TOR_RETEST_AFTER_RESTART
             did = "tor"
         elif idle >= TOR_RESTART_AT and self._lad_step < 3 and not busy and self._lad_probe_at is None:
             self._lad_step, self._lad_restart_at = 3, wall

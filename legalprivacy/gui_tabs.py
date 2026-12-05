@@ -432,7 +432,7 @@ class DashboardTab(Tab):
         cap = st.get("data_cap_mb")
         self.k_data.set(L.fmt_bytes(st.get("bytes_today")), f"of {cap:g} MB allowed" if cap else "approximate")
         if st.get("running") and not st.get("paused"):
-            self.now.configure(text=L.now_text(st.get("current")), style="Noteinfo.TLabel")
+            self.now.configure(text=L.now_lines(st.get("current_all") or ([st["current"]] if st.get("current") else None)), style="Noteinfo.TLabel")
         else:
             self.now.configure(text="Paused." if st.get("paused") else "Idle: the noise is not running.",
                                style="Notewarn.TLabel" if st.get("paused") else "Noteoff.TLabel")

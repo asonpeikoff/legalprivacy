@@ -197,7 +197,7 @@ class GeoBan:
             fp = str(rel.get("fingerprint") or "").upper()
             if len(fp) == 40 and not rel.get("country"):
                 unknown.append(fp)            # no country: kept out explicitly (Tor is told to let unknown addresses through,
-        self._unknown_seen = unknown          # for Snowflake/meek's placeholder address; see tormanager._write_torrc)
+        self._unknown_seen = unknown          # for Snowflake/meek's transport-only address; see tormanager._write_torrc)
         for rel in data.get("relays", []):
             fp = str(rel.get("fingerprint") or "").upper()
             if len(fp) != 40:

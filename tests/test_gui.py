@@ -641,3 +641,11 @@ def test_a_restarted_alarm_does_not_leave_two_blink_loops_beeping():
         _run_one()
         assert len(app.root.scheduled) == 1
     assert app.root.bells == 2
+
+
+def test_now_lists_every_visit_running_at_once():
+    cur = [{"lane": "clearnet", "engine": "crawl", "role": "page", "url": "https://a.example.com/", "started": 100},
+           {"lane": "tor", "engine": "onion", "role": "page", "url": "http://x.onion/", "started": 103}]
+    out = L.now_lines(cur, now=110)
+    assert len(out.splitlines()) == 2 and "a.example.com" in out and "x.onion" in out
+    assert L.now_lines([]).startswith("Idle")

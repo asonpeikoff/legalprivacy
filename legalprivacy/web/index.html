@@ -1639,10 +1639,11 @@ function renderSpark(){
 ['aLane','aEng','aErr','aQ'].forEach(id=>$('#'+id).oninput=renderAct);
 // long .onion names are shortened in the middle; the full address is in the tooltip
 function shortUrl(u){return String(u).replace(/([a-z2-7]{10})[a-z2-7]{30,}([a-z2-7]{6}\.onion)/g,'$1…$2')}
-function renderNow(){const c=S&&S.current, el=$('#aNow');if(!el)return;
-  if(!c){el.style.display='none';return}
-  const secs=Math.max(0,Math.round(Date.now()/1000-c.started));
-  el.style.display='';el.innerHTML=`<b>Now:</b> ${esc(c.role==='search'?'looking at search results':c.engine==='dns'?'DNS lookup':c.engine==='packages'?'installing a package':c.role==='result'?'reading a result':'on a page')} — <code>${esc(shortUrl(c.url))}</code> <span class="mute">for ${secs} s</span>`}
+function renderNow(){const all=S&&(S.current_all&&S.current_all.length?S.current_all:(S.current?[S.current]:[])), el=$('#aNow');if(!el)return;
+  if(!all.length){el.style.display='none';return}
+  const lane=l=>l==='tor'?'🧅 tor':l==='clearnet-plain'?'no browser':'browser';
+  const what=c=>c.role==='search'?'looking at search results':c.engine==='dns'?'DNS lookup':c.engine==='packages'?'installing a package':c.role==='result'?'reading a result':'on a page';
+  el.style.display='';el.innerHTML=`<b>Now (${all.length} at once):</b><ul style="margin:4px 0 0 18px;padding:0">`+all.map(c=>`<li>${esc(lane(c.lane))} — ${esc(what(c))} — <code>${esc(shortUrl(c.url))}</code> <span class="mute">for ${Math.max(0,Math.round(Date.now()/1000-c.started))} s</span></li>`).join('')+'</ul>'}
 function renderAct(){
   const ln=$('#aLane').value,en=$('#aEng').value,er=$('#aErr').checked,q=$('#aQ').value.toLowerCase();
   const rows=hits.filter(h=>(!ln||h.lane===ln)&&(!en||h.engine===en)&&(!er||!h.ok)&&(!q||h.url.toLowerCase().includes(q))).slice(-400).reverse();

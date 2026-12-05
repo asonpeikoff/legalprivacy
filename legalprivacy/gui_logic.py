@@ -142,6 +142,18 @@ def now_text(current: dict | None, now: float | None = None) -> str:
     return f"Now: {what}: {site_name(current.get('url', ''))} (for {secs} s)"
 
 
+def now_lines(current_all: list[dict] | None, now: float | None = None) -> str:
+    """Everything it is doing right now, one line per visit (several can run at the same time)."""
+    if not current_all:
+        return now_text(None)
+    now = time.time() if now is None else now
+    lines = []
+    for c in current_all:
+        lane = lane_label(c.get("lane", "")) if c.get("lane") else ""
+        lines.append(now_text(c, now).replace("Now: ", "Now: " + (lane + ": " if lane else ""), 1))
+    return "\n".join(lines)
+
+
 def site_name(url: str) -> str:
     """Just the site (host) of an address; DNS rows and package lines are already names."""
     u = str(url or "").strip()
