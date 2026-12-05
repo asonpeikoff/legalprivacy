@@ -18,7 +18,8 @@ RETEST_NEWID = 20.0          # wait for new circuits before the test page
 RETEST_RESTART = 30.0        # wait after a restart before the test page
 RESET_GAP = 120.0            # least time between a restart and the reset
 MIN_GAP = 45.0               # the ordered steps are never closer together than this
-LAD_DRAWS = 9                # uniform numbers needed by draw_ladder_times
+RETEST_FAILED = 60.0         # a failed test page after a restart is tried again about this much later
+LAD_DRAWS = 10               # uniform numbers needed by draw_ladder_times
 SCALE_LO, SCALE_HI = 0.6, 1.5    # each time is its centre times a number in this range
 
 # ── DNS ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -46,6 +47,7 @@ def draw_ladder_times(u: list[float]) -> dict[str, float]:
     t["retest_newid"] = RETEST_NEWID * scale(u[6])
     t["retest_restart"] = RETEST_RESTART * scale(u[7])
     t["reset_gap"] = RESET_GAP * scale(u[8])
+    t["retest_failed"] = RETEST_FAILED * scale(u[9])
     return t
 
 
@@ -151,9 +153,10 @@ def next_way(ladder: list[str], current: str) -> str:
 
 
 def recover_step(attempt: int, rounds: int, ladder_len: int, retry_delay: float = RETRY_DELAY,
-                 max_backoff: float = MAX_BACKOFF) -> tuple[int, int, float, bool]:
+                 max_backoff: float = MAX_BACKOFF, u: float = 4 / 9) -> tuple[int, int, float, bool]:
     """A start failed: which way next. Returns (attempt, rounds, wait seconds, wipe Tor's state first). After the last
-    way, Tor is reset completely and the ladder starts again, waiting longer each round."""
+    way, Tor is reset completely and the ladder starts again, waiting longer each round. u: a uniform(0, 1) draw that
+    scales the wait (4/9 gives the centre), so reconnects never come at a fixed delay."""
     attempt += 1
     delay = float(retry_delay)
     wipe = False
@@ -161,7 +164,7 @@ def recover_step(attempt: int, rounds: int, ladder_len: int, retry_delay: float 
         attempt, rounds = 0, rounds + 1
         delay = float(min(ROUND_BACKOFF_FIRST * 2 ** (rounds - 1), max_backoff))
         wipe = True
-    return attempt, rounds, delay, wipe
+    return attempt, rounds, delay * scale(u), wipe
 
 
 def post_ready_step(dead_secs: float, newnym_sent: bool, dead_limit: float, grace_limit: float) -> str:
@@ -208,23 +211,26 @@ NODESC_EVERY = 90.0          # at most one step this often
 TOR_RECOVER_EVERY = 10.0     # at most one identity request this often after a failed visit
 
 
-def onion_trouble(streak: int, now: float, fix_times: list[float]) -> tuple[int | None, int, list[float]]:
+def onion_trouble(streak: int, now: float, fix_times: list[float],
+                  gap: float = ONION_FIX_EVERY) -> tuple[int | None, int, list[float]]:
     """One more failed onion visit. Returns (level or None, new streak, new fix times). level 1 = fresh circuits,
-    2 = restart Tor (when a fix was already made in the last hour). At most one fix every ONION_FIX_EVERY seconds."""
+    2 = restart Tor (when a fix was already made in the last hour). At most one fix per gap seconds (the caller
+    draws it around ONION_FIX_EVERY)."""
     streak += 1
     if streak < ONION_STREAK:
         return None, streak, fix_times
-    if fix_times and now - fix_times[-1] < ONION_FIX_EVERY:
+    if fix_times and now - fix_times[-1] < gap:
         return None, streak, fix_times
     level = 2 if sum(1 for x in fix_times if now - x < 3600) >= 1 else 1
     return level, 0, [x for x in fix_times if now - x < 3600] + [now]
 
 
-def nodesc(streak: int, now: float, last_fix_at: float) -> tuple[int | None, int, float]:
+def nodesc(streak: int, now: float, last_fix_at: float, gap: float = NODESC_EVERY) -> tuple[int | None, int, float]:
     """One more site whose directory lookup failed. Returns (level or None, new streak, new last fix time).
-    2 in a row = fresh circuits (1); 4 in a row after an earlier fix = restart (2). One step per NODESC_EVERY."""
+    2 in a row = fresh circuits (1); 4 in a row after an earlier fix = restart (2). One step per gap seconds (drawn
+    by the caller around NODESC_EVERY)."""
     streak += 1
-    if streak < NODESC_STREAK or now - last_fix_at < NODESC_EVERY:
+    if streak < NODESC_STREAK or now - last_fix_at < gap:
         return None, streak, last_fix_at
     level = 2 if streak >= NODESC_RESTART_STREAK and last_fix_at else 1
     return level, (0 if level == 2 else streak), now
@@ -242,11 +248,12 @@ ROUTINE_NEWNYM = (600.0, 2400.0)   # routine fresh circuits every this many seco
 FAIL_LIMIT = (2, 5)          # this many failures in a row (random integer) = new identity
 
 
-def patience(r: float, already_retried: bool, site_dead: bool, retried_count: int, streak: int, limit: int) -> dict:
+def patience(r: float, is_onion: bool, already_retried: bool, site_dead: bool, retried_count: int, streak: int,
+             limit: int) -> dict:
     """After one failed Tor visit. r: a uniform(0, 1) draw. Returns {"retry": bool, "streak": int, "reconnect": bool}.
-    A retry is planned with probability RETRY_CHANCE unless the site was already retried or is resting; a small share
+    A retry (onion pages only) is planned with probability RETRY_CHANCE unless the site was already retried or is resting; a small share
     of those first ask for a new identity (the streak jumps to the limit). At the limit, ask for a new identity."""
-    retry = (not already_retried) and retried_count < 500 and r < RETRY_CHANCE and not site_dead
+    retry = is_onion and (not already_retried) and retried_count < 500 and r < RETRY_CHANCE and not site_dead
     streak += 1
     if retry and r < NEWID_FIRST_CHANCE:
         streak = limit
@@ -266,7 +273,7 @@ def tor_health(fix_times: list[float], now: float, last_error: str, managed: boo
     unhealthy = sum(1 for x in fixes if now - x < 600) >= UNHEALTHY_PER_10_MIN
     bridges = (unhealthy or "introduction point" in last_error.lower()) and managed and bridges_off
     if bridges:
-        level = max(level, 2)
+        level = 2                # switching bridges on is the change: restart on them, do not skip on to the next way
     if not ready:
         level = max(level, 2)
     return {"fixes": fixes, "unhealthy": unhealthy, "bridges": bridges, "level": level}

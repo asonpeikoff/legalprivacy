@@ -255,8 +255,8 @@ class KeepAlive:
                 # The post-restart test page failed: before this fix nothing was scheduled next, so the ladder
                 # sat idle until the 10-minute restart loop came round again. Try the test page again in a
                 # minute instead — a failed probe must schedule the next probe, not a long silence.
-                self._lad_probe_at = now + 60
-                self.ctl.log.info("tor", "The Tor test page still did not load: trying it again in a minute.")
+                self._lad_probe_at = now + self._lad_t["retest_failed"]
+                self.ctl.log.info("tor", "The Tor test page still did not load: trying it again in about a minute.")
         busy = self._lad_probe is not None
         if core.alarm_on(idle, self._lad_t):
             if self._tor_alarm_since is None:

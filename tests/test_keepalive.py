@@ -360,8 +360,9 @@ def test_no_hsdir_errors_for_several_sites_trigger_fresh_circuits_then_a_restart
     assert calls == [1]                     # two different sites in a row: new circuits
     for _ in range(3):
         r._onion_nodesc()
-    assert calls == [1]                     # not again within 90 s
-    now[0] += 100
+    assert calls == [1]                     # not again within the drawn gap (about 90 s)
+    assert 0.6 * 90 <= r._nodesc_gap <= 1.5 * 90
+    now[0] += r._nodesc_gap + 1
     r._onion_nodesc()
     assert calls == [1, 2]                  # still failing: restart Tor
 

@@ -15,6 +15,7 @@ import hashlib
 import ipaddress
 import os
 import platform
+import random
 import re
 import shutil
 import socket
@@ -710,7 +711,6 @@ class TorManager:
         reported_connected = False
         last_circ_dead_since: float | None = None
         newnym_sent = False
-        import random
         dead_limit  = self.POST_READY_DEAD_SECS * core.scale(random.random())      # drawn, never a fixed delay
         grace_limit = self.NEWNYM_GRACE_SECS * core.scale(random.random())
         while not self._stop_evt.wait(self._CHECK_SECS) and self.started_at == started:
@@ -766,7 +766,8 @@ class TorManager:
             self._recovering = started or self.started_at
             ladder = self.ladder()
             self._attempt, self._rounds, delay, wipe = core.recover_step(self._attempt, self._rounds, len(ladder),
-                                                                         self.RETRY_DELAY, self.MAX_BACKOFF)
+                                                                         self.RETRY_DELAY, self.MAX_BACKOFF,
+                                                                         random.random())
             if wipe:
                 self._wipe_next = True
             mode = ladder[self._attempt]

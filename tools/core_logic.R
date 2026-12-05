@@ -15,7 +15,8 @@ RETEST_NEWID   <- 20
 RETEST_RESTART <- 30
 RESET_GAP      <- 120
 MIN_GAP        <- 45
-LAD_DRAWS      <- 9
+RETEST_FAILED  <- 60
+LAD_DRAWS      <- 10
 SCALE_LO       <- 0.6
 SCALE_HI       <- 1.5
 
@@ -71,7 +72,8 @@ draw_ladder_times <- function(u) {
        again          = AGAIN * scale(u[6]),
        retest_newid   = RETEST_NEWID * scale(u[7]),
        retest_restart = RETEST_RESTART * scale(u[8]),
-       reset_gap      = RESET_GAP * scale(u[9]))
+       reset_gap      = RESET_GAP * scale(u[9]),
+       retest_failed  = RETEST_FAILED * scale(u[10]))
 }
 
 ladder_decide <- function(step, idle, t, busy, probe_pending, since_restart) {
@@ -137,7 +139,7 @@ next_way <- function(ladder, current) {
   if (is.na(i)) ladder[1] else ladder[i %% length(ladder) + 1]
 }
 
-recover_step <- function(attempt, rounds, ladder_len, retry_delay = RETRY_DELAY, max_backoff = MAX_BACKOFF) {
+recover_step <- function(attempt, rounds, ladder_len, retry_delay = RETRY_DELAY, max_backoff = MAX_BACKOFF, u = 4 / 9) {
   attempt <- attempt + 1
   delay   <- retry_delay
   wipe    <- FALSE
@@ -147,7 +149,7 @@ recover_step <- function(attempt, rounds, ladder_len, retry_delay = RETRY_DELAY,
     delay   <- min(ROUND_BACKOFF_FIRST * 2^(rounds - 1), max_backoff)
     wipe    <- TRUE
   }
-  list(attempt = attempt, rounds = rounds, delay = delay, wipe = wipe)
+  list(attempt = attempt, rounds = rounds, delay = delay * scale(u), wipe = wipe)
 }
 
 post_ready_step <- function(dead_secs, newnym_sent, dead_limit, grace_limit) {
@@ -169,19 +171,19 @@ backoff        <- function(tries) if (tries <= 0) 0 else min(BACKOFF_MAX, BACKOF
 tor_start_wait <- function(tries) max(TOR_START_FLOOR, backoff(tries))
 
 # onion failures
-onion_trouble <- function(streak, now, fix_times) {
+onion_trouble <- function(streak, now, fix_times, gap = ONION_FIX_EVERY) {
   streak <- streak + 1
   if (streak < ONION_STREAK) return(list(level = NULL, streak = streak, fixes = fix_times))
-  if (length(fix_times) > 0 && now - tail(fix_times, 1) < ONION_FIX_EVERY)
+  if (length(fix_times) > 0 && now - tail(fix_times, 1) < gap)
     return(list(level = NULL, streak = streak, fixes = fix_times))
   recent <- fix_times[now - fix_times < 3600]
   level  <- if (length(recent) >= 1) 2 else 1
   list(level = level, streak = 0, fixes = c(recent, now))
 }
 
-nodesc <- function(streak, now, last_fix_at) {
+nodesc <- function(streak, now, last_fix_at, gap = NODESC_EVERY) {
   streak <- streak + 1
-  if (streak < NODESC_STREAK || now - last_fix_at < NODESC_EVERY)
+  if (streak < NODESC_STREAK || now - last_fix_at < gap)
     return(list(level = NULL, streak = streak, last = last_fix_at))
   level <- if (streak >= NODESC_RESTART_STREAK && last_fix_at != 0) 2 else 1
   list(level = level, streak = if (level == 2) 0 else streak, last = now)
@@ -190,8 +192,8 @@ nodesc <- function(streak, now, last_fix_at) {
 may_ask_for_identity <- function(now, last_at) is.null(last_at) || now - last_at >= TOR_RECOVER_EVERY
 
 # patience
-patience <- function(r, already_retried, site_dead, retried_count, streak, limit) {
-  retry  <- !already_retried && retried_count < 500 && r < RETRY_CHANCE && !site_dead
+patience <- function(r, is_onion, already_retried, site_dead, retried_count, streak, limit) {
+  retry  <- is_onion && !already_retried && retried_count < 500 && r < RETRY_CHANCE && !site_dead
   streak <- streak + 1
   if (retry && r < NEWID_FIRST_CHANCE) streak <- limit
   list(retry = retry, streak = streak, reconnect = streak >= limit)
@@ -202,7 +204,7 @@ tor_health <- function(fix_times, now, last_error, managed, bridges_off, ready, 
   fixes     <- c(fix_times[now - fix_times < 3600], now)
   unhealthy <- sum(now - fixes < 600) >= UNHEALTHY_PER_10_MIN
   bridges   <- (unhealthy || grepl("introduction point", tolower(last_error), fixed = TRUE)) && managed && bridges_off
-  if (bridges) level <- max(level, 2)
+  if (bridges) level <- 2
   if (!ready)  level <- max(level, 2)
   list(fixes = fixes, unhealthy = unhealthy, bridges = bridges, level = level)
 }
@@ -272,7 +274,7 @@ for (k in V$way_ladder) {
 for (k in V$next_way) check("next_way", next_way(unlist(k$ladder), k$current) == k$out)
 
 for (k in V$recover_step) {
-  got <- recover_step(k$`in`[[1]], k$`in`[[2]], k$`in`[[3]])
+  got <- recover_step(k$`in`[[1]], k$`in`[[2]], k$`in`[[3]], u = k$`in`[[4]])
   check("recover_step", near(unlist(got[1:3]), unlist(k$out[1:3])) && got$wipe == k$out[[4]])
 }
 
@@ -295,7 +297,7 @@ for (k in V$backoff) {
 streak <- 0
 fixes  <- numeric(0)
 for (k in V$onion_trouble) {
-  got    <- onion_trouble(streak, k$now, fixes)
+  got    <- onion_trouble(streak, k$now, fixes, k$gap)
   streak <- got$streak
   fixes  <- got$fixes
   check("onion_trouble level", same(got$level, k$level))
@@ -306,7 +308,7 @@ for (k in V$onion_trouble) {
 streak <- 0
 last   <- 0
 for (k in V$nodesc) {
-  got    <- nodesc(streak, k$now, last)
+  got    <- nodesc(streak, k$now, last, k$gap)
   streak <- got$streak
   last   <- got$last
   check("nodesc level", same(got$level, k$level))
@@ -318,7 +320,7 @@ for (k in V$may_ask_for_identity) check("may_ask_for_identity", may_ask_for_iden
 
 for (k in V$patience) {
   a   <- k$`in`
-  got <- patience(a$r, a$already_retried, a$site_dead, a$retried_count, a$streak, a$limit)
+  got <- patience(a$r, a$is_onion, a$already_retried, a$site_dead, a$retried_count, a$streak, a$limit)
   check("patience", got$retry == k$out$retry && got$streak == k$out$streak && got$reconnect == k$out$reconnect)
 }
 

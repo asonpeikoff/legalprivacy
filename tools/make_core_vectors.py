@@ -11,11 +11,11 @@ V = {}
 
 # ladder times
 V["draw_ladder_times"] = [{"u": u, "out": c.draw_ladder_times(u)}
-                          for u in ([4 / 9] * 9, [0.0] * 9, [1.0] * 9, [0.5, 0.1, 0.9, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6])
-                          + tuple([rng.random() for _ in range(9)] for _ in range(6))]
+                          for u in ([4 / 9] * 10, [0.0] * 10, [1.0] * 10, [0.5, 0.1, 0.9, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6, 0.35])
+                          + tuple([rng.random() for _ in range(10)] for _ in range(6))]
 
 # ladder decisions
-t0 = c.draw_ladder_times([4 / 9] * 9)
+t0 = c.draw_ladder_times([4 / 9] * 10)
 cases = []
 for _ in range(400):
     a = dict(step=rng.randint(0, 4), idle=round(rng.uniform(0, 1500), 1), busy=rng.random() < 0.2,
@@ -67,8 +67,8 @@ for conf in ("off", "obfs4", "snowflake", "custom"):
                 V["way_ladder"].append({"in": a, "out": c.way_ladder(**a)})
 V["next_way"] = [{"ladder": ld, "current": cur, "out": c.next_way(ld, cur)}
                  for ld in (["off", "obfs4", "snowflake"], ["off"]) for cur in ("off", "obfs4", "snowflake", "meek")]
-V["recover_step"] = [{"in": [a, r, n], "out": list(c.recover_step(a, r, n))}
-                     for a in range(0, 5) for r in range(0, 8) for n in (1, 3, 5)]
+V["recover_step"] = [{"in": [a, r, n, u], "out": list(c.recover_step(a, r, n, c.RETRY_DELAY, c.MAX_BACKOFF, u))}
+                     for a in range(0, 5) for r in range(0, 8) for n in (1, 3, 5) for u in (0.0, 4 / 9, 1.0)]
 V["stuck"] = [{"in": dict(state=s, secs_since_progress=p, secs_refused=r, pct=g),
                "out": c.stuck(s, p, r, g)}
               for s in ("ready", "error", "bootstrapping") for p in (0, 89, 91) for r in (None, 10, 25) for g in (5, 50)]
@@ -81,20 +81,22 @@ V["backoff"] = [{"tries": n, "backoff": c.backoff(n), "tor_start_wait": c.tor_st
 streak, fixes, now, rows = 0, [], 1000.0, []
 for _ in range(60):
     now += rng.uniform(1, 200)
-    level, streak, fixes = c.onion_trouble(streak, now, fixes)
-    rows.append({"now": now, "level": level, "streak": streak, "fixes": fixes})
+    gap = round(c.ONION_FIX_EVERY * c.scale(rng.random()), 3)
+    level, streak, fixes = c.onion_trouble(streak, now, fixes, gap)
+    rows.append({"now": now, "gap": gap, "level": level, "streak": streak, "fixes": fixes})
 V["onion_trouble"] = rows
 streak, last, now, rows = 0, 0.0, 1000.0, []
 for _ in range(60):
     now += rng.uniform(1, 60)
-    level, streak, last = c.nodesc(streak, now, last)
-    rows.append({"now": now, "level": level, "streak": streak, "last": last})
+    gap = round(c.NODESC_EVERY * c.scale(rng.random()), 3)
+    level, streak, last = c.nodesc(streak, now, last, gap)
+    rows.append({"now": now, "gap": gap, "level": level, "streak": streak, "last": last})
 V["nodesc"] = rows
 V["may_ask_for_identity"] = [{"now": n, "last": l, "out": c.may_ask_for_identity(n, l)}
                              for n, l in ((100.0, None), (100.0, 95.0), (100.0, 90.0), (100.0, 80.0))]
-V["patience"] = [{"in": dict(r=r, already_retried=a, site_dead=d, retried_count=n, streak=s, limit=lim),
-                  "out": c.patience(r, a, d, n, s, lim)}
-                 for r in (0.05, 0.5, 0.85) for a in (False, True) for d in (False, True) for n in (0, 600)
+V["patience"] = [{"in": dict(r=r, is_onion=o, already_retried=a, site_dead=d, retried_count=n, streak=s, limit=lim),
+                  "out": c.patience(r, o, a, d, n, s, lim)}
+                 for r in (0.05, 0.5, 0.85) for o in (True, False) for a in (False, True) for d in (False, True) for n in (0, 600)
                  for s in (0, 2) for lim in (2, 5)]
 V["tor_health"] = []
 for _ in range(60):

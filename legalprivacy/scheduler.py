@@ -201,6 +201,8 @@ class Runner:
         self._nodesc_fix_at: float = 0.0
         self.on_tor_trouble = None      # callback(level): 1 = ask Tor for fresh circuits, 2 = restart Tor
         self._tor_fix_at: list[float] = []
+        self._onion_gap = core.ONION_FIX_EVERY * core.scale(self.rng.random())   # least time between fixes, drawn
+        self._nodesc_gap = core.NODESC_EVERY * core.scale(self.rng.random())
         self.hour: int | None = None
         self.hour_target = 0.0
         self._pace: tuple[float, float] | None = None   # (min_delay, max_delay) for this hour
@@ -502,31 +504,30 @@ class Runner:
         fails twice in a row is rested instead (see _onion_seen_dead), so it is not retried while it is resting."""
         now = self.clock()
         st = self.__dict__.setdefault("_tor_state", {"streak": 0, "retried": set(),
-                                                     "next_newnym": now + self.rng.uniform(600, 2400)})
-        st.setdefault("limit", self.rng.randint(2, 5))
+                                                     "next_newnym": now + self.rng.uniform(*core.ROUTINE_NEWNYM)})
+        st.setdefault("limit", self.rng.randint(*core.FAIL_LIMIT))
         if result.ok:
             st["streak"] = 0
         else:
-            st["streak"] += 1
             # People don't react the same way every time: usually reload a bit later, sometimes just
-            # go elsewhere, sometimes ask for a new identity first and then reload.
-            r = self.rng.random()
-            if eng_name == "onion" and target.url not in st["retried"] and len(st["retried"]) < 500 \
-                    and r < 0.80 and not self._onion_is_dead(target.url):
+            # go elsewhere, sometimes ask for a new identity first and then reload (rules: core.patience).
+            p = core.patience(self.rng.random(), eng_name == "onion", target.url in st["retried"],
+                              eng_name == "onion" and self._onion_is_dead(target.url), len(st["retried"]),
+                              st["streak"], st["limit"])
+            st["streak"] = p["streak"]
+            if p["retry"]:
                 st["retried"].add(target.url)
-                lane.__dict__["onion_retry"] = (target.url, now + self.rng.uniform(30, 180))
-                if r < 0.15:                             # new identity first, then the reload
-                    st["streak"] = st["limit"]
-            if st["streak"] >= st["limit"]:
+                lane.__dict__["onion_retry"] = (target.url, now + self.rng.uniform(*core.RETRY_WAIT))
+            if p["reconnect"]:
                 st["streak"] = 0
-                st["limit"] = self.rng.randint(2, 5)
+                st["limit"] = self.rng.randint(*core.FAIL_LIMIT)
                 ok = getattr(lane.transport, "reconnect", lambda: False)()
                 self._emit("info", "tor", "Several Tor requests failed in a row; asked Tor for a new identity "
                            f"(fresh circuits){'' if ok else ' — control port unavailable, new circuits only'}.")
-                st["next_newnym"] = now + self.rng.uniform(600, 2400)
+                st["next_newnym"] = now + self.rng.uniform(*core.ROUTINE_NEWNYM)
                 return
         if now >= st["next_newnym"]:
-            st["next_newnym"] = now + self.rng.uniform(600, 2400)
+            st["next_newnym"] = now + self.rng.uniform(*core.ROUTINE_NEWNYM)
             if getattr(lane.transport, "renew_circuits", lambda: False)():
                 self._emit("info", "tor", "Switched to new Tor circuits (routine, every 10-40 minutes).")
 
@@ -609,11 +610,12 @@ class Runner:
         waiting for the slower general rule: 2 in a row = fresh circuits (new identity); 4 in a row, and 90 s after that, =
         restart Tor. At most one step every 90 s. Never stops the noise."""
         now = self.clock()
-        level, streak, fix_at = core.nodesc(self.nodesc_streak, now, self._nodesc_fix_at)
+        level, streak, fix_at = core.nodesc(self.nodesc_streak, now, self._nodesc_fix_at, self._nodesc_gap)
         self.nodesc_streak = streak
         if level is None or self.on_tor_trouble is None:
             return
         self._nodesc_fix_at = fix_at
+        self._nodesc_gap = core.NODESC_EVERY * core.scale(self.rng.random())     # the next gap is its own
         self._emit("warn", "tor", f"{self.nodesc_streak or 4} onion sites in a row could not be looked up (no hidden-service "
                    f"directory answered): {'restarting Tor' if level == 2 else 'asking Tor for fresh circuits'}.")
         try:
@@ -627,9 +629,11 @@ class Runner:
         if self.on_tor_trouble is None:
             self.onion_streak += 1
             return
-        level, self.onion_streak, self._tor_fix_at = core.onion_trouble(self.onion_streak, self.clock(), self._tor_fix_at)
+        level, self.onion_streak, self._tor_fix_at = core.onion_trouble(self.onion_streak, self.clock(), self._tor_fix_at,
+                                                                         self._onion_gap)
         if level is None:
             return
+        self._onion_gap = core.ONION_FIX_EVERY * core.scale(self.rng.random())   # the next gap is its own
         try:
             self.on_tor_trouble(level)
         except Exception as exc:
