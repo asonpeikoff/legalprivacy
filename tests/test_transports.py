@@ -1,11 +1,13 @@
 """Plain and Tor transports: a visit loads the page's own subresources, like a browser (offline, seeded)."""
 
+import asyncio
 import http.server
 import random
 import threading
 
 from legalprivacy.identity import make_identity
-from legalprivacy.transports import ClearnetTransport, Target, fetch_subresources, subresource_urls
+from legalprivacy.transports import (ClearnetTransport, CurlCffiTransport, Target,
+                                     fetch_subresources, fetch_subresources_async, subresource_urls)
 
 WORDS = ["weather", "news", "books", "travel", "history", "recipes"]
 
@@ -66,6 +68,10 @@ def _transport(**kw):
     return ClearnetTransport(rng=random.Random(1), sleep_fn=lambda s: None, **kw)
 
 
+def _curl_transport(**kw):
+    return CurlCffiTransport(rng=random.Random(1), sleep_fn=lambda s: None, **kw)
+
+
 def test_a_plain_visit_fetches_the_pages_own_subresources_but_nothing_off_site():
     srv, seen = _site()
     try:
@@ -96,6 +102,40 @@ def test_a_missing_subresource_does_not_change_the_visit():
     assert res.status == 200 and set(seen) == {"/broken", "/missing.png", "/img/cat.png"}
 
 
+def test_a_curl_visit_fetches_the_pages_own_subresources_but_nothing_off_site():
+    srv, seen = _site()
+    try:
+        res = _curl_transport().hit(_identity(), Target(url=f"http://127.0.0.1:{srv.server_port}/", timeout=5.0))
+    finally:
+        srv.shutdown()
+    assert res.status == 200
+    assert seen[0] == "/"                                        # the page itself, first
+    assert set(seen[1:]) == {"/style.css", "/app.js", "/img/cat.png"}
+    assert "/docs.html" not in seen                             # a link is not a subresource: following it is a new visit
+
+
+def test_a_curl_visit_keeps_going_after_a_broken_subresource():
+    srv, seen = _site()
+    try:
+        res = _curl_transport().hit(_identity(), Target(url=f"http://127.0.0.1:{srv.server_port}/broken", timeout=5.0))
+    finally:
+        srv.shutdown()
+    assert res.status == 200 and set(seen) == {"/broken", "/missing.png", "/img/cat.png"}
+
+
+def test_a_curl_visit_falls_back_to_the_sync_visit_inside_a_running_loop():
+    srv, seen = _site()
+
+    async def _run():
+        return _curl_transport().hit(_identity(), Target(url=f"http://127.0.0.1:{srv.server_port}/", timeout=5.0))
+
+    try:
+        res = asyncio.run(_run())      # a loop is already running inside _run: asyncio.run refuses, so hit falls back
+    finally:
+        srv.shutdown()
+    assert res.status == 200 and "/img/cat.png" in seen
+
+
 def test_a_plain_text_page_loads_no_subresources():
     srv, seen = _site()
     try:
@@ -123,6 +163,19 @@ def test_fetch_subresources_keeps_going_after_a_failure():
 
     fetch_subresources(fetch, [("http://x/bad.png", "image"), ("http://x/good.png", "image")],
                        random.Random(1), lambda s: None)
+    assert set(tried) == {"http://x/bad.png", "http://x/good.png"}      # parallel: order is not promised
+
+
+def test_fetch_subresources_async_fetches_everything_and_ignores_failures():
+    tried: list[str] = []
+
+    async def fetch(u, kind):
+        tried.append(u)
+        if u.endswith("bad.png"):
+            raise ConnectionError("gone")
+
+    asyncio.run(fetch_subresources_async(fetch, [("http://x/bad.png", "image"), ("http://x/good.png", "image")],
+                                        random.Random(1), stagger_max=0))
     assert set(tried) == {"http://x/bad.png", "http://x/good.png"}      # parallel: order is not promised
 
 
