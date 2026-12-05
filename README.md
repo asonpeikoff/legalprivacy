@@ -50,6 +50,7 @@ activity is stored after it stops.
 |---|---|
 | The AppImage (Linux, any distribution; recommended) | Download `legalprivacy-x86_64.AppImage` from the [latest release](https://github.com/asonpeikoff/legalprivacy/releases/latest), `chmod +x` it, then run it. It carries its own Python and everything else it needs, and keeps itself up to date. |
 | A .rpm or .deb (Fedora, Ubuntu and relatives) | From the [latest release](https://github.com/asonpeikoff/legalprivacy/releases/latest): `sudo dnf install ./legalprivacy-*.x86_64.rpm` or `sudo apt install ./legalprivacy_*_amd64.deb`, then `legalprivacy` or the applications menu. In the background at boot, as you: `sudo systemctl enable --now legalprivacy@$USER`. |
+| A repository (Debian/Ubuntu or Fedora — updates arrive with your system updates) | Add the signed repository at https://repo.peikoff.net, then `sudo apt install legalprivacy` or `sudo dnf install legalprivacy`. Full steps in [docs/REPOS.md](docs/REPOS.md). |
 | A release download (Linux for now) | `chmod +x legalprivacy-launch-linux`, then run it. Windows and macOS downloads are still under development (see below). |
 | The source (Python 3.10+) | Double-click `Start-legalPrivacy.bat` (Windows) or `start-legalprivacy.command` (macOS/Linux). The first run sets up a private environment. |
 | pip | `pip install .` then `legalprivacy-launch` (or `python -m legalprivacy`) |
@@ -399,8 +400,9 @@ If Tk is missing it says so and opens the web dashboard instead.
 
 - **Requests:** recent hits, newest first (site names only), with filters and CSV/JSON export. **App log:** coloured by
   level, filter, pause scrolling, copy, clear.
-- **Tor:** status and progress, the Tor log right under it, details, Start / Stop / Restart / New identity / Install / Test, the circuits table,
-  the onion seed editor (with Reset), bridges (modes, your own lines, auto-fallback, Get bridges for my country).
+- **Tor:** status and progress, details, Start / Stop / Restart / New identity / Install / Test, the circuits table,
+  the onion seed editor (with Reset), bridges (modes, your own lines, auto-fallback, Get bridges for my country) and the
+  Tor log.
 - **Settings:** DNS (modes, the resolver table with the per-server verdicts, OpenNIC / Quad9 / your own), user agent,
   active hours, typos / polite / low-data and the other extras, persona, interests, household, your own activity,
   search-engine weights, the real-browser and cookie settings, query sources and their freshness, signed-in accounts,

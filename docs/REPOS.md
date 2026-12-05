@@ -1,5 +1,33 @@
 # apt and DNF repositories for legalPrivacy
 
+## Live now: https://repo.peikoff.net
+
+The signed repository is live at **https://repo.peikoff.net** (since Dec 4, 2026), on the
+autosocial server, with TLS from Let's Encrypt (auto-renewing) and a daily timer that pulls
+every new GitHub release's `.deb` and `.rpm` into it. It serves the latest GitHub release,
+v2.26.1. Installs were verified on clean systems: Debian bookworm (apt) and Fedora 40 (dnf)
+both install and run the program. The maintainer's one remaining job is to back up
+`/var/lib/legalprivacy-repo/gnupg` (the signing key has no passphrase, so signing can run
+unattended — if the key is lost, every user has to re-trust a new one).
+
+One limit, worth knowing: the bundled program carries its own Python and needs glibc 2.35 or
+newer, so it installs but will not start on RHEL/AlmaLinux 9 (glibc 2.34). It runs on Fedora
+37+, Debian bookworm+, and Ubuntu 22.04+.
+
+Users:
+
+```
+# Debian / Ubuntu / Mint
+sudo install -d -m 755 /etc/apt/keyrings
+curl -fsSL https://repo.peikoff.net/legalprivacy.gpg | sudo tee /etc/apt/keyrings/legalprivacy.gpg >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/legalprivacy.gpg] https://repo.peikoff.net/apt stable main" | sudo tee /etc/apt/sources.list.d/legalprivacy.list
+sudo apt update && sudo apt install legalprivacy
+
+# Fedora / RHEL / openSUSE (dnf)
+sudo curl -fsSL -o /etc/yum.repos.d/legalprivacy.repo https://repo.peikoff.net/legalprivacy.repo
+sudo dnf install legalprivacy
+```
+
 ## 1. Your own signed repository (works today)
 
 `tools/repo/setup-vps.sh` runs once on your server. It generates the signing key there, serves a signed apt repository
@@ -24,6 +52,10 @@ sudo curl -fsSL -o /etc/yum.repos.d/legalprivacy.repo https://repo.example.com/l
 sudo dnf install legalprivacy
 ```
 
+On a Fedora-family server, `setup-vps.sh` needs the `apt-utils` package (from EPEL) for
+`apt-ftparchive`, which builds the apt metadata; without it the publish step fails after
+the packages are downloaded.
+
 ## 2. Public distribution repositories (weeks to months; most steps need your own accounts)
 
 Our packages bundle their own Python (PyInstaller). Distribution main archives do not accept that, so these routes need
@@ -38,3 +70,7 @@ source packages, which is real packaging work on top of the accounts. Times are 
 
 Recommended order: your own repo now, then COPR and a PPA (fast, public, anyone can use them), then the official-archive
 submissions only after the app can be built from distribution dependencies.
+
+A first COPR spec already exists: `packaging/fedora/legalprivacy.spec` builds the PyInstaller
+bundle the same way the GitHub release workflow does. It has not been built in COPR yet — that
+needs a Fedora Account and a COPR project, then a test build.
