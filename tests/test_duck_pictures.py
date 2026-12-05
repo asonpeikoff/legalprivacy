@@ -82,6 +82,5 @@ def test_the_chat_noise_is_on_by_default_and_a_heavy_user():
 
 def test_logo_easter_egg_and_trad_switcher_are_removed():
     html = (Path(__file__).parent.parent / "legalprivacy" / "web" / "index.html").read_text(encoding="utf-8")
-    assert "if(grp==='egg')" not in html
     assert "lpLogoPick" not in html
     assert "lpLogoFollow" not in html

@@ -181,6 +181,16 @@ def fmt_ago(ts: float | None, now: float | None = None) -> str:
     return f"{s} s ago" if s < 90 else f"{s // 60} min ago" if s < 5400 else f"{s // 3600} h ago"
 
 
+def result_text(ln: dict, now: float | None = None) -> str:
+    t = now if now is not None else time.time()
+    out = f"{ln['last_result']} {fmt_ago(ln.get('last_result_ts'), t)}"
+    if ln.get("last_error_kept"):
+        out += f"; last error: {ln['last_error_kept']} {fmt_ago(ln.get('last_error_ts'), t)}"
+        if ln.get("errors_last_hour"):
+            out += f", {ln['errors_last_hour']} in the last hour"
+    return out
+
+
 def hits_per_minute(hits: list[dict], now: float, minutes: int = 30) -> list[int]:
     """Hits in each of the last `minutes` minutes, oldest first (the Dashboard sparkline)."""
     out = [0] * minutes

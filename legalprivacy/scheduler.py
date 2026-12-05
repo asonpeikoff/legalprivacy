@@ -224,6 +224,10 @@ class Runner:
 
     def _update_mix(self) -> None:
         """Once an hour: move the lane shares and the phone share according to the pattern."""
+        if getattr(self, "mix_hold_until", 0) > time.time():
+            base = self._lane_base()
+            self._lane_factor = {n: 1.0 for n in base}
+            return
         tc = self.profile.traffic
         base = self._lane_base()
         # every kind of activity (searches, link-following, DNS, installs) also wanders on its own, a little, whatever

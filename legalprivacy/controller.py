@@ -55,6 +55,7 @@ APP_DEFAULTS = {"migrated_ason": False, "migrated_share": False, "migrated_tb_la
                 "clear_logs_on_restart": True,   # on start, clear Live Log and Activity entries older than…
                 "log_keep_days": 7,              # …this many days (0 = clear everything)
                 "migrated_defaults_v3": False, "migrated_defaults_v4": False,
+                "mix_hold_until": 0.0,           # freeze the scheduler's mix until this timestamp
                 "settings_version": ""}          # the version that last saved these settings (an update asks keep or reset)
 
 
@@ -1657,10 +1658,12 @@ class Controller:
     def start(self, reason: str = "you pressed Start") -> None:
         with self._lock:
             old = self._thread
-            if old is not None and old.is_alive() and self._stop.is_set():
-                old.join(timeout=15)             # a run that is still shutting down: let it finish first
-                if old.is_alive():
-                    raise ConfigError("The previous run is still shutting down; try again in a moment.")
+            old_is_dying = old is not None and old.is_alive() and self._stop.is_set()
+        if old_is_dying:
+            old.join(timeout=15)             # a run that is still shutting down: let it finish first
+            if old.is_alive():
+                raise ConfigError("The previous run is still shutting down; try again in a moment.")
+        with self._lock:
             if self.running:
                 return
             self._stop = threading.Event()
@@ -2040,24 +2043,46 @@ class Controller:
         tc = self.profile.traffic
         mix = self.mix_status()
         if what == "phones":
+            before_phones = tc.mobile_share
             raw = {"traffic": {"mobile_share": nudge_phones(tc.mobile_share, d)}}
         elif what in KINDS:
             if what == "onion" and not mix["tor"]:
                 raise ConfigError("Tor is off, so there are no .onion sites to nudge. Turn Tor on first.")
             kinds = KINDS if mix["tor"] else ("browser", "plain")
-            new = nudge_shares({"browser": tc.browser, "plain": tc.plain, "onion": tc.onion}, what, d, kinds)
+            before_shares = {"browser": tc.browser, "plain": tc.plain, "onion": tc.onion}
+            new = nudge_shares(before_shares, what, d, kinds)
             raw = {"traffic": new}
         else:
             raise ConfigError(f"traffic mix: unknown part '{what}'")
         self.apply_config(raw)
+        after = self.mix_status()
+        # Detect "nothing changed" (hit the boundary)
+        nothing_changed = False
+        if what == "phones":
+            nothing_changed = self.profile.traffic.mobile_share == before_phones
+        else:
+            nothing_changed = all(
+                abs(self.profile.traffic.__dict__.get(k, 0) - before_shares.get(k, 0)) < 0.01
+                for k in before_shares
+            )
+        # Set hold so the scheduler doesn't drift the mix for ~2 hours after a manual nudge
+        self.app["mix_hold_until"] = time.time() + 7200
+        if self.runner is not None:
+            self.runner.mix_hold_until = self.app["mix_hold_until"]
         if self.running:
             self.reapply()
-        after = self.mix_status()
         label = {"browser": "web pages in a real browser", "plain": "web pages over plain HTTP",
                  "onion": ".onion sites", "phones": "phones"}[what]
         self.log.info("app", f"Traffic mix nudged {'up' if d > 0 else 'down'}: {label}. Now "
                              + ", ".join(f"{k} {v:g}%" for k, v in after["shares"].items() if v or k == "browser")
                              + f"; phones {after['phones']:g}%.")
+        note_parts = []
+        if nothing_changed:
+            note_parts.append("nothing changed")
+        bi = self.browser_info()
+        if not bi.get("active"):
+            note_parts.append("mix set, but it will only take effect without a browser when you press Start")
+        after["note"] = "; ".join(note_parts) if note_parts else ""
         return after
 
     # ── state / diagnostics ─────────────────────────────────────────────────
