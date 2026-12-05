@@ -111,6 +111,7 @@ class TorBrowserTransport:
     def reconnect(self) -> bool:
         self._close_driver()
         self.dimmed = False
+        self._failed = None              # a fix is a fresh start: try the real Tor Browser again
         return self.fallback.reconnect()
 
     def check_status(self) -> dict[str, Any]:

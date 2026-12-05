@@ -11,6 +11,7 @@ come back through a queue that the main thread drains from an `after` poll.
 """
 from __future__ import annotations
 
+import os
 import json
 import socket
 import sys
@@ -34,6 +35,30 @@ LOCK_PORT = 47653                                    # loopback port held while 
 
 
 # ── small drawing helpers ───────────────────────────────────────────────────
+
+def _alarm_beep(root) -> None:
+    """One alarm beep. The Tk bell is silent on most Linux desktops, so play the desktop's alarm sound when a player
+    is installed (PulseAudio/PipeWire paplay, or canberra), else fall back to the bell."""
+    import shutil
+    import subprocess
+    snd = "/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
+    cmd = None
+    if sys.platform.startswith("linux"):
+        if shutil.which("paplay") and os.path.exists(snd):
+            cmd = ["paplay", snd]
+        elif shutil.which("canberra-gtk-play"):
+            cmd = ["canberra-gtk-play", "-i", "alarm-clock-elapsed"]
+    if cmd:
+        try:
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        except OSError:
+            pass
+    try:
+        root.bell()
+    except Exception:
+        pass
+
 def make_logo(tk, size: int, bg: str, fg: str):
     """A simple waveform icon, drawn into a PhotoImage with no image files."""
     img = tk.PhotoImage(width=size, height=size)
@@ -504,10 +529,7 @@ def build_app_class():
             self.alarm_lbl.configure(bg="#c62828" if on else "#7f0000")
             self.root.title(("⚠ NOISE STOPPED · " if on else "") + TITLE)
             if self._alarm_phase % 4 == 0:
-                try:
-                    self.root.bell()
-                except tk.TclError:
-                    pass
+                _alarm_beep(self.root)
             self.root.after(500, lambda: self._alarm_blink(token))
 
         def _paint_light(self) -> None:

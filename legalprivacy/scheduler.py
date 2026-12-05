@@ -159,6 +159,16 @@ def build_lanes(profile: Profile, wordlist: list[str],
     return [lane for lane in lanes if lane.engines]
 
 
+def _shown(target) -> str:
+    """How a request is shown to people: a DNS lookup by its name (not dns://server/name), a package or upload by
+    what was run, anything else by its address."""
+    if target.kind == "dns":
+        return target.url.split("/", 3)[-1]
+    if target.kind in ("pkg", "upload"):
+        return target.note or target.url
+    return target.url
+
+
 @dataclass
 class Runner:
     profile: Profile
@@ -977,7 +987,7 @@ class Runner:
         elif lane.linger and lane.linger["mode"] == "away" and target.role != "linger" \
                 and self.clock() >= lane.linger.get("other_at", math.inf):
             lane.linger["other_at"] = self.clock() + self._away_detour_gap()    # a detour while away, then quiet again
-        self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": target.url,
+        self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": _shown(target),
                                  "started": time.time(), "role": target.role})
         try:
             result = self._probe(lane, identity, target)
@@ -1128,15 +1138,22 @@ class Runner:
                 pacer.sleep_fn(gap)
         return True
 
+    def adopt_hits(self, recs) -> None:
+        """Add hits made elsewhere (a test visit's own runner) to this runner's list, so Requests shows them."""
+        for rec in recs:
+            with self._rec_lock:
+                self._hit_seq += 1
+                self.hit_log.append(dict(rec, seq=self._hit_seq))
+
     def _record_hit(self, lane: Lane, eng_name: str, identity: Identity,
                     target: Target, result: HitResult) -> dict:
         with self._rec_lock:
             self._hit_seq += 1
+            seq = self._hit_seq                 # read inside the lock: two lanes must never share a number
         status = f"HTTP {result.status}" if result.status else (result.error or "ERROR")
-        shown = (target.url.split("/", 3)[-1] if target.kind == "dns"                # dns: just the name
-                 else target.note if target.kind in ("pkg", "upload") else target.url)     # pkg: "pip install numpy"
+        shown = _shown(target)
         rec = {
-            "seq": self._hit_seq, "ts": time.time(), "lane": lane.name, "engine": eng_name,
+            "seq": seq, "ts": time.time(), "lane": lane.name, "engine": eng_name,
             "url": shown, "status": result.status, "ok": result.ok,
             "error": result.error, "latency_ms": getattr(result, "latency_ms", None),
             "identity": getattr(identity, "id", None),
@@ -1579,7 +1596,7 @@ class Runner:
                 continue
             ident = lane.identity or self._identity_pacer_for(lane)[0]
             target = self._make_target(lane, eng_name, ident)
-            self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": target.url,
+            self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": _shown(target),
                                      "started": time.time(), "role": target.role})
             try:
                 result = self._probe(lane, ident, target)

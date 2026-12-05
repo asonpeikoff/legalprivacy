@@ -274,3 +274,25 @@ def test_watchdog_tries_newnym_then_recovers_when_circuits_die_post_ready(bundle
     t.join(timeout=2)
     assert newnyms == [1], "NEWNYM should be tried before recovery"
     assert recovered and "circuits" in recovered[0]
+
+
+def test_sharing_with_tor_browser_skips_a_new_identity_only_while_tor_browser_is_really_open(monkeypatch):
+    from legalprivacy import torbrowser
+    t = TorManager(EventLog(), auto_install=False, share_browser=True)
+    monkeypatch.setattr(torbrowser, "running", lambda for_people_only=False: False)
+    assert t.browser_open() is False          # sharing is just a setting: nothing open, nothing to protect
+    monkeypatch.setattr(torbrowser, "running", lambda for_people_only=False: for_people_only)
+    assert t.browser_open() is True
+    assert t.new_identity() is False          # a Tor Browser someone is using: its circuits are left alone
+
+
+def test_every_tor_fix_gives_the_noise_tor_lane_a_fresh_start():
+    from types import SimpleNamespace
+
+    from legalprivacy.controller import Controller
+    resets = []
+    lane = SimpleNamespace(name="tor", transport=SimpleNamespace(reconnect=lambda: resets.append(1) or True))
+    other = SimpleNamespace(name="clearnet", transport=SimpleNamespace(reconnect=lambda: resets.append(2) or True))
+    ctl = SimpleNamespace(runner=SimpleNamespace(lanes=[lane, other]), log=EventLog())
+    Controller._reset_tor_lanes(ctl)
+    assert resets == [1]                      # only the Tor lane: clearnet is left alone

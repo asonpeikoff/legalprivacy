@@ -166,14 +166,18 @@ def verify_install() -> None:
             raise TorBrowserError(f"{rel} is not the file whose signature was verified")
 
 
-def running() -> bool:
-    """Is this copy of Tor Browser open right now? (Linux: looks at the program paths of running processes.)"""
+def running(for_people_only: bool = False) -> bool:
+    """Is this copy of Tor Browser open right now? (Linux: looks at the program paths of running processes.)
+    for_people_only: leave out the hidden ones the app drives itself for onion visits (started with -marionette), so
+    only a Tor Browser window someone is using counts."""
     marker = str(tb_dir() / "tor-browser").encode()
     try:
         for pid in os.listdir("/proc"):
             if pid.isdigit():
                 try:
-                    if marker in Path(f"/proc/{pid}/cmdline").read_bytes():
+                    cmd = Path(f"/proc/{pid}/cmdline").read_bytes()
+                    if marker in cmd and not (for_people_only and (b"-marionette" in cmd or b"-headless" in cmd
+                                                                   or b"contentproc" in cmd)):
                         return True
                 except OSError:
                     continue

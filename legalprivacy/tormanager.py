@@ -353,10 +353,22 @@ class TorManager:
         threading.Thread(target=_r, daemon=True, name="tor-switch-way").start()
         return mode
 
+    def browser_open(self) -> bool:
+        """Is Tor Browser open on this Tor right now? Sharing is only a setting: with no Tor Browser running there is
+        nothing to protect, so new identities and restarts go ahead."""
+        if not self.share_browser:
+            return False
+        try:
+            from . import torbrowser
+            return torbrowser.running(for_people_only=True)
+        except Exception:
+            return False
+
     def new_identity(self) -> bool:
         """SIGNAL NEWNYM: fresh circuits for new connections."""
-        if self.share_browser:       # it would cut off the pages you have open in Tor Browser
-            self.log.info("tor", "New identity skipped: Tor is shared with Tor Browser (use its own New Identity button).")
+        if self.browser_open():      # it would turn over the circuits under the pages you have open in Tor Browser
+            self.log.info("tor", "New identity skipped: Tor Browser is open on this Tor. Close it (or use its own "
+                                 "New Identity) so the app can fix Tor.")
             return False
         try:
             with TorControl(self.control_host, self.control_port,
@@ -386,7 +398,7 @@ class TorManager:
             "bridge_mode": self.bridge_mode, "builtin": {k: len(v) for k, v in self.builtin_bridges().items()},
             "bridge_in_use": self.bridge_in_use, "bridge_label": self.bridge_label(),
             "install_progress": self.install_progress,
-            "dns": self.dns_info(), "shared_browser": bool(self.share_browser and self.user_socks_port),
+            "dns": self.dns_info(), "shared_browser": bool(self.share_browser and self.user_socks_port and self.browser_open()),
             "supported_platform": platform_key() is not None,
             "hint": self._hint(uptime),
             **{k: self.stats.get(k) for k in ("read", "written", "circuits_built")},

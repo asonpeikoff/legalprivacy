@@ -903,8 +903,9 @@ class Controller:
         """User-initiated check: does an onion site load through Tor? Onion-only by default — proving Tor works
         for this app needs no clearnet request at all, because the noise never uses a Tor exit. The exit check
         (one clearnet request to check.torproject.org through an exit) runs only when opted in
-        (Settings → Tor exit check) or when `check_exit` is passed True. A successful onion load also clears the
-        Tor alarm: it stamps the runner's last-onion-ok, the same as a normal onion visit does."""
+        (Settings → Tor exit check) or when `check_exit` is passed True. It does NOT clear the Tor alarm: it proves
+        Tor works, not that the noise's onion visits do, and only a real onion visit by the noise ends the alarm. When
+        it works while the alarm is on, the Tor lane is given a fresh start, since then the lane is what is stuck."""
         tm = self.tor_manager()
         self.tor_test = {"running": True, "ts": time.time()}
         want_exit = self.app.get("tor_exit_check", False) if check_exit is None else bool(check_exit)
@@ -918,7 +919,8 @@ class Controller:
                 res["summary"] = "Tor isn't ready yet — start it and wait for 100%."
                 self.tor_test = res
                 return
-            proxies = {"http": f"socks5h://test:test@{tm.socks_addr}", "https": f"socks5h://test:test@{tm.socks_addr}"}
+            login = f"{random.getrandbits(48):x}:{random.getrandbits(48):x}"      # its own circuit, never a fixed login
+            proxies = {"http": f"socks5h://{login}@{tm.socks_addr}", "https": f"socks5h://{login}@{tm.socks_addr}"}
             if want_exit:
                 res["exit"] = self._tor_exit_check(tm)
             url = next(u for n, u in BUILTIN_ONION_SEEDS if n == "Tor Project")
@@ -928,15 +930,18 @@ class Controller:
                 res["onion"] = {"ok": r.status_code < 400, "status": r.status_code, "ms": round((time.time() - t0) * 1000)}
             except Exception as exc:
                 res["onion"] = {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
-            if res["onion"].get("ok"):
-                # A Tor page has loaded: the Tor alarm is off, the same as after a normal onion visit.
+            on = res["onion"]
+            if self.runner is not None:                     # listed in Requests like any other request
                 try:
-                    if self.runner is not None:
-                        self.runner.last_onion_ok = time.time()
-                        self.runner.onion_streak = 0
-                    self._keepalive._lad_reset()
+                    self.runner.adopt_hits([{"ts": time.time(), "lane": "tor", "engine": "test", "url": url,
+                                             "status": on.get("status"), "ok": bool(on.get("ok")),
+                                             "error": on.get("error"), "latency_ms": on.get("ms"),
+                                             "identity": None, "note": "Test Tor", "role": None,
+                                             "detail": "Tor test page", "on_page_s": 0}])
                 except Exception:
                     pass
+            if on.get("ok") and self.runner is not None and getattr(self.runner, "onion_streak", 0):
+                self._reset_tor_lanes()      # Tor works but the noise's onion visits fail: the lane is what's stuck
             ok = res["onion"].get("ok") and (not want_exit or res.get("exit", {}).get("ok"))
             res["summary"] = ("Tor works: onion sites load through Tor."
                               if ok and not want_exit else
@@ -2484,6 +2489,22 @@ class Controller:
             self.log.info("tor", f"Tor Project test page did not load: {str(exc)[:80]}")
         return False
 
+    def _reset_tor_lanes(self) -> None:
+        """Every Tor fix also gives the noise's Tor lane a fresh start: its hidden browser is closed (the next onion
+        visit opens a new one) and its connections get a new login. A lane stuck on a hung browser or dead connections
+        kept failing while Tor itself was fine; a test visit, which builds its own lane, worked at once."""
+        r = getattr(self, "runner", None)
+        for ln in getattr(r, "lanes", []) if r is not None else []:
+            if ln.name != "tor":
+                continue
+            try:
+                fn = getattr(ln.transport, "reconnect", None)
+                if fn is not None:
+                    fn()
+                    self.log.info("tor", "The Tor lane was given a fresh start (new browser, new connections).")
+            except Exception as exc:
+                self.log.warn("tor", f"Could not give the Tor lane a fresh start: {exc}")
+
     def _tor_trouble(self, level: int) -> None:
         """Many onion visits failed in a row. Level 1: ask Tor for fresh circuits. Level 2: restart Tor, if this app runs it.
         The noise itself carries on either way (a dead onion site is no reason to stop).
@@ -2494,6 +2515,7 @@ class Controller:
         t = self.tor
         if t is None:
             return
+        self._reset_tor_lanes()
         now = time.time()
         last_err = ""
         r = getattr(self, "runner", None)
@@ -2512,7 +2534,11 @@ class Controller:
             self.log.warn("tor", "Switching on built-in bridges: direct connections keep failing"
                                  + (" (can't reach introduction points)." if "introduction point" in last_err.lower() else "."))
             t.configured_bridge_mode = t.bridge_mode = "obfs4"
-        managed = getattr(t, "mode", "") == "managed" and not getattr(t, "share_browser", False)
+        tb_open = bool(getattr(t, "browser_open", lambda: False)())
+        managed = getattr(t, "mode", "") == "managed" and not tb_open
+        if level >= 2 and tb_open:
+            self.log.warn("tor", "Tor needs a restart, but Tor Browser is open on it: close Tor Browser so the app can "
+                                 "restart Tor.")
         if level >= 3 and managed:
             way = t.switch_way()
             self.log.warn("tor", "Nothing else worked: Tor's saved state was deleted and it is starting again "
@@ -2688,6 +2714,12 @@ class Controller:
                 return
             finally:
                 if r is not None:
+                    live = getattr(self, "runner", None)
+                    if live is not None and live is not r:      # Requests lists the test visit too, as it promises
+                        try:
+                            live.adopt_hits([dict(h, note=h.get("note") or "test visit") for h in r.hit_log])
+                        except Exception:
+                            pass
                     try:
                         r.close()
                     except Exception:

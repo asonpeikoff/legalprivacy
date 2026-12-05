@@ -1255,20 +1255,31 @@ $('#bQuit').onclick=async()=>{if(confirm('Stop everything and quit legalPrivacy?
 ['tStart','tStop','tRestart','tNym','tInstall'].forEach(id=>$('#'+id).onclick=()=>act('/api/tor/'+{tStart:'start',tStop:'stop',tRestart:'restart',tNym:'newnym',tInstall:'install'}[id]));
 
 // ---------- the alarm: while the noise is down when it should be running, the page flashes red and whines
-let alarmAudio=null,alarmMuted=false,alarmWas=false;
+let alarmAudio=null,alarmMuted=false,alarmWas=false,alarmCtx=null;
+// One audio context, unlocked by your first click or key press: browsers keep a context made later (by the poll, with
+// no click behind it) silent, which left the bar flashing with no sound.
+function alarmContext(){
+  if(!alarmCtx){try{alarmCtx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return null}}
+  if(alarmCtx.state==='suspended')alarmCtx.resume().catch(()=>{});
+  return alarmCtx}
+['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,()=>{alarmContext();alarmBlockedNote()},{capture:true,passive:true}));
+function alarmBlockedNote(){
+  const b=$('#alarmMute');if(!b||alarmMuted)return;
+  b.textContent=(alarmAudio&&alarmCtx&&alarmCtx.state!=='running')?'Click to hear the alarm':'Silence sound'}
 function alarmSound(on){
-  if(!on||alarmMuted){if(alarmAudio){const audio=alarmAudio;alarmAudio=null;try{audio.g.gain.setTargetAtTime(0,audio.c.currentTime,0.05);clearInterval(audio.t)}catch(e){}setTimeout(()=>{try{audio.c.close()}catch(e){}},200)}return}
-  if(alarmAudio)return;
-  try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();
+  if(!on||alarmMuted){if(alarmAudio){const audio=alarmAudio;alarmAudio=null;try{clearInterval(audio.t);audio.g.gain.setTargetAtTime(0,audio.c.currentTime,0.05)}catch(e){}setTimeout(()=>{try{audio.o.stop();audio.o.disconnect();audio.g.disconnect()}catch(e){}},200)}return}
+  if(alarmAudio){alarmBlockedNote();return}
+  const c=alarmContext();if(!c)return;
+  try{const o=c.createOscillator(),g=c.createGain();
     o.type='sawtooth';o.frequency.value=700;g.gain.value=0;o.connect(g).connect(c.destination);o.start();
     const whine=()=>{const t=c.currentTime;o.frequency.setValueAtTime(650,t);o.frequency.linearRampToValueAtTime(1150,t+0.7);
-      o.frequency.linearRampToValueAtTime(650,t+1.4);g.gain.setValueAtTime(0.0001,t);g.gain.linearRampToValueAtTime(0.06,t+0.1);
-      g.gain.setValueAtTime(0.06,t+1.3);g.gain.linearRampToValueAtTime(0.0001,t+1.45)};
-    whine();alarmAudio={c,o,g,t:setInterval(whine,2200)};if(c.state==='suspended')c.resume().catch(()=>{})}catch(e){}
+      o.frequency.linearRampToValueAtTime(650,t+1.4);g.gain.setValueAtTime(0.0001,t);g.gain.linearRampToValueAtTime(0.12,t+0.1);
+      g.gain.setValueAtTime(0.12,t+1.3);g.gain.linearRampToValueAtTime(0.0001,t+1.45)};
+    whine();alarmAudio={c,o,g,t:setInterval(whine,2200)}}catch(e){}
+  alarmBlockedNote()
 }
 $('#alarmOff').onclick=async()=>{try{await api('/api/app',{alarm:false});alarmSound(false);toast('Alarm off. Turn it back on in Settings > General.');poll()}catch(e){toast(e.message,1)}};
 $('#alarmMute').onclick=()=>{alarmMuted=true;alarmSound(false);$('#alarmMute').textContent='Sound silenced'};
-document.addEventListener('click',()=>{if(alarmAudio&&alarmAudio.c.state==='suspended')alarmAudio.c.resume().catch(()=>{})},true);
 function renderAlarm(s){
   const a=s&&s.alarm,bar=$('#alarmBar');bar.hidden=!a;document.body.classList.toggle('alarming',!!a);
   if(a){const why=(a.reason||'The noise is not running.').replace(/\.$/,'');

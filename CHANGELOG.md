@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Tor recovery really runs now, the alarm makes a sound, and the relay is no longer stopped by the app itself.**
+  "Share Tor with Tor Browser" is on by default, and it made every new identity "skipped" and every restart refused,
+  even with no Tor Browser open, so the whole recovery ladder did nothing and the alarm stayed on. Now only a Tor
+  Browser window someone is actually using (not the hidden one the app drives for onion visits) holds back a new
+  identity or restart, and the log says to close it. Every Tor fix also gives the noise's Tor lane a fresh start (new
+  hidden browser, new connections): Tor could be fine while the lane was stuck. Restarting the app's Tor no longer
+  stops the app's own relay as if it were left over from an earlier run (that was the "relay stopped on its own, exit
+  code 0"). Test Tor no longer switches the Tor alarm off (it proves Tor works, not that the noise's onion visits do),
+  uses a random login instead of a fixed one, gives a stuck Tor lane a fresh start, and is listed in Requests, as are
+  test visits. The web alarm unlocks its sound on your first click (browsers kept it silent before), and the desktop
+  app plays the system alarm sound instead of the Tk bell, which is silent on most Linux desktops. DNS lookups in the
+  "Now" box show the name instead of dns://server/name.
+
 - **Review fixes: the last fixed delays in recovery are random too, and bridges are no longer skipped.** A failed Tor test page after a restart was retried exactly 60 s later; Tor's reconnect waits (2 s, then 30 s doubling) were exact; the "at most one fix" gaps after onion failures (5 min) and directory-lookup failures (90 s) were exact. Each is now a centre with its own random draw (0.6 to 1.5 times). When the app switches built-in bridges on by itself it now restarts Tor on them, instead of skipping straight past them to the next way of connecting. The scheduler's reaction to a failed Tor visit (retry 80% of the time, sometimes a new identity first) now runs through `core_logic.patience`, so the R twin describes the code that actually runs.
 
 - **Tor that says "connected" but has no circuits is now caught.** Once Tor is ready, the watchdog watches its circuit count: after about 90 seconds with none it asks for a new identity, and about 20 seconds after that it starts Tor over by the next way of connecting. Both waits are drawn at random around those centres, not fixed (the rule is `post_ready_step` in `core_logic.py`, with its R twin). Tor warnings about the proxy, handshake, SOCKS, circuits or streams after it is ready are counted too. (From #237, merged with the new rules; #240's old-glibc build change is merged as well.)
