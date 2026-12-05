@@ -675,7 +675,8 @@ def test_visit_text(t: dict | None) -> tuple[str, str]:
     """(tone, text) for the result of "Send a test visit": what was visited and whether it worked, and why not."""
     t = t or {}
     if t.get("state") == "running":
-        return "info", "Sending a test visit…"
+        word = {"tor": "Tor", "clearnet": "clearnet"}.get(t.get("lane") or "", "")
+        return "info", f"Sending a {word + ' ' if word else ''}test visit…"
     if t.get("state") != "done":
         return "off", ""
     url = t.get("url") or ""

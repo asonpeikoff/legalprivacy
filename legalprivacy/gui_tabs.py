@@ -82,10 +82,14 @@ class DashboardTab(Tab):
         self.max_banner = Banner(head, "", "warn", host=head)
         self.max_banner.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.max_banner.grid_remove()
-        self.b_test = app.btn(qa, "Send a test visit", "play", "secondary", self.test_hit,
-                              "Sends one noise request right now and says here whether it worked (and why not). It is "
-                              "listed in Requests too.")
+        self.b_test = app.btn(qa, "Send a test visit (clearnet)", "play", "secondary", lambda: self.test_hit("clearnet"),
+                              "Sends one clearnet noise request right now and says here whether it worked (and why not). "
+                              "It is listed in Requests too.")
         self.b_test.pack(side="left", padx=(0, 6))
+        self.b_test_tor = app.btn(qa, "Send a test visit (Tor)", "play", "secondary", lambda: self.test_hit("tor"),
+                                  "Sends one onion noise request through Tor right now and says here whether it worked "
+                                  "(and why not). It is listed in Requests too.")
+        self.b_test_tor.pack(side="left", padx=(0, 6))
         self.b_upd = app.btn(qa, "Check for updates", "refresh", "secondary", self.check_updates,
                              "Asks GitHub whether a newer legalPrivacy is out. Sends nothing about you and installs nothing.")
         self.b_upd.pack(side="left")
@@ -338,8 +342,9 @@ class DashboardTab(Tab):
         else:
             self.b_upd_install.pack_forget()
 
-    def test_hit(self) -> None:
-        self.b_test.state(["disabled"])
+    def test_hit(self, lane: str = "clearnet") -> None:
+        for b in (self.b_test, self.b_test_tor):
+            b.state(["disabled"])
 
         def done(t):
             self._test_id = int(t.get("id") or 0)
@@ -347,9 +352,10 @@ class DashboardTab(Tab):
             self._watch_test(time.time())
 
         def error(exc):
-            self.b_test.state(["!disabled"])
+            for b in (self.b_test, self.b_test_tor):
+                b.state(["!disabled"])
             self._show_test({"state": "done", "ok": False, "why": f"the app did not answer: {exc}"})
-        self.app.work(self.app.ctl.test_once, done=done, error=error)
+        self.app.work(lambda: self.app.ctl.test_once(lane), done=done, error=error)
 
     def _watch_test(self, t0: float) -> None:
         """Ask once a second how the test visit went, and show it here (never blocks the window)."""
@@ -359,8 +365,12 @@ class DashboardTab(Tab):
             if t.get("state") == "running" and time.time() - t0 < 200:
                 self.after(1000, lambda: self._watch_test(t0))
             else:
-                self.b_test.state(["!disabled"])
-        self.app.work(self.app.ctl.test_state, done=done, error=lambda _e: self.b_test.state(["!disabled"]))
+                for b in (self.b_test, self.b_test_tor):
+                    b.state(["!disabled"])
+        def on_error(_e):
+            for b in (self.b_test, self.b_test_tor):
+                b.state(["!disabled"])
+        self.app.work(self.app.ctl.test_state, done=done, error=on_error)
 
     def _show_test(self, t: dict) -> None:
         tone, text = L.test_visit_text(t)
@@ -693,8 +703,20 @@ class TorTab(Tab):
         self.kv.pack(fill="x")
         grid_cards(top, [sc, dc], 2)
 
+        # The Tor log sits right under the Status graph, so what Tor is doing while it connects is visible
+        # without scrolling past the controls.
+        lg = Card(f, app, "Tor log", "log")
+        lg.grid(row=2, column=0, sticky="ew", pady=(0, GAP))
+        lg.note("↓ Newest first — oldest at the bottom", pady=(0, 2))
+        self.log = tk.Text(lg.body, height=8, wrap="none", state="disabled", relief="flat", borderwidth=0, highlightthickness=1,
+                           font=app.fonts["mono"], padx=8, pady=6)
+        self.log.pack(fill="x")
+        app.btn(lg.body, "Clear", None, "ghost", self.clear_log, "Empty this box so you can see only what comes next").pack(anchor="e", pady=(4, 0))
+        app.text_widgets.append(self.log)
+        self.log_last = 0
+
         cc = Card(f, app, "Control", "power" if False else "play")
-        cc.grid(row=2, column=0, sticky="ew", pady=(0, GAP))
+        cc.grid(row=3, column=0, sticky="ew", pady=(0, GAP))
         r = cc.row()
         self.b_start = app.btn(r, "Start Tor", "play", "tor", lambda: self.act("start"))
         self.b_stop = app.btn(r, "Stop Tor", "stop", "secondary", lambda: self.act("stop"))
@@ -749,7 +771,7 @@ class TorTab(Tab):
                        "relay-avoid list and bridges apply to Tor Browser too; (3) Tor Browser's own connection screens are "
                        "replaced by this tab; (4) Tor Browser's own New Identity resets the noise circuits too. Turning it "
                        "on restarts this app's Tor.")
-        tb.grid(row=3, column=0, sticky="ew", pady=(0, GAP))
+        tb.grid(row=4, column=0, sticky="ew", pady=(0, GAP))
         r = tb.row()
         self.b_tb_open = app.btn(r, "Open Tor Browser", "play", "tor", self.tb_open,
                                  "Opens the official Tor Browser (installing it first if needed).")
@@ -775,7 +797,7 @@ class TorTab(Tab):
         self.circ.pack(fill="x")
 
         mid = ttk.Frame(f)
-        mid.grid(row=4, column=0, sticky="ew")
+        mid.grid(row=5, column=0, sticky="ew")
         sd = Card(mid, app, "Onion seed sites")
         sd.note("One onion address per line. The recommended list is filled in; add, remove or edit freely. Every address "
                 "is checked offline before use.")
@@ -806,17 +828,8 @@ class TorTab(Tab):
         self.bridge_now = bd.note("", pady=(2, 0))
         grid_cards(mid, [sd, bd], 2)
 
-        self._build_relay(f, 5)
+        self._build_relay(f, 6)
 
-        lg = Card(f, app, "Tor log", "log")
-        lg.grid(row=6, column=0, sticky="ew", pady=(0, GAP))
-        lg.note("↓ Newest first — oldest at the bottom", pady=(0, 2))
-        self.log = tk.Text(lg.body, height=8, wrap="none", state="disabled", relief="flat", borderwidth=0, highlightthickness=1,
-                           font=app.fonts["mono"], padx=8, pady=6)
-        self.log.pack(fill="x")
-        app.btn(lg.body, "Clear", None, "ghost", self.clear_log, "Empty this box so you can see only what comes next").pack(anchor="e", pady=(4, 0))
-        app.text_widgets.append(self.log)
-        self.log_last = 0
         self._build_dns(f, 7)                              # last on purpose: advanced, not recommended
         ob = Card(f, app, "Advanced: real Tor Browser for onion visits", "web")
         ob.grid(row=8, column=0, sticky="ew", pady=(0, GAP))

@@ -462,7 +462,8 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
       <span class="sp"></span>
       <button id="qMax" aria-pressed="false" title="One press: the most noise your settings allow, steady every hour. Press again to go back to your own settings.">Max traffic</button>
       <button id="qUpd" title="Asks GitHub whether a newer legalPrivacy is out. Sends nothing about you and installs nothing.">Check for updates</button>
-      <button id="bTest" title="Sends one noise request right now and says here whether it worked (and why not). It is listed in Requests too.">Send a test visit</button>
+      <button id="bTestClear" title="Sends one clearnet noise request right now and says here whether it worked (and why not). It is listed in Requests too.">Send a test visit (clearnet)</button>
+      <button id="bTestTor" title="Sends one onion noise request through Tor right now and says here whether it worked (and why not). It is listed in Requests too.">Send a test visit (Tor)</button>
     </div>
     <div class="note small" id="qTestTx" role="status" aria-live="polite" hidden></div>
     <div class="note warn small" id="qMaxTx" hidden></div>
@@ -524,6 +525,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-tor"/></svg>Status</h3><div class="big" id="tState">—</div><div class="bar tor" style="margin:8px 0"><i id="tBar" style="width:0"></i></div><div class="small mute" id="tSum"></div></div>
     <div class="card"><h3>Details</h3><div class="kv" id="tKv"></div></div>
   </div>
+  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Tor log <span class="pill">↓ Newest first</span><button id="tLogClear" class="ghost" style="float:right;font-size:12px" title="Empty this box so you can see only what comes next">Clear</button></h3><div class="scroll" style="max-height:260px"><div id="tLog" class="logbox"></div><div class="small mute" style="text-align:center">· oldest ·</div></div></div>
   <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-power"/></svg>Control</h3>
     <div class="row">
       <button id="tStart" class="torb"><svg class="ic sm" aria-hidden="true"><use href="#i-play"/></svg>Start Tor</button>
@@ -611,7 +613,6 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
       <p><b>Windows:</b> allow the port in Windows Defender Firewall (Inbound Rules). <b>macOS:</b> if the firewall is on, allow incoming connections for the Tor program. <b>Linux:</b> allow the TCP port in your firewall (ufw, firewalld or nftables).</p>
       <p>The status shows "reachable" only after Tor itself tests the port from outside, which can take a while for a new relay. See the Tor Project's relay documentation: <a href="https://community.torproject.org/relay/" target="_blank" rel="noopener">community.torproject.org/relay</a>.</p></div></details>
   </div>
-  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Tor log <span class="pill">↓ Newest first</span><button id="tLogClear" class="ghost" style="float:right;font-size:12px" title="Empty this box so you can see only what comes next">Clear</button></h3><div class="scroll" style="max-height:260px"><div id="tLog" class="logbox"></div><div class="small mute" style="text-align:center">· oldest ·</div></div></div>
   <div class="card mute" id="dnsCard"><details><summary class="small">Advanced, not recommended: use Tor to look up ordinary website names for other programs</summary><h3><svg class="ic" aria-hidden="true"><use href="#i-wave"/></svg>Tor as a name resolver for other programs <details class="why"><summary>ⓘ</summary><div><b>This is not about .onion addresses</b>: those need no DNS lookup and are always handled inside Tor, whatever you set here. This is only for ordinary website names such as example.com, asked by other programs on this computer. Tor can answer DNS lookups on a local port. Names are looked up by Tor <b>exit relays</b>, so this is a deliberate, narrow use of exits for DNS only. It does not change the Tor lane for noise, which stays onion-only. Only A (IPv4), AAAA (IPv6) and PTR (reverse) lookups work; other kinds, such as MX or TXT, are not handled.</div></details></h3>
     <label class="chk"><input type="checkbox" id="dnsOn"><span><b>Answer ordinary (clearnet) website-name lookups through Tor exit relays</b> <span class="mute">(off by default and <b>not recommended</b>: slower, and it puts your name lookups in the hands of exit relays. Turning it on asks you to type that you understand. The noise never uses it. Needs the Tor that legalPrivacy manages)</span></span></label>
     <div id="dnsBody" style="display:none">
@@ -1236,18 +1237,20 @@ $('#sResetAll').onclick=()=>{if(window.confirm('Reset ALL settings to their defa
 $('#qDefSave').onclick=()=>api('/api/defaults/save',{}).then(()=>toast('Saved. My settings will bring these back.')).catch(e=>toast(e.message,1));
 $('#qDefMine').onclick=()=>api('/api/defaults/mine',{}).then(()=>afterDefaults('Your saved settings applied')).catch(e=>toast(e.message,1));
 const LANE_TXT={clearnet:'Web (browser)','clearnet-plain':'Web (plain)',tor:'Onion (Tor)'};
-function testText(t){t=t||{};if(t.state==='running')return['info','Sending a test visit…'];if(t.state!=='done')return['',''];
+function testText(t){t=t||{};if(t.state==='running')return['info','Sending a '+(t.lane==='tor'?'Tor ':t.lane==='clearnet'?'clearnet ':'')+'test visit…'];if(t.state!=='done')return['',''];
   const u=t.url||'',sh=u.length>80?u.slice(0,79)+'…':u;
   const what=!u?'':t.engine==='dns'?'a name lookup of '+u:t.site?`${t.site} (${sh})`:sh;
   const how=[t.lane?(LANE_TXT[t.lane]||t.lane):'',t.engine||'',t.latency_ms?Math.round(t.latency_ms)+' ms':''].filter(Boolean).join(', ');
   if(t.ok)return['ok',`✓ Test visit worked: ${what}${how?` (${how})`:''}. It is listed in Requests.`];
   return['bad',`${what?'✗ Test visit failed: '+what:'✗ Test visit failed'}. Why: ${t.why||'no reason was given'}.`]}
 function testShow(t){const [tone,tx]=testText(t),el=$('#qTestTx');el.hidden=!tx;el.textContent=tone==='bad'?tx.replace(/^✗ /,''):tx;el.className='note small'+(tone?' '+tone:'')}
-$('#bTest').onclick=async()=>{const b=$('#bTest');b.disabled=true;
-  try{let t=await api('/api/test',{});testShow(t);const id=t.id,t0=Date.now();
+async function sendTest(lane,btn){btn.disabled=true;
+  try{let t=await api('/api/test',{lane});testShow(t);const id=t.id,t0=Date.now();
     while(t.state==='running'&&Date.now()-t0<200000){await new Promise(r=>setTimeout(r,1000));t=await api('/api/test');if(t.id!==id&&t.state!=='running')break;testShow(t)}
   }catch(e){testShow({state:'done',ok:false,why:'the app did not answer: '+e.message})}
-  b.disabled=false};
+  btn.disabled=false}
+$('#bTestClear').onclick=()=>sendTest('clearnet',$('#bTestClear'));
+$('#bTestTor').onclick=()=>sendTest('tor',$('#bTestTor'));
 $('#bQuit').onclick=async()=>{if(confirm('Stop everything and quit legalPrivacy?')){try{await api('/api/shutdown',{})}catch(e){}document.body.innerHTML='<main><div class="card"><h2>legalPrivacy has quit.</h2><p>You can close this tab.</p></div></main>'}};
 ['tStart','tStop','tRestart','tNym','tInstall'].forEach(id=>$('#'+id).onclick=()=>act('/api/tor/'+{tStart:'start',tStop:'stop',tRestart:'restart',tNym:'newnym',tInstall:'install'}[id]));
 

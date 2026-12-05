@@ -1,7 +1,10 @@
 """Send a test visit: the answer (what was visited, worked or not, and why not) shows on the same screen (offline)."""
 import time
 
+import pytest
+
 from legalprivacy import gui_logic as L
+from legalprivacy.config import ConfigError
 from legalprivacy.controller import Controller, failure_reason
 from legalprivacy.transports import HitResult
 
@@ -37,9 +40,10 @@ def _wait(c):
     return t
 
 
-def _run(c, runner, monkeypatch):
+def _run(c, runner, monkeypatch, lane="clearnet", factory=None):
     """The test visit runs in its own throwaway runner (built by test_once), never on the live noise
-    runner: `live` stands in for the running noise, and must not be touched at all."""
+    runner: `live` stands in for the running noise, and must not be touched at all. `factory`, when given,
+    builds the throwaway runner instead of the ready-made `runner`, so the test can see what it was built with."""
     live = FakeRunner(sent=False)
     live.calls = 0
 
@@ -50,9 +54,9 @@ def _run(c, runner, monkeypatch):
     live.run_once = _counting_run_once
     with monkeypatch.context() as m:
         m.setattr(Controller, "running", property(lambda self: True))
-        m.setattr("legalprivacy.controller.Runner", lambda *args, **kwargs: runner)
+        m.setattr("legalprivacy.controller.Runner", factory or (lambda *args, **kwargs: runner))
         c.runner = live
-        first = c.test_once()
+        first = c.test_once(lane)
         assert first["state"] in ("running", "done")
         out = _wait(c)
     c.runner = None
@@ -80,6 +84,62 @@ def test_a_visit_that_failed_says_why(tmp_path, monkeypatch):
     t = _run(c, FakeRunner({"ok": False, "url": "http://x.onion/", "lane": "tor", "engine": "onion",
                             "status": None, "error": "site offline (common for .onion sites; skipped for a while)"}), monkeypatch)
     assert t["why"].startswith("site offline")
+
+
+def test_a_tor_test_visit_only_uses_the_tor_lane(tmp_path, monkeypatch):
+    c = _ctl(tmp_path, monkeypatch)
+    seen: dict = {}
+
+    class CapRunner(FakeRunner):
+        def __init__(self, *args, **kwargs):
+            seen["lanes"] = kwargs.get("lanes", [])
+            super().__init__(fill={"ok": True, "url": "http://x.onion/", "lane": "tor", "engine": "onion",
+                                   "status": 200, "latency_ms": 100.0})
+
+    t = _run(c, None, monkeypatch, lane="tor", factory=CapRunner)
+    assert t["ok"] and t["lane"] == "tor"
+    assert seen["lanes"] and all(l.name == "tor" for l in seen["lanes"])
+
+
+def test_a_clearnet_test_visit_only_uses_the_clearnet_lane(tmp_path, monkeypatch):
+    c = _ctl(tmp_path, monkeypatch)
+    seen: dict = {}
+
+    class CapRunner(FakeRunner):
+        def __init__(self, *args, **kwargs):
+            seen["lanes"] = kwargs.get("lanes", [])
+            super().__init__(fill={"ok": True, "url": "https://example.org/a", "lane": "clearnet",
+                                   "engine": "crawl", "status": 200, "latency_ms": 100.0})
+
+    t = _run(c, None, monkeypatch, lane="clearnet", factory=CapRunner)
+    assert t["ok"] and t["lane"] == "clearnet"
+    assert seen["lanes"] and all(l.name == "clearnet" for l in seen["lanes"])
+
+
+def test_a_test_visit_for_a_lane_that_is_off_says_which_switch_is_off(tmp_path, monkeypatch):
+    c = _ctl(tmp_path, monkeypatch)
+    c.profile.transports["tor"].enabled = False
+    t = _run(c, FakeRunner(), monkeypatch, lane="tor")
+    assert not t["ok"] and t["why"].startswith("Tor is off")
+    c.profile.transports["tor"].enabled = True
+    c.profile.transports["tor"].onion = False
+    t = _run(c, FakeRunner(), monkeypatch, lane="tor")
+    assert not t["ok"] and "Onion sites are off" in t["why"] and "Tor tab" in t["why"]
+    c.profile.transports["clearnet"].enabled = False
+    t = _run(c, FakeRunner(), monkeypatch, lane="clearnet")
+    assert not t["ok"] and t["why"].startswith("Clearnet noise is off")
+
+
+def test_an_unknown_lane_is_refused_in_plain_words(tmp_path, monkeypatch):
+    c = _ctl(tmp_path, monkeypatch)
+    with pytest.raises(ConfigError, match="can only test clearnet or Tor"):
+        c.test_once("browser")
+
+
+def test_the_running_test_visit_names_its_lane():
+    assert L.test_visit_text({"state": "running", "lane": "tor"}) == ("info", "Sending a Tor test visit…")
+    assert L.test_visit_text({"state": "running", "lane": "clearnet"}) == ("info", "Sending a clearnet test visit…")
+    assert L.test_visit_text({"state": "running"}) == ("info", "Sending a test visit…")
 
 
 def test_nothing_sent_and_a_crash_are_both_explained(tmp_path, monkeypatch):
