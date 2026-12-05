@@ -68,6 +68,12 @@ class TransportConfig:
     """
     enabled: bool = True
     proxy: str | None = None          # clearnet: http:// or socks5:// URL
+    packet_shaping: bool = False      # clearnet: route plain-lane visits through the local shaping proxy
+                                      # (packetshaper.py: pad / fragment / delay the bytes on the wire, so a
+                                      # packet-level observer sees less). Off by default; experimental.
+    packet_shaping_mode: str = "block"  # pad | block | fragment (block: hold and release in blocks with gaps)
+    packet_block_bytes: int = 1024    # shaping block size in bytes (256 or more)
+    packet_shaping_port: int = 0      # local shaping-proxy port (0 = pick a free one)
     browser: str = "auto"             # clearnet: auto | on | off — drive a real browser like a person
     browser_window: str = "hidden"    # clearnet: hidden (default) | offscreen (a real window placed off-screen,
                                       # only where the system allows it) | visible (watch it work)
@@ -122,6 +128,19 @@ class TransportConfig:
                                   "'obfs4 192.0.2.1:443 FINGERPRINT cert=… iat-mode=0'); paste one bridge per line")
         if self.identities_per_circuit < 1:
             raise ConfigError(f"transport '{name}': identities_per_circuit >= 1")
+        if name == "clearnet":
+            from .packetshaper import MIN_BLOCK_BYTES, MODES
+            if self.packet_shaping_mode not in MODES:
+                raise ConfigError(f"transport '{name}': packet_shaping_mode must be one of "
+                                  f"{', '.join(MODES)}")
+            if self.packet_block_bytes < MIN_BLOCK_BYTES:
+                raise ConfigError(f"transport '{name}': packet_block_bytes must be {MIN_BLOCK_BYTES} or more")
+            if self.packet_shaping_port < 0 or self.packet_shaping_port > 65535:
+                raise ConfigError(f"transport '{name}': packet_shaping_port must be 0 (pick a free one) "
+                                  "or a port number")
+            if 0 < self.packet_shaping_port < 1024:
+                raise ConfigError(f"transport '{name}': packet_shaping_port below 1024 needs administrator "
+                                  "rights; use 0 to pick a free one")
         if name == "tor":
             from .tordns import TorDnsError, validate_dns
             try:
