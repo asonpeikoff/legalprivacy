@@ -609,6 +609,7 @@ help keep it going:
 ## Credits
 
 - Tor, the Tor Expert Bundle and its pluggable transports are the work of the [Tor Project](https://www.torproject.org).
+- *Named after the blog [Legalizing Privacy](https://legalizingprivacy.substack.com) by Amy Peikoff.*
 
 ## Development
 
