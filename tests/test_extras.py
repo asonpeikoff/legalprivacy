@@ -170,17 +170,36 @@ def test_netwatch_rate_excludes_our_own_bytes_and_tracks_idle():
     assert total_bytes() is None or total_bytes() >= 0     # real counters readable here (or unknown)
 
 
-def test_backoff_pauses_while_busy():
-    r = _runner({"activity": "backoff", "busy_kbps": 100})
-    from legalprivacy.netwatch import NetWatch
+def test_balancer_keeps_the_total_steady():
+    from legalprivacy.netwatch import Balancer
+    b = Balancer(alpha=1.0)
+    assert b.update(0, 200) == 0.0 and b.full == 200        # you idle: full noise
+    assert abs(b.update(150, 200) - 0.75) < 1e-6           # you start using 150: skip 3/4 of noise turns
+    skip = b.update(150, 50)                                # noise now at a quarter: 150 yours + 50 noise = 200
+    assert abs(b.full - 200) < 1e-6 and abs(skip - 0.75) < 1e-6
+    assert b.update(500, 0) == 1.0                          # more than the total: no noise at all
+
+
+def test_balance_skips_turns_while_you_are_busy():
+    r = _runner({"activity": "balance"})
+    from legalprivacy.netwatch import Balancer, NetWatch
     nw = NetWatch(reader=lambda: 0)
-    nw.rate_kbps = 900.0
-    r._netwatch, r._nw_next, r._nw_bytes, r._nw_said = nw, 1e18, 0, ""
+    bal = Balancer()
+    bal.skip = 1.0
+    r._netwatch, r._nw_next, r._nw_bytes, r._nw_said, r._balancer, r._nw_at = nw, 1e18, 0, "", bal, 0.0
     slept = []
     r.sleep_fn = slept.append
-    assert r._activity_says_wait() and slept == [30.0]
-    nw.rate_kbps = 5.0
+    assert r._activity_says_wait() and len(slept) == 1
+    bal.skip = 0.0
     assert not r._activity_says_wait()
+
+
+def test_old_activity_choices_become_balance():
+    from legalprivacy.config import ExtrasConfig
+    for old in ("follow", "backoff"):
+        ex = ExtrasConfig(activity=old)
+        ex.validate()
+        assert ex.activity == "balance"
 
 
 def test_estimate_and_privacy_check_have_the_expected_shape():
@@ -277,7 +296,7 @@ def test_offline_onion_sites_are_quiet_and_rested():
     r._onion_seen_dead(url)
     assert not r._onion_is_dead(url)                           # one miss: try again later
     r._onion_seen_dead(url)
-    assert r._onion_is_dead(url)                               # two misses: rest it for hours
+    assert r._onion_is_dead(url)                               # two misses: rest it for an hour or two
 
 
 def test_login_walls_are_recognised_but_public_pages_are_not():
@@ -391,6 +410,7 @@ def test_sites_are_no_longer_skipped_for_being_non_english():
 
 def test_a_page_in_another_language_is_now_read_like_any_other():
     r = _runner({}, probe=lambda *a: HitResult(200, '<html lang="fr"><a href="/x">x</a></html>'))
+    r.rng = random.Random(7)          # seeded: unseeded, about 1 run in 100 drew no website visit at all in 40 steps
     for l in r.lanes:
         for e in l.engines:
             l.budgets[e].per_day, l.budgets[e].spent = 10, 0
@@ -478,3 +498,46 @@ def test_duckduckgo_is_the_main_engine_with_a_little_google_and_the_rest_unless_
     finally:
         engines._ENGINE_HITS.clear()
         engines.configure_search({})
+
+
+def test_bookmarks_theme_is_public_pages_only_and_the_default_mix_still_sums_to_one():
+    from legalprivacy.interests import CATEGORIES, PERSONAS
+    sites = CATEGORIES["Bookmarks"]["sites"]
+    assert "www.parler.com" in sites and max(sites, key=sites.get) == "www.parler.com"     # bookmarked four times
+    for s in sites:
+        assert not any(w in s.lower() for w in ("login", "signin", "sign-in", "account", "admin", "portal", "console", "drive.google"))
+    mix = PERSONAS["Default mix"]
+    assert "Bookmarks" in mix and abs(sum(mix.values()) - 1.0) < 1e-9
+
+
+def test_a_failed_onion_site_is_retried_four_times_out_of_five_then_rested_an_hour_or_two():
+    """The retry rule: a failed onion site is tried once more 80% of the time (a random draw, never every time);
+    if it fails twice in a row it is left alone for an hour or two — never longer, never past the session."""
+    import time as _t
+    r = _runner({})
+    lane = next(ln for ln in r.lanes if ln.name == "tor")
+    url = "http://" + "b" * 56 + ".onion/"
+    target = type("T", (), {"url": url})()
+    fails = HitResult(None, error="SOCKS error: Host unreachable")
+    retried = 0
+    for seed in range(200):
+        r.rng = random.Random(seed)
+        lane.__dict__.pop("onion_retry", None)
+        r.__dict__.pop("_tor_state", None)
+        r._tor_patience(lane, "onion", target, fails)
+        if lane.__dict__.get("onion_retry"):
+            retried += 1
+    assert 0.70 < retried / 200 < 0.90                         # about 80%, not always and not rarely
+    # Two failures in a row: rested for an hour or two, and no longer than a session (two hours at most).
+    r._onion_seen_dead(url)
+    assert not r._onion_is_dead(url)                           # one miss: still tryable
+    t0 = _t.time()
+    r._onion_seen_dead(url)
+    assert r._onion_is_dead(url)
+    dead = r._dead_sites()
+    rest_s = dead[url.split("/")[2]][1] - t0
+    assert 3600 <= rest_s <= 7200 + 5
+    # While it is resting, no retry is scheduled for it.
+    lane.__dict__.pop("onion_retry", None)
+    r._tor_patience(lane, "onion", target, fails)
+    assert not lane.__dict__.get("onion_retry")

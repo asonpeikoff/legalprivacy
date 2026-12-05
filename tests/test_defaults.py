@@ -1,7 +1,7 @@
 from pathlib import Path
 import pytest
 
-from legalprivacy.config import ConfigError
+from legalprivacy.config import ConfigError, Profile
 from legalprivacy.controller import Controller
 
 
@@ -74,7 +74,7 @@ def test_default_avoid_list_is_the_us_and_there_is_no_governmental_name_filter()
     assert not (Path(legalprivacy.__file__).parent / "relayfilter.py").exists()
 
 
-def test_dns_defaults_lean_on_normal_dns_and_do_more_lookups():
+def test_dns_defaults_to_the_secure_resolvers_and_do_more_lookups():
     from legalprivacy.config import Profile
     p = Profile(name="d")
     assert p.dns.mode == "secure" and p.dns.encrypted and p.dns.system_share == 0.85
@@ -134,24 +134,37 @@ def test_launcher_prints_the_dashboard_link_and_the_start_script_can_install_a_s
     assert capsys.readouterr().out.startswith("http://127.0.0.1:9000/?t=")
     import pathlib
     sh = (pathlib.Path(__file__).resolve().parent.parent / "start-legalprivacy.sh").read_text()
-    assert "--service" in sh and "--uninstall-service" in sh and "systemctl --user" in sh
-    assert "ExecStart=$DIR/.venv/bin/python -m legalprivacy --no-browser" in sh and "NoNewPrivileges=true" in sh
+    assert "--service" in sh and "--uninstall-service" in sh and "--update" in sh
+    assert 'ExecStart=$BASH_BIN "$DIR/start-legalprivacy.sh" --run-service' in sh and "NoNewPrivileges=true" in sh
+    assert "User=$ME" in sh and "/etc/systemd/system/legalprivacy.service" in sh and "WantedBy=multi-user.target" in sh
+    assert "org.freedesktop.systemd1.manage-units" in sh and 'action.lookup("unit") == "legalprivacy.service"' in sh
+    assert "exec .venv/bin/python -m legalprivacy --no-browser" in sh.split("--run-service)", 1)[1].split(";;", 1)[0]
+    assert "XDG_RUNTIME_DIR" in sh and "DBUS_SESSION_BUS_ADDRESS" in sh           # systemctl --user from a bare shell
+    svc = sh.split("install_service() {", 1)[1].split("\n}\n", 1)[0]
+    assert "systemctl restart legalprivacy.service" in svc and "show_url" in svc     # it restarts and prints the link
+    upd = sh.split("  --update)", 1)[1].split(";;", 1)[0]
+    assert upd.index("pull --ff-only") < upd.index("--service")
+    assert "URL=$(public_url)" in upd and "GIT_TERMINAL_PROMPT=0" in upd                 # never a login
+    assert 'echo "https://github.com/${u#git@github.com:}"' in sh
 
 
-def test_health_strongly_recommends_bridges_and_tor_dns_with_one_click_fixes(tmp_path, monkeypatch):
-    from legalprivacy.controller import Controller
+def test_health_recommends_bridges_but_never_tor_dns(tmp_path, monkeypatch):
+    from legalprivacy.controller import TOR_DNS_ACK, Controller
     monkeypatch.setenv("HOME", str(tmp_path))
     c = Controller(str(tmp_path / "p.yaml"))
-    c.apply_config({"transports": {"tor": {"enabled": True}}})
+    c.apply_config({"transports": {"tor": {"enabled": True, "bridge_mode": "off"}}})      # the old defaults
     by = {x["name"]: x for x in c.doctor()}
     br, dn = by["Tor bridges"], by["Tor DNS (ordinary sites)"]
     assert br["status"] == "warn" and "Strongly recommended" in br["detail"] and br["fix"]["config"]["transports"]["tor"]["bridge_mode"] == "obfs4"
-    assert dn["status"] == "warn" and dn["fix"]["config"]["transports"]["tor"]["dns_port"] > 0
+    assert dn["status"] == "ok" and not dn.get("fix") and "encrypted DNS" in dn["detail"]   # off is right; no nudge
     assert by["Your own DNS"]["status"] == "info"
     c.apply_config(br["fix"]["config"])
-    c.apply_config(dn["fix"]["config"])
+    c.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": TOR_DNS_ACK}}})
     by = {x["name"]: x for x in c.doctor()}
-    assert by["Tor bridges"]["status"] == "ok" and by["Tor DNS (ordinary sites)"]["status"] == "ok"
+    dn = by["Tor DNS (ordinary sites)"]
+    assert by["Tor bridges"]["status"] == "ok" and dn["status"] == "warn"
+    c.apply_config(dn["fix"]["config"])                                               # its fix turns it off
+    assert c.profile.transports["tor"].dns_port == 0
     c.apply_config({"transports": {"tor": {"enabled": False}}})
     off = {x["name"]: x for x in c.doctor()}["Tor"]
     assert off["fix"]["config"]["transports"]["tor"]["enabled"] is True              # without Tor, the fix is to switch it on
@@ -193,3 +206,34 @@ def test_health_offers_to_restore_the_recommended_behaviour_switches_and_nothing
     c.profile.extras.persona = "Data scientist"           # a persona choice is not a behaviour switch
     row = next(r for r in c.doctor() if r["name"] == "Recommended settings")
     assert row["status"] == "warn" and row["fix"]["config"] == {"extras": {"multi_tab": True}}
+
+
+def test_old_defaults_move_to_tor_on_with_obfs4_once():
+    from legalprivacy.controller import move_old_defaults_v5
+    p = Profile(name="old")
+    tor = p.transports["tor"]
+    tor.enabled, tor.bridge_mode = False, "off"
+    assert move_old_defaults_v5(p) == ["Tor: on", "Tor bridges: built-in obfs4"]
+    assert tor.enabled is True and tor.bridge_mode == "obfs4"
+    tor.bridge_mode = "snowflake"                       # a bridge you chose is left alone
+    assert move_old_defaults_v5(p) == [] and tor.bridge_mode == "snowflake"
+
+
+def test_dns_on_the_old_secure_only_default_moves_to_mix_once():
+    from legalprivacy.config import Profile
+    from legalprivacy.controller import move_old_defaults_v6
+    p = Profile(name="d")
+    p.dns.mode = "secure"
+    assert move_old_defaults_v6(p) == ["DNS: mix, 85% on your normal DNS"] and p.dns.mode == "mix"
+    p.dns.mode = "system"                                        # a choice someone made stays
+    assert move_old_defaults_v6(p) == [] and p.dns.mode == "system"
+
+
+def test_the_start_script_stops_a_running_copy_before_starting_a_fresh_one():
+    import pathlib
+    sh = (pathlib.Path(__file__).resolve().parent.parent / "start-legalprivacy.sh").read_text()
+    body = sh.split('if [ "$(uname -s)" = "Linux" ]; then', 1)[1]
+    assert body.index("stop_running") < body.index("setsid nohup")          # stop first, then start
+    fg = sh.split("--foreground)", 1)[1].split(";;", 1)[0]
+    assert fg.index("stop_running") < fg.index("exec ")
+    assert "killall -9 legalprivacy" in sh.split("stop_running() {", 1)[1].split("\n}", 1)[0]

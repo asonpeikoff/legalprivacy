@@ -1,7 +1,7 @@
-"""Spray and Pray: an extra layer of fast DNS lookups for a lot of different domains.
+"""Spray and Pray: an extra layer of DNS lookups for a lot of different domains.
 
 Everything else stays the same. This only adds one more stream: bursts of DNS queries (names only, no page is ever loaded) for
-hundreds to thousands of different domains a minute, so the list of names your computer looks up is buried in far more of them.
+dozens of different domains a minute, so the list of names your computer looks up is buried in far more of them.
 It leans hard on common sites (most queries are for the popular ones) with a long tail of random ones, from big public lists
 (OpenDNS's top and random lists, a top-million list) that pass the same safety filter as the rest of the app (no adult,
 gambling or hostile names).
@@ -17,9 +17,14 @@ import random
 import socket
 import time
 
-LEVELS = {"low": 25.0, "medium": 120.0, "high": 400.0}        # queries a second on average, over a minute or so
+LEVELS = {"low": 0.3, "medium": 1.0, "high": 3.0}            # queries a second on average, over a minute or so:
+# low is about one lookup every 3-4 seconds, medium about one a second, high about three a second. A real
+# person looks up a handful of names a minute, not hundreds a second — the old rates (25/120/400 a second)
+# were so fast that resolvers rate-limited them down to the 5% floor, which is what the log was showing.
+# There is no Tor rate here: Spray only ever asks clearnet resolvers (see _spray_resolvers). The Tor side
+# is the onion lane, whose page loads are already several times slower than a clearnet page load.
 COMMON_SHARE = 0.65                                           # most queries are for popular sites
-TICK = (0.4, 1.2)                                             # seconds between bursts
+TICK = (0.4, 1.2)                                             # seconds between bursts, before the rate stretches it
 FALLBACK = ["google.com", "youtube.com", "facebook.com", "wikipedia.org", "amazon.com", "reddit.com", "twitter.com",
             "instagram.com", "linkedin.com", "netflix.com", "microsoft.com", "apple.com", "github.com", "yahoo.com"]
 
@@ -66,8 +71,13 @@ class Spray:
         if not self._common:
             self.load()
         from .engines import build_dns_query
-        dt = self.rng.uniform(*TICK)
-        n = self.burst_size(LEVELS.get(cfg.get("level"), LEVELS["medium"]), dt)
+        rate = LEVELS.get(cfg.get("level"), LEVELS["medium"])
+        # The gap between bursts stretches as the rate falls (a slow level waits seconds between bursts, a fast
+        # one a fraction of a second), so the average over a minute is the level's rate — and the gap itself is
+        # drawn at random every time, never a fixed interval: a fixed interval is a pattern, and a pattern is
+        # exactly what this app must not leave behind.
+        dt = self.rng.uniform(*TICK) / max(rate, 0.05)
+        n = self.burst_size(rate, dt)
         names = [self.pick() for _ in range(n)]
         packets = [build_dns_query(d, self.rng.randrange(0, 0x10000)) for d in names]
         if self.started is None:
@@ -80,9 +90,14 @@ class Spray:
         return len(packets)
 
     def _adapt(self, sent: int, got: int) -> None:
-        if sent < 3:
+        # A burst is usually one lookup now, so one burst says nothing about the resolver: judge the last
+        # ten or so lookups together, and only then slow down or speed back up.
+        self._win_sent = getattr(self, "_win_sent", 0) + sent
+        self._win_got = getattr(self, "_win_got", 0) + got
+        if self._win_sent < 10:
             return
-        ratio = got / sent
+        ratio = self._win_got / self._win_sent
+        self._win_sent, self._win_got = 0, 0
         if ratio < 0.3 and self.factor > 0.05:
             self.factor = max(0.05, self.factor * 0.6)
             self._say(f"Spray and Pray: the resolver is answering few of the queries; slowing to {self.factor:.0%}.")
@@ -96,6 +111,19 @@ class Spray:
             except Exception:
                 pass
 
+    def _system_ips(self) -> set:
+        """This computer's own resolvers, looked up at most once a minute (that lookup can be slow)."""
+        import time as _t
+        cached = getattr(self, "_sys_cache", None)
+        if cached is None or _t.time() - cached[0] > 60:
+            try:
+                from .dnsplan import system_resolvers
+                ips = set(system_resolvers() or [])
+            except Exception:
+                ips = set()
+            self._sys_cache = cached = (_t.time(), ips)
+        return cached[1]
+
     # -- sending -----------------------------------------------------------
     def _send(self, packets: list[bytes]) -> int:
         servers = self.resolvers_fn() or []
@@ -103,7 +131,8 @@ class Spray:
             return 0
         server = self.rng.choice(servers)
         from .engines import DNS_OPTIONS, DOT_HOSTS
-        if DNS_OPTIONS["encrypted"] and server in DOT_HOSTS:
+        # your normal DNS is used exactly as your computer uses it; every other resolver only over TLS
+        if DNS_OPTIONS["encrypted"] and server in DOT_HOSTS and server not in self._system_ips():
             return self._send_tls(server, packets)
         return self._send_udp(server, packets)
 

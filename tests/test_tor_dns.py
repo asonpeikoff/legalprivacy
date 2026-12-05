@@ -4,6 +4,7 @@ import struct
 import threading
 
 import pytest
+from legalprivacy.controller import TOR_DNS_ACK
 
 from legalprivacy import tordns
 from legalprivacy.config import ConfigError, Profile, apply_overrides
@@ -190,14 +191,14 @@ def test_tor_state_reports_dns_off_by_default(ctl):
 
 
 def test_tor_state_reports_dns_on(ctl):
-    ctl.apply_config({"transports": {"tor": {"dns_port": 19053}}})
+    ctl.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": TOR_DNS_ACK}}})
     d = ctl.tor_state()["dns"]
     assert d["on"] and d["address"] == "127.0.0.1" and not d["ready"]
 
 
 def test_dns_test_when_off_or_not_ready(ctl):
     assert "off" in ctl.tor_dns_test()["error"]
-    ctl.apply_config({"transports": {"tor": {"dns_port": 19053}}})
+    ctl.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": TOR_DNS_ACK}}})
     r = ctl.tor_dns_test()
     assert not r["ok"] and "isn't ready" in r["error"]
 
@@ -205,7 +206,7 @@ def test_dns_test_when_off_or_not_ready(ctl):
 def test_dns_test_uses_the_dnsport(ctl):
     srv = FakeDns()
     try:
-        ctl.apply_config({"transports": {"tor": {"dns_port": 19053}}})
+        ctl.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": TOR_DNS_ACK}}})
         tm = ctl.tor_manager()
         tm.state, tm.dns_port, tm.dns_host = "ready", srv.port, "127.0.0.1"
         r = ctl.tor_dns_test()
@@ -217,5 +218,45 @@ def test_dns_test_uses_the_dnsport(ctl):
 
 def test_changing_dns_settings_rebuilds_the_manager(ctl):
     first = ctl.tor_manager()
-    ctl.apply_config({"transports": {"tor": {"dns_port": 19053}}})
+    ctl.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": TOR_DNS_ACK}}})
     assert ctl.tor_manager() is not first
+
+
+def test_turning_tor_dns_on_needs_the_typed_acknowledgement(tmp_path, monkeypatch):
+    from legalprivacy.config import ConfigError
+    from legalprivacy.controller import Controller
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    ctl = Controller(str(tmp_path / "config.yaml"))
+    assert ctl.profile.transports["tor"].dns_port == 0                       # off by default
+    for ack in ("", "yes", "I understand"):
+        with pytest.raises(ConfigError, match="type exactly"):
+            ctl.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": ack}}})
+    assert ctl.profile.transports["tor"].dns_port == 0
+    ctl.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": TOR_DNS_ACK.upper() + "."}}})
+    assert ctl.profile.transports["tor"].dns_port == 19053
+    ctl.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_lan": False}}})   # already on: no new question
+    assert "dns_ack" not in open(tmp_path / "config.yaml").read()
+
+
+def test_a_tor_dns_left_on_from_before_is_switched_off_once(tmp_path, monkeypatch):
+    import yaml
+    from legalprivacy.controller import Controller
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    cfgp = tmp_path / "config.yaml"
+    cfgp.write_text(yaml.safe_dump({"profile": {"name": "x", "transports": {"tor": {"dns_port": 19053}}}, "app": {}}))
+    ctl = Controller(str(cfgp))
+    assert ctl.profile.transports["tor"].dns_port == 0 and ctl.app["migrated_tor_dns_off"] is True
+    ctl.apply_config({"transports": {"tor": {"dns_port": 19053, "dns_ack": TOR_DNS_ACK}}})
+    assert Controller(str(cfgp)).profile.transports["tor"].dns_port == 19053   # your own later choice stays
+
+
+def test_a_dns_mix_left_on_from_before_is_switched_to_secure_once(tmp_path, monkeypatch):
+    import yaml
+    from legalprivacy.controller import Controller
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    cfgp = tmp_path / "config.yaml"
+    cfgp.write_text(yaml.safe_dump({"profile": {"name": "x", "dns": {"mode": "mix"}}, "app": {}}))
+    ctl = Controller(str(cfgp))
+    assert ctl.profile.dns.mode == "secure" and ctl.app["migrated_dns_secure"] is True
+    ctl.apply_config({"dns": {"mode": "mix"}})               # your own later choice stays
+    assert Controller(str(cfgp)).profile.dns.mode == "mix"

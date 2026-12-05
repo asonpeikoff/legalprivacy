@@ -9,10 +9,14 @@ from __future__ import annotations
 
 import binascii
 import os
+import random
 import socket
+import threading
 import time
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from typing import Any
 
 try:
@@ -62,10 +66,195 @@ class HitResult:
         return self.status in (403, 429) or self.error is not None
 
 
+class WrongThreadError(RuntimeError):
+    """A browser driver used from a thread other than the one that started it. A driver is bound to its
+    thread (Playwright's sync API runs its driver there), and another thread using it does not just fail —
+    it breaks the driver for its own thread too — so transports raise this before making any driver call."""
+
+
 class Transport:
     """Common interface: scheduler dispatches Targets; transports answer hits."""
 
     dimmed: bool = False
+
+
+# --- The front of a page load -------------------------------------------------
+# Website-fingerprinting research (WTF-PAD, Juarez et al. 2016; FRONT, Gong et al.,
+# USENIX Security 2020) finds the first seconds of a page load carry most of the
+# signal: a real browser's load is a burst — the page, then its images, stylesheets
+# and scripts arriving together. A single bare GET has no burst at all, so a plain
+# fetch stands out from a browser visit at a glance. The plain lanes therefore fetch
+# a few of the page's own same-site subresources right after the page, in parallel
+# with a small random stagger, so the visit's front looks like a browser's. Same-site only: no request
+# ever goes to a third party the page happened to mention, so no tracker, font or ad
+# host is ever touched; and a failed subresource never changes the visit's result —
+# the page already loaded.
+class _SubresourceParser(HTMLParser):
+    """The files a browser fetches to show a page: image and media sources, stylesheet links, scripts.
+    Each entry is (url, kind) — the kind is what the browser puts in Sec-Fetch-Dest for that fetch."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.urls: list[tuple[str, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag in ("img", "source") and a.get("src"):
+            self.urls.append((a["src"], "image"))
+        if tag in ("img", "source") and a.get("srcset"):
+            self.urls.extend((p.strip().split()[0], "image") for p in a["srcset"].split(",") if p.strip())
+        if tag == "video" and a.get("poster"):
+            self.urls.append((a["poster"], "image"))
+        if tag == "video" and a.get("src"):
+            self.urls.append((a["src"], "video"))
+        if tag == "audio" and a.get("src"):
+            self.urls.append((a["src"], "audio"))
+        if tag == "embed" and a.get("src"):
+            self.urls.append((a["src"], "other"))
+        if tag == "track" and a.get("src"):
+            self.urls.append((a["src"], "track"))
+        if tag == "link" and "stylesheet" in (a.get("rel") or "").lower() and a.get("href"):
+            self.urls.append((a["href"], "style"))
+        if tag == "script" and a.get("src"):
+            self.urls.append((a["src"], "script"))
+
+
+def _same_host(url: str, host: str) -> bool:
+    return (urllib.parse.urlparse(url).hostname or "").lower().removeprefix("www.") == host
+
+
+def subresource_urls(html: str, base_url: str, max_n: int, rng: random.Random) -> list[tuple[str, str]]:
+    """Up to max_n same-site subresources from a page, as (url, kind) pairs, in random order
+    (FRONT's randomized count)."""
+    host = (urllib.parse.urlparse(base_url).hostname or "").lower().removeprefix("www.")
+    p = _SubresourceParser()
+    try:
+        p.feed(html or "")
+        p.close()
+    except Exception:
+        return []
+    seen: list[tuple[str, str]] = []
+    for u, kind in p.urls:
+        u = (u or "").strip()
+        if not u or u.startswith(("javascript:", "mailto:", "tel:", "data:", "#")):
+            continue
+        full = urllib.parse.urljoin(base_url, u).split("#")[0]
+        if not full.startswith(("http://", "https://")) or not _same_host(full, host):
+            continue
+        if full not in [s[0] for s in seen]:
+            seen.append((full, kind))
+    rng.shuffle(seen)
+    return seen[:max_n]
+
+
+def fetch_subresources(fetch: Callable[[str, str], None], urls: list[tuple[str, str]], rng: random.Random,
+                       sleep_fn: Callable[[float], None], max_parallel: int = 4,
+                       stagger_max: float = 0.1) -> None:
+    """Fetch each (url, kind) pair, ignoring every failure: the page already loaded, so a missing image
+    or stylesheet changes nothing about the visit.
+
+    Measured against a real browser (Dec 4 2026, local test page): a browser starts its subresources
+    almost together — median gap 0.001s over a 0.077s span — while fetching one after another with
+    0.05–0.4s gaps took 0.805s and was still easy to tell apart by timing alone. So the fetches run
+    in parallel (up to `max_parallel` at once, the way a browser opens several connections to one host), each
+    starting after only a small random stagger of 0–`stagger_max` seconds. Both numbers come from the
+    session's shaping profile, so the burst's shape changes every session.
+    `fetch` is called as fetch(url, kind) and must be safe to call from several threads at once: give it a
+    thread-local session, never a shared one."""
+    if not urls:
+        return
+    if len(urls) == 1:
+        sleep_fn(rng.uniform(0.0, stagger_max))
+        try:
+            fetch(urls[0][0], urls[0][1])
+        except Exception:
+            pass
+        return
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _one(pair: tuple[str, str]) -> None:
+        sleep_fn(rng.uniform(0.0, stagger_max))
+        try:
+            fetch(pair[0], pair[1])
+        except Exception:
+            pass
+
+    with ThreadPoolExecutor(max_workers=min(max_parallel, len(urls))) as pool:
+        list(pool.map(_one, urls))
+
+
+# --- Fetching a page in pieces -------------------------------------------------
+# Securitas (NSDI 2026, in-network) cuts attack accuracy by fragmenting packets; a
+# client cannot fragment packets, but it can fragment *requests*: a big page fetched
+# as several HTTP Range requests looks like a browser resuming pieces, not one long
+# download. Only when the server says it does ranges (a 206 answer proves it) and
+# only for pages big enough that pieces are plausible; anything else falls back to
+# one plain GET, so a server that does not do ranges never notices. The 95.89%
+# Securitas number is an in-network number and is NOT claimed for this client
+# analogue — the test only proves the pieces arrive and the page still loads.
+_FRAGMENT_MIN_BYTES = 32_768
+
+
+def _total_from_content_range(value: str) -> int | None:
+    """The full size from a `Content-Range: bytes 0-32767/123456` header, or None."""
+    try:
+        total = value.rsplit("/", 1)[1]
+        return int(total)
+    except (IndexError, ValueError):
+        return None
+
+
+def _range_chunks(total: int, n: int, rng: random.Random) -> list[tuple[int, int]]:
+    """Split `total` bytes into `n` ranges with jittered boundaries — pieces of uneven
+    size, the way a resuming browser's ranges land, never equal slices."""
+    if n <= 1 or total <= 1:
+        return [(0, total - 1)]
+    step = total / n
+    cuts = set()
+    for i in range(1, n):
+        lo = max(1, int(step * i - step * 0.25))
+        hi = min(total - 1, int(step * i + step * 0.25))
+        cuts.add(rng.randint(lo, hi))
+    bounds = [0] + sorted(cuts) + [total]
+    return [(bounds[i], bounds[i + 1] - 1) for i in range(len(bounds) - 1)]
+
+
+def _fragmented_get(sess, url: str, headers: dict, proxies, timeout: float, chunks: int,
+                    rng: random.Random, sleep_fn: Callable[[float], None]):
+    """Fetch a page as Range-request pieces. Returns (status, text, detail) or None when
+    the server does not do ranges, the page is small, or any piece fails — the caller
+    then does one plain GET instead, so fragmentation never breaks a visit."""
+    first_end = 32_767
+    try:
+        first = sess.get(url, headers={**headers, "Range": f"bytes=0-{first_end}"},
+                         timeout=timeout, allow_redirects=True, proxies=proxies)
+    except Exception:
+        return None
+    if first.status_code != 206:
+        return None
+    total = _total_from_content_range(first.headers.get("Content-Range", ""))
+    if total is None:
+        return None
+    encoding = getattr(first, "encoding", None) or "utf-8"
+    if total <= first_end + 1:
+        return 200, first.content.decode(encoding, "replace"), "one piece: the page fit in the first range"
+    # The rest of the page, split from where the first piece ended — never from zero,
+    # or the pieces would overlap and the page would come back with bytes twice.
+    rest = _range_chunks(total - first_end - 1, chunks - 1, rng)
+    ranges = [(lo + first_end + 1, hi + first_end + 1) for lo, hi in rest]
+    parts = [first.content]
+    try:
+        for lo, hi in ranges:
+            sleep_fn(rng.uniform(0.02, 0.15))          # a short pause between pieces, like a resuming fetch
+            resp = sess.get(url, headers={**headers, "Range": f"bytes={lo}-{hi}"},
+                            timeout=timeout, allow_redirects=True, proxies=proxies)
+            if resp.status_code != 206:
+                return None
+            parts.append(resp.content)
+    except Exception:
+        return None
+    text = b"".join(parts).decode(encoding, "replace")
+    return 200, text, f"fetched in {len(ranges) + 1} range requests"
 
     def hit(self, identity, target: Target) -> HitResult:
         raise NotImplementedError
@@ -87,13 +276,34 @@ class ClearnetTransport(Transport):
     """Direct or proxied clearnet. Proxies are strictly optional and tested for health."""
 
     def __init__(self, proxy: str | None = None, proxy_pool: list[str] | None = None,
-                 test_proxies: bool = False, max_latency: float = 3.0):
+                 test_proxies: bool = False, max_latency: float = 3.0,
+                 subresources: bool = True, max_subresources: int = 6,
+                 rng: random.Random | None = None, sleep_fn: Callable[[float], None] | None = None):
         self.proxy = proxy
         self.proxy_pool = list(proxy_pool) if proxy_pool else ([proxy] if proxy else [])
         self.max_latency = max_latency
         self.dimmed = False
+        self.subresources = subresources
+        self.max_subresources = max_subresources
+        self.rng = rng or random.Random()
+        self.sleep_fn = sleep_fn or time.sleep
+        self.fragment = False                 # big pages in Range-request pieces (from the session's profile)
+        self.fragment_chunks = 3
+        self.burst_stagger_max = 0.1
+        self.burst_parallel = 4
         if test_proxies and self.proxy_pool:
             self.filter_healthy_proxies()
+
+    def apply_shaping(self, profile) -> None:
+        """Take a freshly drawn shaping profile: the burst's size, stagger and parallelism
+        change with it, big pages may be fetched in pieces this session, and the
+        transport's randomness is re-seeded so the burst order differs every session."""
+        self.rng = random.Random(profile.seed)
+        self.max_subresources = profile.burst_max
+        self.burst_stagger_max = profile.burst_stagger_max
+        self.burst_parallel = profile.burst_parallel
+        self.fragment = profile.fragment
+        self.fragment_chunks = profile.fragment_chunks
 
     def filter_healthy_proxies(self) -> list[str]:
         """Test and retain only fast, responsive proxies; discard slow or dead ones."""
@@ -107,7 +317,7 @@ class ClearnetTransport(Transport):
         return healthy
 
     def hit(self, identity: Identity, target: Target) -> HitResult:
-        from .identity import navigation_headers
+        from .identity import navigation_headers, subresource_headers
         proxies = {"http": self.proxy, "https": self.proxy} if self.proxy else None
         if target.kind in ("download", "upload"):
             from .files import transfer
@@ -118,18 +328,167 @@ class ClearnetTransport(Transport):
             # browser-ordered set above (and no cookies from an earlier visit) instead of requests' signature order.
             with requests.Session() as sess:
                 sess.headers.clear()
-                resp = sess.get(
-                    target.url,
-                    timeout=target.timeout,
-                    allow_redirects=True,
-                    proxies=proxies,
-                    headers=headers,
-                )
+                detail = None
+                text = None
+                if self.fragment and target.kind == "html":
+                    frag = _fragmented_get(sess, target.url, headers, proxies, target.timeout,
+                                           self.fragment_chunks, self.rng, self.sleep_fn)
+                    if frag is not None:
+                        status, text, detail = frag
+                if text is None:
+                    resp = sess.get(
+                        target.url,
+                        timeout=target.timeout,
+                        allow_redirects=True,
+                        proxies=proxies,
+                        headers=headers,
+                    )
+                    status = resp.status_code
+                    text = resp.text
+                    content_type = resp.headers.get("Content-Type", "")
+                else:
+                    content_type = "text/html"
+            if status == 202 and "duckduckgo.com" in target.url:
+                status = 429                       # DuckDuckGo's bot check: back off, don't count a visit
+            if self.subresources and status == 200 and "text/html" in content_type:
+                # One session per worker thread, so connections get reused the way a browser reuses
+                # them, without sharing a session across threads (requests sessions are not thread-safe).
+                # Each fetch carries its own file type's headers, not the navigation's: a browser
+                # fetches a stylesheet as a stylesheet, with the page as Referer.
+                local = threading.local()
+                sessions: list[requests.Session] = []
+
+                def _session() -> requests.Session:
+                    sess = getattr(local, "sess", None)
+                    if sess is None:
+                        sess = requests.Session()
+                        sess.headers.clear()
+                        local.sess = sess
+                        sessions.append(sess)
+                    return sess
+
+                def _fetch(u: str, kind: str) -> None:
+                    _session().get(u, timeout=min(target.timeout, 5.0), allow_redirects=True,
+                                   proxies=proxies,
+                                   headers=subresource_headers(identity, u, target.url, kind))
+
+                fetch_subresources(_fetch, subresource_urls(text, target.url, self.max_subresources, self.rng),
+                                   self.rng, self.sleep_fn, max_parallel=self.burst_parallel,
+                                   stagger_max=self.burst_stagger_max)
+                for sess in sessions:
+                    sess.close()
+            result = HitResult(status, text[:2_000_000])
+            result.detail = detail
+            return result
+        except requests.RequestException as exc:
+            return HitResult(None, error=str(exc))
+
+
+def curl_cffi_available() -> bool:
+    """Is the curl_cffi package installed? The plain lane needs it to look like a real browser."""
+    try:
+        import curl_cffi  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+# curl_cffi's impersonation targets, by browser family and version. A Chrome 131 user
+# agent gets chrome131; anything newer than the newest target we know gets the newest
+# target (a close match beats a Python one), anything older gets the nearest below it.
+_CHROME_TARGETS = (99, 100, 101, 104, 105, 107, 108, 109, 110, 111, 114, 116, 117, 118, 119,
+                   120, 121, 124, 125, 126, 127, 128, 129, 130, 131, 133)
+
+
+def impersonate_for(user_agent: str) -> str:
+    """The curl_cffi impersonation target matching a user agent: the browser it claims to be.
+
+    Plain language: this is what makes the plain lane's handshake look like that browser's
+    instead of Python's. A wrong target here is worse than none — a Chrome handshake on a
+    Firefox user agent is an instant tell — so the mapping follows the user agent exactly.
+    """
+    import re
+    ua = user_agent or ""
+    m = re.search(r"Firefox/(\d+)", ua)
+    if m:
+        return "firefox135" if int(m.group(1)) >= 135 else "firefox133"
+    m = re.search(r"Version/(\d+).*Safari/", ua)
+    if m:
+        return "safari18_0" if int(m.group(1)) >= 18 else "safari17_0"
+    m = re.search(r"Chrome/(\d+)", ua)
+    if m:
+        major = int(m.group(1))
+        below = [v for v in _CHROME_TARGETS if v <= major]
+        return f"chrome{below[-1]}" if below else "chrome99"
+    return "chrome131"
+
+
+class CurlCffiTransport(Transport):
+    """The plain lane through curl_cffi: the same fetches as ClearnetTransport, but the
+    TLS handshake and HTTP/2 settings are a real browser's (impersonation), so the
+    visit is not trivially distinguishable by JA4 from any real browser — the plain
+    `requests` lane is. Needs the `curl-cffi` package; when it is not installed the
+    controller does not use this transport at all (see controller._plain_transport).
+    Subresources use the same burst as the plain lane; big pages are not fragmented
+    here — fragmentation lives on the `requests` lane (spec S-26).
+    """
+
+    def __init__(self, proxy: str | None = None, proxy_pool: list[str] | None = None,
+                 subresources: bool = True, max_subresources: int = 6,
+                 rng: random.Random | None = None, sleep_fn: Callable[[float], None] | None = None):
+        try:
+            import curl_cffi  # noqa: F401
+        except ImportError as exc:
+            raise ImportError("the plain lane needs the 'curl-cffi' package to look like a real "
+                              "browser (pip install curl-cffi)") from exc
+        self.proxy = proxy
+        self.proxy_pool = list(proxy_pool) if proxy_pool else ([proxy] if proxy else [])
+        self.dimmed = False
+        self.subresources = subresources
+        self.max_subresources = max_subresources
+        self.rng = rng or random.Random()
+        self.sleep_fn = sleep_fn or time.sleep
+        self.burst_stagger_max = 0.1
+        self.burst_parallel = 4
+
+    def apply_shaping(self, profile) -> None:
+        """Take a freshly drawn shaping profile: the burst's size, stagger and parallelism
+        change with it, and the transport's randomness is re-seeded so the burst order
+        differs every session."""
+        self.rng = random.Random(profile.seed)
+        self.max_subresources = profile.burst_max
+        self.burst_stagger_max = profile.burst_stagger_max
+        self.burst_parallel = profile.burst_parallel
+
+    def hit(self, identity: Identity, target: Target) -> HitResult:
+        from curl_cffi import requests as crequests
+        from .identity import navigation_headers, subresource_headers
+        proxies = {"http": self.proxy, "https": self.proxy} if self.proxy else None
+        if target.kind in ("download", "upload"):
+            from .files import transfer
+            return transfer(target, proxies, None)
+        headers = navigation_headers(identity, target.url, target.referer)
+        try:
+            # One session per visit, impersonating the identity's own browser: no cookies
+            # are ever kept between visits, and the handshake matches the claimed browser.
+            sess = crequests.Session(impersonate=impersonate_for(identity.user_agent))
+            resp = sess.get(target.url, timeout=target.timeout, allow_redirects=True,
+                            proxies=proxies, headers=headers)
             status = resp.status_code
             if status == 202 and "duckduckgo.com" in target.url:
                 status = 429                       # DuckDuckGo's bot check: back off, don't count a visit
-            return HitResult(status, resp.text[:2_000_000])
-        except requests.RequestException as exc:
+            text = resp.text
+            if self.subresources and status == 200 and "text/html" in resp.headers.get("Content-Type", ""):
+                def _fetch(u: str, kind: str) -> None:
+                    crequests.get(u, impersonate=impersonate_for(identity.user_agent),
+                                  timeout=min(target.timeout, 5.0), allow_redirects=True,
+                                  proxies=proxies,
+                                  headers=subresource_headers(identity, u, target.url, kind))
+                fetch_subresources(_fetch, subresource_urls(text, target.url, self.max_subresources, self.rng),
+                                   self.rng, self.sleep_fn, max_parallel=self.burst_parallel,
+                                   stagger_max=self.burst_stagger_max)
+            return HitResult(status, text[:2_000_000])
+        except Exception as exc:
             return HitResult(None, error=str(exc))
 
 
@@ -142,7 +501,9 @@ class TorTransport(Transport):
     """
 
     def __init__(self, socks: str = "127.0.0.1:9050", control: str | None = None,
-                 identities_per_circuit: int = 8, control_password: str | None = None, share_browser: bool = False):
+                 identities_per_circuit: int = 8, control_password: str | None = None, share_browser: bool = False,
+                 subresources: bool = True, max_subresources: int = 6,
+                 rng: random.Random | None = None, sleep_fn: Callable[[float], None] | None = None):
         host, _, port = socks.partition(":")
         self.share_browser = share_browser       # Tor Browser uses this Tor too: never signal NEWNYM under it
         self.socks_host = host or "127.0.0.1"
@@ -153,6 +514,21 @@ class TorTransport(Transport):
         self.circuit_seed = binascii.hexlify(os.urandom(8)).decode()
         self.cookie_path: str | None = None    # set when a managed Tor owns the control port
         self.dimmed = False
+        self.subresources = subresources
+        self.max_subresources = max_subresources
+        self.rng = rng or random.Random()
+        self.sleep_fn = sleep_fn or time.sleep
+        self.burst_stagger_max = 0.1
+        self.burst_parallel = 4
+
+    def apply_shaping(self, profile) -> None:
+        """Take a freshly drawn shaping profile: the burst's size, stagger and parallelism
+        change with it, and the transport's randomness is re-seeded so the burst order
+        differs every session."""
+        self.rng = random.Random(profile.seed)
+        self.max_subresources = profile.burst_max
+        self.burst_stagger_max = profile.burst_stagger_max
+        self.burst_parallel = profile.burst_parallel
 
     def set_endpoint(self, socks: str, control: str | None, cookie_path: str | None = None) -> None:
         """Re-point at a (managed) Tor whose ports were chosen at launch time."""
@@ -166,20 +542,38 @@ class TorTransport(Transport):
         return {"http": uri, "https": uri}
 
     def hit(self, identity: Identity, target: Target) -> HitResult:
+        # Hard rule: nothing ordinary (clearnet) ever leaves through a Tor exit relay from the noise. Only .onion.
+        if not is_onion_host(target.url):
+            return HitResult(None, error=ONION_ONLY_REFUSAL)
         if target.kind in ("download", "upload"):
+            if target.kind == "upload":
+                return HitResult(None, error="refused: no uploads over Tor")
             from .files import transfer
             return transfer(target, self._socks_proxies(identity), dict(TOR_BROWSER_HEADERS), 120.0)
-        onion = is_onion_host(target.url)
-        headers = dict(TOR_BROWSER_HEADERS) if onion else _identity_headers(identity)
+        headers = dict(TOR_BROWSER_HEADERS)
+        url = target.url
         try:
-            resp = requests.get(
-                target.url,
-                timeout=max(target.timeout, 60.0) if onion else target.timeout,
-                allow_redirects=True,
-                proxies=self._socks_proxies(identity),
-                headers=headers,
-            )
-            return HitResult(resp.status_code, resp.text[:2_000_000])
+            for _ in range(6):                    # follow redirects by hand, and only to other .onion addresses
+                resp = requests.get(url, timeout=max(target.timeout, 60.0), allow_redirects=False,
+                                    proxies=self._socks_proxies(identity), headers=headers)
+                loc = resp.headers.get("Location") if resp.is_redirect else None
+                if not loc:
+                    text = resp.text
+                    if self.subresources and resp.status_code == 200 and "text/html" in resp.headers.get("Content-Type", ""):
+                        def _fetch(u: str, kind: str, page_url: str = url) -> None:
+                            requests.get(u, timeout=60.0, allow_redirects=False,
+                                         proxies=self._socks_proxies(identity),
+                                         headers=_tor_subresource_headers(page_url, u, kind))
+                        fetch_subresources(_fetch, subresource_urls(text, url, self.max_subresources, self.rng),
+                                           self.rng, self.sleep_fn, max_parallel=self.burst_parallel,
+                                           stagger_max=self.burst_stagger_max)
+                    return HitResult(resp.status_code, text[:2_000_000])
+                nxt = urllib.parse.urljoin(url, loc)
+                if not is_onion_host(nxt):
+                    return HitResult(None, error="the onion site redirected to an ordinary website; "
+                                     "not followed (the Tor lane only visits .onion sites)")
+                url = nxt
+            return HitResult(None, error="too many redirects")
         except requests.RequestException as exc:
             return HitResult(None, error=explain_tor_error(str(exc), f"{self.socks_host}:{self.socks_port}"))
 
@@ -244,8 +638,25 @@ TOR_BROWSER_HEADERS = {
 }
 
 
+def _tor_subresource_headers(page_url: str, url: str, kind: str) -> dict[str, str]:
+    """Tor Browser's headers for one subresource of an onion page: the lane's fixed Tor Browser base,
+    with the file type's own Accept and fetch metadata, and the page as Referer — never the navigation's
+    document headers. The navigation-only Upgrade-Insecure-Requests is left out, as a browser leaves it out."""
+    from .identity import SUBRESOURCE_ACCEPT, _SUBRESOURCE_DEST, _site_relation, referer_value
+    h = dict(TOR_BROWSER_HEADERS)
+    h["Accept"] = SUBRESOURCE_ACCEPT.get(kind, "*/*")
+    h["Sec-Fetch-Site"] = _site_relation(url, page_url)
+    h["Sec-Fetch-Mode"] = "no-cors"
+    h["Sec-Fetch-Dest"] = kind if kind in _SUBRESOURCE_DEST else "empty"
+    ref = referer_value(url, page_url)
+    if ref:
+        h["Referer"] = ref
+    h.pop("Upgrade-Insecure-Requests", None)
+    return h
+
+
 _TOR_ERRORS = [   # SOCKS5 reply codes from Tor, in plain English
-    ("0xf0", "onion address not found — the site is offline or has moved"),
+    ("0xf0", "onion address not found (no hidden-service directory had it) — the site is offline or moved, or Tor could not reach a directory"),
     ("0xf1", "onion address is invalid"), ("0xf2", "onion site didn't respond (introduction failed)"),
     ("0xf3", "onion site didn't respond (rendezvous failed)"), ("0xf4", "onion site requires client authorization"),
     ("0xf5", "onion address is malformed"), ("0xf6", "onion connection timed out — onion sites are often slow"),
@@ -265,6 +676,9 @@ def explain_tor_error(msg: str, socks: str) -> str:
     if "timed out" in low:
         return "timed out — onion sites are often slow; will try again later"
     return msg.splitlines()[0][:160]
+
+
+ONION_ONLY_REFUSAL = "refused: the Tor lane only visits .onion sites, never ordinary websites"
 
 
 def is_onion_host(url: str) -> bool:

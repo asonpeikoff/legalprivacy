@@ -40,3 +40,22 @@ def test_icons_are_well_formed():
     for name, rows in ICONS.items():
         assert len(rows) == 12 and all(len(r) == 12 for r in rows), name
         assert any("#" in r for r in rows), name
+
+
+def test_the_update_line_and_notice_say_plainly_where_this_copy_stands():
+    assert L.update_line({"version": "2.26.2", "status": "current"}).startswith("2.26.2 · Up to date.")
+    assert "A newer version is out (2.27.0)." in L.update_line({"version": "2.26.2", "status": "behind",
+                                                                 "latest_version": "2.27.0", "at": 1_700_000_000})
+    assert "Checked" in L.update_line({"version": "1", "status": "current", "at": 1_700_000_000})
+    assert L.update_line({"version": "1", "status": "unchecked", "error": "Couldn't check GitHub: offline"}) == \
+        "1 · Couldn't check GitHub: offline."
+    assert L.update_line({}) == "Not checked yet."
+    assert L.update_notice({"status": "current"}) is None and L.update_notice(None) is None
+    n = L.update_notice({"status": "behind", "behind_by": 3, "how": "./start-legalprivacy.sh --update"})
+    assert "3 updates ahead of yours" in n and n.endswith("run: ./start-legalprivacy.sh --update")
+    assert "Install and restart" in L.update_notice({"status": "behind", "can_install": True, "latest_version": "3.0"})
+
+
+def test_the_max_traffic_notice_says_how_to_go_back():
+    t = L.max_traffic_text({"on": True, "since": 1_700_000_000})
+    assert t.startswith("Max traffic is on since ") and "Press it again" in t

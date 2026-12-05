@@ -8,14 +8,6 @@ real browser, behaves like a person, follows a daily rhythm, and can make option
 `.onion` noise. Everything it does is visible in a local dashboard, and nothing about your
 activity is stored after it stops.
 
-> **Named after a blog.** legalPrivacy is named in homage to [*Legalizing Privacy*](https://legalizingprivacy.substack.com)
-> by **Amy Peikoff**, "writing about why and how to legalize privacy, using the principles of private property and freedom
-> of contract". Read it: [home](https://legalizingprivacy.substack.com) · [about](https://legalizingprivacy.substack.com/about) ·
-> [archive](https://legalizingprivacy.substack.com/archive).
-
-This project was called noisyCricket until v2.9;
-existing settings, start-up commands (`cricket`, `cricket-launch`) and `CRICKET_*` environment variables keep working.
-
 <p align="center">
   <img src="docs/screenshots/dashboard.png" alt="The dashboard: a green Protection is on banner, quick controls, today's counts, hits per minute for the last half hour, and the activity of each route" width="900">
   <br><sub>The <b>Dashboard</b>: is it on, how much it did today, and the last half hour minute by minute (all screenshots use made-up example data).</sub>
@@ -50,10 +42,15 @@ existing settings, start-up commands (`cricket`, `cricket-launch`) and `CRICKET_
 | <img src="docs/screenshots/help-sections.png" alt="Help tab as expandable sections, About at the bottom" width="440"><br><sub>Help as expandable sections, About included.</sub> | <img src="docs/screenshots/menu-dashboard.png" alt="The dashboard with the red, white and blue logo and the grouped side menu" width="440"><br><sub>The dashboard with the red, white and blue logo and the grouped menu.</sub> |
 
 
+**Every feature and how it decides:** [docs/FEATURES.md](docs/FEATURES.md).
+
 ## Quick start
 
 | You have | Do this |
 |---|---|
+| The AppImage (Linux, any distribution; recommended) | Download `legalprivacy-x86_64.AppImage` from the [latest release](https://github.com/asonpeikoff/legalprivacy/releases/latest), `chmod +x` it, then run it. It carries its own Python and everything else it needs, and keeps itself up to date. |
+| A .rpm or .deb (Fedora, Ubuntu and relatives) | From the [latest release](https://github.com/asonpeikoff/legalprivacy/releases/latest): `sudo dnf install ./legalprivacy-*.x86_64.rpm` or `sudo apt install ./legalprivacy_*_amd64.deb`, then `legalprivacy` or the applications menu. In the background at boot, as you: `sudo systemctl enable --now legalprivacy@$USER`. |
+| A repository (Debian/Ubuntu or Fedora — updates arrive with your system updates) | Add the signed repository at https://repo.peikoff.net, then `sudo apt install legalprivacy` or `sudo dnf install legalprivacy`. Full steps in [docs/REPOS.md](docs/REPOS.md). |
 | A release download (Linux for now) | `chmod +x legalprivacy-launch-linux`, then run it. Windows and macOS downloads are still under development (see below). |
 | The source (Python 3.10+) | Double-click `Start-legalPrivacy.bat` (Windows) or `start-legalprivacy.command` (macOS/Linux). The first run sets up a private environment. |
 | pip | `pip install .` then `legalprivacy-launch` (or `python -m legalprivacy`) |
@@ -63,42 +60,60 @@ existing settings, start-up commands (`cricket`, `cricket-launch`) and `CRICKET_
 private *copy* of your profile: your settings, add-ons and bookmarks, so it looks like your browser. Logins, cookies and the
 list of pages you visited are never copied, your real profile is only read, and the copy is deleted when the browser closes.
 This uses Selenium and geckodriver (installed with the app); Firefox from Snap or Flatpak can't be driven, so there it falls
-back to the app's own browsers (the Live Log says why).
+back to the app's own browsers (the App log says why).
 
-**Run it as a background service (Linux).** `./start-legalprivacy.sh --service` installs a systemd user service that
-starts when you log in and keeps legalPrivacy running with no window. The dashboard is still the same web page: run
-`./start-legalprivacy.sh --url` to print its link, and `./start-legalprivacy.sh --uninstall-service` to remove the service.
-Check on it with `systemctl --user status legalprivacy` and `journalctl --user -u legalprivacy -f`. The first time, open the
-dashboard once to answer the three setup questions; after that it starts noise by itself.
+**Start it in the background (Linux).** `./start-legalprivacy.sh` now starts legalPrivacy detached from the terminal, so closing
+the window does not stop it, prints the dashboard link and returns. The running program is named `legalprivacy`, so
+`killall legalprivacy` (or `./start-legalprivacy.sh --stop`) stops it, Tor and the relay included; `--foreground` gives the
+old behaviour (run in this window until Ctrl+C). It keeps no log file (read the App log in the dashboard).
+
+**Run it as a service (Linux).** `./start-legalprivacy.sh --service` installs a system service that runs as **you** (not
+root, so it uses your own Firefox and settings, headless), starts at boot without a login, and that any account on the
+computer can control with plain `systemctl start|stop|restart|status legalprivacy` (no sudo). It needs your password (sudo)
+only when the service file is new or changed, restarts the service and prints the dashboard link once the
+dashboard answers (or shows the service's error if it does not). The link is also on the Status line of
+`systemctl status legalprivacy` and in `journalctl -u legalprivacy -f`; `./start-legalprivacy.sh --url` prints it any
+time. `./start-legalprivacy.sh --uninstall-service` removes it.
+
+**Update it.** `./start-legalprivacy.sh --update` pulls the newest code, installs changed requirements, refreshes the
+service file, restarts it and prints the link. After an update the app asks once whether to keep your settings; with no
+answer in 3 minutes it starts from the new defaults (your old settings are saved as a backup file; history, My List,
+sign-ins and the relay's identity are always kept). Tick "Keep my settings when legalPrivacy updates" in Settings to skip
+that. "Reset all settings to defaults" is in Settings > General.
 
 > **Windows and macOS:** ready-made downloads are still under development and are not being built right now; we are leaving them for later. The source launchers (`Start-legalPrivacy.bat`, `start-legalprivacy.command`) and `pip install` are kept and still work from source. The build setup for both is kept, commented out, in `.github/workflows/release.yml`.
 
-Your browser opens the dashboard. The first run asks three questions (how much noise, whether
-to add Tor `.onion` noise, whether to start automatically) and then starts. Every other setting
+Your browser opens the dashboard. The first run asks two questions (how much noise, whether
+to add Tor `.onion` noise) and then starts. Every other setting
 already has the recommended value, and settings save themselves as you change them.
+
+**The noise never stops while the app is open.** A watchdog brings it back by itself, for ever, whatever stopped it (a crash, a
+stuck or silent run, Tor going down, a start that failed), waiting a little longer between tries each time. Stop and Pause
+last 3 seconds; only Quit ends the noise. While it is down when it should not be, the dashboard and the desktop window
+flash red and whine (or beep) until it is back.
 
 ## Dashboard
 
 | Tab | What it's for |
 |---|---|
-| **Dashboard** | Hits, failures, uptime, data used today, hits per minute, a test hit |
-| **Activity** | Every request: time, lane, engine, address, what the browser did (scrolls, depth, time on page, clicks, downloads), result, load time. A "Now" line shows the visit in progress. Download as CSV or JSON. |
-| **Live Log** | Everything the app and Tor report, with level and source filters and search. Kept in memory only and cleared when the app quits. |
+| **Dashboard** | Hits, failures, uptime, data used today, hits per minute, a test visit that says whether it worked, Max traffic, Check for updates |
+| **Requests** | Every request the noise sent, newest first: time, lane, engine, address, what the browser did (scrolls, depth, time on page, clicks, downloads), result, load time. A "Now" line shows the visit in progress. Download as CSV or JSON. |
+| **App log** | Everything the app and Tor report, newest first, with level and source filters and search. Kept in memory only and cleared when the app quits. |
 | **🧅 Tor** | Tor status and progress, Start / Stop / Restart / New identity / Install, live circuits, Tor's own log, onion sites, bridges |
 | **Settings** | Amount and randomness, mix of activity, DNS, traffic mix and phones, user agent, extras, realism |
 | **Health** | Plain-language self-checks |
 | **Help** | What each part does |
 | **My List** | Your own sites, which the noise visits most (see below) |
 | **ML** | How easily your traffic can be told apart from the noise (see below) |
-| **Tools** | Data-use estimate, privacy check, DNS leak check, speed test, clear the live log |
+| **Tools** | Data-use estimate, privacy check, DNS leak check, speed test, clear the App log |
 | **Proof** | A live EtherApe-style map of every machine this computer talks to, 6 hours of traffic per minute with the noise on/off periods shaded, and whether the noise's rhythm looks like yours |
 
 **Nudge the mix.** The Dashboard tab has a "Nudge the mix" card: minus and plus buttons for web pages in a real browser,
-web pages over plain HTTP, Tor .onion sites (when Tor is on) and the phone share. Each press moves one part by 10 points,
+web pages without a browser (still HTTPS), Tor .onion sites (when Tor is on) and the phone share. Each press moves one part by 10 points,
 the others give or take the difference so the total stays 100%, and the change is saved and applied live. Fine control
 stays in Settings → Traffic mix.
 
-<p align="center"><img src="docs/screenshots/nudge-the-mix.png" alt="The Nudge the mix card: web pages in a real browser 90%, web pages over plain HTTP 10%, share that is a phone 65%, each with minus and plus buttons" width="900"></p>
+<p align="center"><img src="docs/screenshots/nudge-the-mix.png" alt="The Nudge the mix card: web pages in a real browser 90%, web pages without a browser (still HTTPS) 10%, share that is a phone 65%, each with minus and plus buttons" width="900"></p>
 
 The dashboard listens only on `127.0.0.1` and needs the token in its link. Settings live in
 `~/.legalprivacy/config.yaml` (`%APPDATA%\legalPrivacy` on Windows); set `LEGALPRIVACY_HOME` to move them.
@@ -111,7 +126,7 @@ The dashboard listens only on `127.0.0.1` and needs the token in its link. Setti
   100% (the default) varies like a person, with busier evenings, quiet spells and some days
   heavier than others. Anything in between is partly each.
 - **Activity mix** and **Traffic mix** are bars that always add up to 100%: they split the total
-  between searches, following links and DNS, and between a real browser, plain HTTP and `.onion` sites.
+  between searches, following links and DNS, and between a real browser, direct HTTPS fetches without a browser and `.onion` sites.
 
 | Level | Searches an hour | Over a 15-hour day |
 |---|---|---|
@@ -151,6 +166,21 @@ When Chrome, Edge, Brave or Chromium is installed, legalPrivacy drives it in the
   iPhone 15, iPhone SE, Pixel 7, Galaxy S24, or a mix), with the phone's screen and touch input.
 - **Browser engine:** matches your own browser by default. If you use Firefox and Playwright's
   Firefox is installed (`python -m playwright install firefox`), the noise uses Firefox too.
+- **No two sessions shape the same way:** each lane draws a fresh shaping profile every
+  session (its own gaps, sitting size, busy-evening hour, burst shape — every value drawn
+  from a range), and new sittings start on shared windows a few minutes apart, so the
+  lanes' traffic lands in one mixed timeline instead of one clean stream per lane.
+  Page loads are bursty like a real browser's (the page plus its own subresources in
+  under a second, order shuffled every session; big pages sometimes in Range pieces),
+  not a steady drip.
+- **The plain lane shakes hands like a real browser:** the no-browser lane fetches
+  through curl_cffi, which impersonates the identity's own browser (TLS and HTTP/2
+  picked from its user agent), instead of plain Python requests — and the browser
+  lane uses your own browser most of the time, mixing in the others at random.
+  Without curl_cffi installed there is no plain lane at all; the browser lane
+  carries the noise instead. Full detail, including how to verify it and how the
+  impersonation targets stay current, is in
+  [docs/TRAFFIC-ANALYSIS-USER-GUIDE.md](docs/TRAFFIC-ANALYSIS-USER-GUIDE.md).
 
 ### Cookies
 
@@ -214,7 +244,9 @@ each site is, revisits and domain endings. A classifier tries to separate them, 
 - a score history, an optional daily automatic run, and a quick "would this look like noise?" check
 - **a stronger observer**: it also sees bursts, same-site runs and combinations of signals, is trained on the past and
   tested on the future, and is judged on how much noise it catches while rarely accusing you (at 1% and 0.1% false
-  alarms), plus how often a flagged event would really be noise if only 1 in 100 events were
+  alarms), plus how often a flagged event would really be noise if only 1 in 100 events were — and now also at
+  1 false alarm in 100,000, reporting the **accuracy** there (the share of all visits it gets right, in plain
+  percent), with an honest note when you have too few visits for that rate to be measured yet
 - **Try the demo**: compares the noise your current settings would make with a built-in, made-up typical person, so you
   can see what the tab shows before you have any history to use. A banner says it is not your history, and a demo score
   is never added to your score trend.
@@ -288,6 +320,16 @@ from the saved counts and site names, so revisit habits are approximate.
   ✓ working, ✗ not working (with what to do), ℹ for your information, ? not tested yet. It checks that noise is on,
   that your DNS choice isn't being redirected by your network, that Tor is connected (and, when Tor is on, that a test request really goes out through Tor from a
   different address than yours), and that the noise runs in a real browser that looks like yours. Nothing changes your settings.
+- **Privacy score** (like Linux Kodachi's security score): the share of checks that pass, shown at the top as
+  "Privacy score 80/100".
+- **Who really answers your lookups**: not your router's LAN address but the resolver that actually reaches the
+  internet (found with `whoami.akamai.net`), its external IP and who runs it (Team Cymru's IP-to-ASN registry, asked
+  over DNS over TLS through Quad9). ✗ if it is a government network or your own provider (ISP, or your VPN).
+  Settings → DNS shows the same line, plus **your public IP** and who runs it.
+- **IPv6 address changes over time**: ✗ if this computer has a public IPv6 address with no private temporary
+  addresses (Linux), with the one command that fixes it.
+- **Real IP alarm**: while Tor is up the app checks every 10 minutes (every minute once it fired) that Tor does not
+  show your real address. If it does, the red bar and sound go off ("REAL IP EXPOSED") until Tor hides it again.
 - **Settings → Panic**: stop now; or also clear the log, the noise browser's cookies and any signed-in account sessions
   (see "Signed-in accounts"; you would have to sign in again); or also stop Tor and delete what legalPrivacy recorded
   about connections. Your settings are never deleted.
@@ -314,7 +356,7 @@ from the saved counts and site names, so revisit habits are approximate.
 - **Pauses.** "429" means the site answered "too many requests, slow down"; a robot-check page is the site asking
   whether you are a person. Either one (or finding itself on a sign-in page) pauses that account's signed-in visits for a
   random while: 3-12 hours the first time, 12-36 hours if it happens again within 3 days, 1-4 days if it keeps happening
-  within a week. The dashboard shows "Paused until about ..." with a "Resume now" button, and the Live Log says why. The
+  within a week. The dashboard shows "Paused until about ..." with a "Resume now" button, and the App log says why. The
   ordinary signed-out noise carries on exactly as before. Per account you can choose "Keep going" after a robot check or
   429 instead (not recommended); a dead session still pauses.
 - **Please be aware:** these are your real accounts. The searches and visits become part of that account's history and
@@ -356,7 +398,7 @@ If Tk is missing it says so and opens the web dashboard instead.
 
 <p align="center"><img src="docs/screenshots/native-nudge.png" alt="The desktop app's Dashboard: the wordmark header with Start, Pause and Stop, and the Nudge the mix card" width="760"></p>
 
-- **Activity:** recent hits, newest first (site names only), with filters and CSV/JSON export. **Live Log:** coloured by
+- **Requests:** recent hits, newest first (site names only), with filters and CSV/JSON export. **App log:** coloured by
   level, filter, pause scrolling, copy, clear.
 - **Tor:** status and progress, details, Start / Stop / Restart / New identity / Install / Test, the circuits table,
   the onion seed editor (with Reset), bridges (modes, your own lines, auto-fallback, Get bridges for my country) and the
@@ -395,11 +437,13 @@ of the noise lookups. This covers the DNS noise on your normal connection. The T
 
 | Setting | What it does |
 |---|---|
-| **Mix** (default) | Switches between your normal DNS and the secure resolvers in random 10–60 minute blocks, half the time each (adjustable) |
-| **Your normal DNS** | Your computer's own resolver: router, ISP, VPN or your system's encrypted DNS |
-| **Secure resolvers only** | Only the resolvers in the list in Settings. By default: OpenNIC ns2.de `80.152.203.134`, ns3.de `193.31.24.55` and ns4.de `80.153.146.105` as primaries, and Quad9 `9.9.9.9` as a fallback used only when they're down or slower than 250 ms. Every row is editable; extras: the whole OpenNIC directory, Quad9's pair, your own IPs. |
+| **Secure resolvers only** (default) | Only the resolvers in the list in Settings. By default: OpenNIC ns2.de `80.152.203.134`, ns4.de `80.153.146.105`, ns27.de `217.91.179.72` and ns3.va.us `15.204.135.28` as primaries, picked from OpenNIC's server list for keeping no logs, not filtering, validating DNSSEC and speaking DNSCrypt, DoH and DoT, and Quad9 `9.9.9.9` as a fallback used only when they're down or slower than 250 ms. Lookups to them always go over DNS over TLS, with their certificates checked; there is no plain-text option. Every row is editable; extras: the whole OpenNIC directory, Quad9's pair, your own IPs. Noise DNS used to go through your normal resolver most of the time; installs that still had that old default are moved to Secure once, automatically. |
+| **Mix** | Switches between your normal DNS and the secure resolvers in random 10–60 minute blocks: about 85% of the time on your normal DNS, so the noise mostly lands where your real lookups do, and 15% on the secure resolvers (adjustable) |
+| **Your normal DNS** | Your computer's own resolver: router, ISP, VPN or your system's encrypted DNS. The noise uses it exactly as your computer does (encrypted only if you set it up that way), so those lookups look like your own |
 
-Each lookup in Activity shows which resolver answered it. **Check now** times each resolver and asks it for `whoami.akamai.net`, which reveals the machine that really answered. If something on your network secretly answers in their place (some ISPs, workplaces, hotels and cloud hosts do), the list says **⚠ intercepted**.
+**The noise never looks up a site you really visited.** An "oracle" is anything that can answer "did this person visit X?" — a DNS resolver keeping logs, a certificate-status responder, an ad exchange. The app keeps a guard list of hosts you really visited (from your saved real browsing and your browser history) and checks every noise visit and DNS lookup against it before anything leaves this computer; a site you really visited is skipped, and the log says so. Sites you seeded yourself (My List, public top-site lists) stay allowed. If no secure resolver is answering, a noise lookup is refused rather than falling back to your normal DNS. The noise browser also never prefetches, so loading a noise page never looks up a host the noise did not choose to visit. Full detail is in [docs/TRAFFIC-ANALYSIS-USER-GUIDE.md](docs/TRAFFIC-ANALYSIS-USER-GUIDE.md).
+
+Each lookup in Requests shows which resolver answered it. **Check now** times each resolver and asks it for `whoami.akamai.net`, which reveals the machine that really answered. If something on your network secretly answers in their place (some ISPs, workplaces, hotels and cloud hosts do), the list says **⚠ intercepted**.
 
 ## Extras (Settings)
 
@@ -410,7 +454,7 @@ All optional:
   HTTPS records, and a real page load asks for its fonts, scripts and other sites a few tens of milliseconds after the
   site itself. With the second option on (the default), about 85% of DNS noise lookups are followed by such a burst
   (usually 3 or 4 names), using real names only
-- **Your own activity:** pause while you're using the connection, or run mostly while you're active
+- **Your own activity:** by default the noise fills exactly the gap your own traffic leaves, so your total traffic stays steady (timing stays random); or ignore you
 - **Persona:** who the noise mostly looks like (Data scientist by default, Developer, Sports fan, Student, Home
   cook and gardener, Traveller, or neutral), followed mostly but not perfectly (90% by default). Searches are mostly
   real people's searches on the theme; popular sites on the theme come up more often
@@ -444,7 +488,7 @@ On Tor, failures are handled like a person would: sometimes reload the page a mi
 | **Tor** | off | When on, legalPrivacy runs its own private Tor (it finds `tor` on your computer or downloads and verifies the official Tor Expert Bundle). Your own Tor and Tor Browser are never touched. |
 | **🧅 Onion sites** | on when Tor is on | Visits real v3 `.onion` addresses: official mirrors of lawful public sites, plus links found on them. Uses Tor Browser's uniform headers so it blends in. |
 
-Many `.onion` sites are offline at any moment. Those show in Activity as "site offline" and are
+Many `.onion` sites are offline at any moment. Those show in Requests as "site offline" and are
 skipped for a while; this is normal and doesn't mean Tor is broken.
 
 - **Restart** stops and starts Tor itself, reconnecting to the network from scratch.
@@ -460,11 +504,13 @@ configuration. It never runs an exit. The relay is on by default as a public **m
 certificate checked, never plain text; Settings > DNS lookups has a switch). For onion visits the name is
 always looked up by Tor, never by your own DNS, and the Tor client refuses answers that point inside your network.
 
-## Tor DNS and relays (Tor DNS is off by default; the relay is a public middle relay, on by default)
+## Tor DNS and relays
 
 Both live on the Tor tab, in the web dashboard and the native app.
 
-**Tor DNS.** Switch it on and the Tor that legalPrivacy manages also answers DNS lookups on a local UDP port
+**Tor DNS (off, and not recommended).** Turning it on asks you to type that you understand, and a red banner shows at the
+top of every page while it is on. Encrypted DNS (DNS over HTTPS or TLS) to a resolver you trust is the better way to keep
+your own lookups private. Switch it on and the Tor that legalPrivacy manages also answers DNS lookups on a local UDP port
 (Tor's `DNSPort`, on `127.0.0.1` unless you choose otherwise). Tor resolves the names anonymously, which means
 Tor **exit relays** do the lookup: this is a deliberate, narrow use of exits for DNS only. It does not change the
 Tor lane for noise, which stays onion-only.
@@ -496,13 +542,13 @@ The **Remote** tab (web dashboard and desktop app) runs the same kind of noise o
 | Stop | Ends the runner. It also ends by itself if the connection drops, and Panic or quitting the app stops all of them. |
 | Remove | Stops it and deletes the folder it created (needs the password or key to be available). |
 
-Needs `pip install legalprivacy[remote]` (installs `paramiko`) on the computer running the app, and **Python 3 on the remote machine**; no root, no display and no service there. With a headless Chromium, Chrome or Firefox installed, some visits use it; otherwise everything is plain HTTP. Downloads are read and thrown away (never written to disk), links found on visited pages are used, and you may add your own `https://` addresses. The runner only connects to public internet addresses, never to private, loopback or link-local ones.
+Needs `pip install legalprivacy[remote]` (installs `paramiko`) on the computer running the app, and **Python 3 on the remote machine**; no root, no display and no service there. With a headless Chromium, Chrome or Firefox installed, some visits use it; otherwise everything is fetched without a browser (still HTTPS). Downloads are read and thrown away (never written to disk), links found on visited pages are used, and you may add your own `https://` addresses. The runner only connects to public internet addresses, never to private, loopback or link-local ones.
 
 Tested: Linux, against a real SSH server (paramiko's server side, on loopback) with the real runner. Windows OpenSSH/PowerShell commands are built from documented behaviour and only exercised against a fake machine. The headless-browser flags are standard but not exercised against a real browser in the tests.
 
 ## Privacy
 
-- The live log and Activity are kept in memory only and cleared when the app quits; no log file
+- The App log and Requests are kept in memory only and cleared when the app quits; no log file
   is written.
 - History, bookmarks and files you import are read on your computer; only site names and counts
   are used, and nothing is kept until you approve it.
@@ -514,8 +560,7 @@ Tested: Linux, against a real SSH server (paramiko's server side, on loopback) w
 ## MAC address spoofing (Linux)
 
 Your network card's hardware address (MAC) is a stable identifier that Wi-Fi and LAN operators can log. `legalprivacy mac`
-randomizes it and puts the original back. It is part of legalPrivacy, which is named in homage to the blog
-[*Legalizing Privacy*](https://legalizingprivacy.substack.com) by Amy Peikoff.
+randomizes it and puts the original back. It is part of legalPrivacy.
 
 ```
 sudo legalprivacy mac status [--json]                    # current vs permanent MAC per interface (no root needed)
@@ -553,12 +598,19 @@ legalprivacy relay bridges | gen-client | gen  # bridges and relay configuration
 legalprivacy mac status|randomize|set|restore|rotate   # MAC address spoofing (Linux, root)
 ```
 
+## Support
+
+legalPrivacy is free and open source, and it stays that way. If it is useful to you, you can
+help keep it going:
+
+- [Sponsor Ason on GitHub](https://github.com/sponsors/asonpeikoff) — monthly or one-off,
+  through GitHub Sponsors.
+- [Tip Ason on Ko-fi](https://ko-fi.com/peikoff) — one-off tips.
+
 ## Credits
 
-- **Name and inspiration:** the blog [*Legalizing Privacy*](https://legalizingprivacy.substack.com) by Amy Peikoff
-  ([about](https://legalizingprivacy.substack.com/about), [archive](https://legalizingprivacy.substack.com/archive)).
-  Its argument, that privacy should be protected through our rights to property and contract, is why this project exists.
 - Tor, the Tor Expert Bundle and its pluggable transports are the work of the [Tor Project](https://www.torproject.org).
+- *Named after the blog [Legalizing Privacy](https://legalizingprivacy.substack.com) by Amy Peikoff.*
 
 ## Development
 
@@ -567,4 +619,9 @@ native-window tests skip themselves when there is no browser or display). `pytho
 subset that needs no pytest. Lint: `pip install ruff` then `ruff check .` (settings in `pyproject.toml`).
 Maintainer tools: `tools/build_feed_snapshot.py` rebuilds the bundled lists, and
 `tools/build_ua_catalog.py` rebuilds the user-agent library from the official release calendars.
-Design notes: [docs/DESIGN.md](docs/DESIGN.md). Legacy Java prototype: `legacy-src/`.
+Design notes: [docs/DESIGN.md](docs/DESIGN.md).
+
+## AI use
+
+Generative AI tools were substantially used to build this project — writing code, tests, and
+documentation — and the maintainer reviews and tests what they produce.

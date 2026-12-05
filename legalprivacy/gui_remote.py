@@ -14,7 +14,7 @@ from .remoterun import STATE_LABELS, counts_text, facts_text
 POLL_MS = 2500
 INTENSITY_LABELS = [("light", "Light (about 10 actions an hour)"), ("normal", "Normal (about 30)"),
                     ("busy", "Busy (about 80)")]
-BROWSER_LABELS = [("auto", "Headless browser if installed"), ("off", "Plain HTTP only")]
+BROWSER_LABELS = [("auto", "Headless browser if installed"), ("off", "No browser: direct HTTPS fetches only")]
 
 
 class RemoteTab(Tab):
@@ -32,12 +32,12 @@ class RemoteTab(Tab):
 
     # ── the "add" card ──────────────────────────────────────────────────────
     def _build_add(self, app) -> None:
-        c = add_card(self, app, "Remote machines (optional)", "tor",
+        c = add_card(self, app, "Remote machines", "tor",
                      help="Runs the same kind of noise (page visits, searches, DNS lookups, downloads) on other computers "
                           "you log in to over SSH. The app copies one small file into a private folder in your account on "
                           "that computer (~/.cache/legalprivacy), starts it, shows its log here, and deletes the folder "
                           "when you remove the machine. No root, no service, no display needed: a headless Linux server "
-                          "works (a headless browser is used if one is installed, otherwise plain HTTP). Each machine "
+                          "works (a headless browser is used if one is installed, otherwise direct HTTPS fetches). Each machine "
                           "draws its own random identities, rhythm, daily peak, budgets and sites. It stops when this "
                           "app closes or the connection drops. The machine needs Python 3.")
         Banner(c.body, "Only add computers you own or are authorised to use. This app logs in to them and makes web, "
@@ -58,6 +58,14 @@ class RemoteTab(Tab):
             ttk.Radiobutton(r, text=txt, value=val, variable=self.v_auth, style="Card.TRadiobutton",
                             command=self._auth_changed).pack(side="left", padx=(0, 14))
         self.v_pass, self.v_key, self.v_phrase = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        try:                                       # a key in ~/.ssh: use it (key login), the path can still be changed
+            from .remoterun import find_ssh_keys
+            keys = find_ssh_keys()
+        except Exception:
+            keys = []
+        if keys:
+            self.v_key.set(keys[0])
+            self.v_auth.set("key")
         holder = c.row()
         self.r_pass = ttk.Frame(holder, style="CardBody.TFrame")
         self.r_key = ttk.Frame(holder, style="CardBody.TFrame")
@@ -211,6 +219,7 @@ class RemoteTab(Tab):
         ttk.Entry(w["secrets"], textvariable=w["ph"], show="•", width=18).pack(side="left", padx=(6, 0))
         w["counts"] = ttk.Label(fr, text="", style="CardMuted.TLabel")
         w["counts"].pack(fill="x", anchor="w")
+        ttk.Label(fr, text="Log — ↓ Newest first", style="CardMuted.TLabel").pack(fill="x", anchor="w")
         w["log"] = tk.Text(fr, height=7, wrap="none", state="disabled", relief="flat", borderwidth=0, highlightthickness=1,
                            font=app.fonts["mono"], padx=8, pady=6)
         w["log"].pack(fill="x", pady=(4, 0))
@@ -251,16 +260,16 @@ class RemoteTab(Tab):
             w["secrets"].pack(fill="x", pady=(4, 0), after=w["err"])
         w["counts"].configure(text=counts_text(m))
         lg = w["log"]
-        text = "\n".join(m["log"]) or "Nothing yet. The runner's log appears here."
+        text = "\n".join(reversed(m["log"])) or "Nothing yet. The runner's log appears here."
         if text != w.get("_text"):
             w["_text"] = text
-            stick = lg.yview()[1] >= 0.99
+            at_top = lg.yview()[0] <= 0.01
             lg.configure(state="normal")
             lg.delete("1.0", "end")
             lg.insert("1.0", text)
             lg.configure(state="disabled")
-            if stick:
-                lg.see("end")
+            if at_top:
+                lg.see("1.0")
 
     # ── actions (each runs off the UI thread) ───────────────────────────────
     def _secrets(self, mid: str) -> dict:

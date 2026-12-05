@@ -515,6 +515,7 @@ class Card(ttk.Frame):
     """A titled panel: header (icon, title, optional help tooltip), a thin separator, then .body for content."""
 
     def __init__(self, master, app, title: str, icon: str | None = None, help: str = "", pad: int = 16):
+        self.title_text = title
         super().__init__(master, style="Card.TFrame")
         self.app = app
         head = ttk.Frame(self, style="CardBody.TFrame", padding=(pad, 11, pad, 8))
@@ -535,6 +536,7 @@ class Card(ttk.Frame):
         self.body = ttk.Frame(self, style="CardBody.TFrame", padding=(pad, 10, pad, 14))
         self.body.pack(fill="both", expand=True)
         self.body.columnconfigure(0, weight=1)
+        self.body.card_title = title
 
     # -- content helpers (all use the card's panel colour)
     def note(self, text: str, muted: bool = True, pady=(0, 6)) -> ttk.Label:

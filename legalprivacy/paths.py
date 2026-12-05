@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -13,7 +14,8 @@ def getenv(name: str, default: str | None = None) -> str | None:
 
 def app_dir() -> Path:
     """Per-user writable directory (config, managed Tor, browser cookies). Created on demand.
-    An existing folder from before the rename (noisyCricket) keeps being used, so nothing is lost."""
+    A folder from before the rename (noisyCricket) is moved to the new name once, with the old folder left
+    behind as a backup, so nothing is lost and nobody has to move it by hand."""
     override = getenv("HOME")
     if override:
         base = Path(override)
@@ -23,14 +25,55 @@ def app_dir() -> Path:
             base, old = parent / "legalPrivacy", parent / "noisyCricket"
         else:
             base, old = Path.home() / ".legalprivacy", Path.home() / ".noisycricket"
-        if not base.exists() and old.exists():
-            base = old
+        base = _migrate_old_dir(base, old)
     if not base.exists():
         base.mkdir(parents=True, exist_ok=True)
         try:
             base.chmod(0o700)                 # settings, tokens and saved sessions live here: owner only
         except OSError:
             pass
+    return base
+
+
+def _migrate_old_dir(base: Path, old: Path) -> Path:
+    """Use the new folder name for an existing pre-rename folder, once. The old folder is copied to the new name
+    (a copy, not a move, so a failure halfway leaves the old folder untouched) and stays behind as the backup:
+    delete it yourself once the new folder works. Any failure returns the old folder, so it keeps being used
+    exactly as before and the move is tried again on the next start.
+
+    A new folder that is already in use is not left alone, though: it may have started life without the old
+    folder's files — a fresh dashboard token, a Tor download — while the settings (config.yaml) and the old
+    token are still in the old folder. Starting from the new folder as-is would then look like a first run
+    (setup wizard, no upgrade question, new token). So whatever the new folder is missing is copied in from
+    the old one; nothing already there is ever overwritten."""
+    try:
+        if not old.is_dir():
+            return base
+        if base.exists():
+            if any(base.iterdir()):
+                for entry in old.iterdir():
+                    if (base / entry.name).exists():
+                        continue
+                    try:
+                        if entry.is_dir() and not entry.is_symlink():
+                            shutil.copytree(entry, base / entry.name, symlinks=True)
+                        else:
+                            shutil.copy2(entry, base / entry.name, follow_symlinks=False)
+                    except OSError:
+                        pass           # the next start tries the rest again; what copied stays copied
+                return base
+            base.rmdir()             # empty folder, nothing in it yet: the old folder moves in instead
+    except OSError:
+        return base
+    try:
+        shutil.copytree(old, base, symlinks=True)
+        try:
+            base.chmod(0o700)        # settings, tokens and saved sessions live here: owner only
+        except OSError:
+            pass
+    except OSError:
+        shutil.rmtree(base, ignore_errors=True)
+        return old
     return base
 
 

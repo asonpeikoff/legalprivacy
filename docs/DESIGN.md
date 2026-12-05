@@ -2,7 +2,7 @@
 
 Conversation-driven web-noise generator: one scheduler, identity-realistic
 behavior, and fully separate logic for Tor and clearnet traffic. Built fresh;
-the 2016 Java prototype lives on in `legacy-src/`.
+the 2016 Java prototype is in the git history.
 
 ## What it does
 
@@ -117,7 +117,7 @@ profile:
   UA + language for a lifetime; connect timeouts, retry dimming, and
   proxy-health tracking so a dead proxy dims instead of erroring a lane. A
   real browser (Chrome, Edge, Brave or Chromium) is used when installed, with
-  plain HTTP as the other clearnet transport.
+  direct HTTPS fetches without a browser as the other clearnet transport.
 
 ## Community contribution — relay, NEVER an exit
 
@@ -143,8 +143,17 @@ community-minded counterpart to consuming it.
   word set) so the query distribution mixes, not matches, a sampled
   population.
 - Cadence: lognormal pacing from real browsing distributions; fast/slow
-  persona multipliers; burst suppression (min gap per identity).
+  persona multipliers; burst suppression (min gap per identity). Every session draws a fresh shaping profile
+  (waits, sitting size, evening peak, burst shape, fragmentation) per lane, so no two sessions share a timing
+  machine; sittings start on shared windows so the lanes' traffic lands in one mixed timeline.
+- Front burst: after a page loads on the plain lanes (no-browser clearnet, Tor), a few of its own same-site
+  subresources are fetched with small random gaps, so the visit's front looks like a browser's burst — the
+  fingerprinting literature (WTF-PAD, FRONT) finds the front of a page load carries most of the signal. Same-site
+  only, so no third party is ever touched, and a failed subresource never changes the visit. Big pages sometimes
+  arrive as Range-request pieces instead of one GET.
+- Plain-lane handshake: the no-browser lane shakes hands like the identity's own browser (curl_cffi impersonation),
+  not like Python; without curl-cffi there is no plain lane — page visits go through the browser lane only.
 - Failure discipline: 403/429/timeout → exponential backoff with jitter,
-  proxy dimming, no failure limit (failures never stop the run; a keep-alive watchdog wakes a stalled one).
+  proxy dimming, no failure limit (failures never stop the run; a keep-alive watchdog restarts a stopped, stalled or silent one for ever with back-off; Stop and Pause last 3 seconds, and only quitting ends the noise).
 - Red-team honesty: this mixes ranks, not miracles. Fingerprinting at the
   router or CDN level is out of scope; do not aim this at sites you love.

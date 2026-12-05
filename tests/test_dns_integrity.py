@@ -69,3 +69,13 @@ def test_no_server_answers_more_than_about_half():
         p.secure_choice()
     top = max(p._recent.count(ip) for ip in set(p._recent)) / len(p._recent)
     assert top <= 0.6
+
+
+def test_one_slow_probe_does_not_push_a_good_dns_server_out_of_use():
+    from legalprivacy.dnsplan import DnsPlan
+    plan = DnsPlan.__new__(DnsPlan)
+    plan._rtts = {}
+    for rtt in (120, 900, 150):
+        got = plan._smoothed("1.2.3.4", {"ok": True, "rtt_ms": rtt})
+    assert got["rtt_ms"] == 120                              # the best of the last three, not the latest
+    assert plan._smoothed("1.2.3.4", {"ok": False, "rtt_ms": None})["ok"] is False

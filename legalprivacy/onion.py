@@ -66,11 +66,47 @@ BUILTIN_ONION_SEEDS: list[tuple[str, str]] = [
     ("Stem (Tor library)", "http://mf34jlghauz5pxjcmdymdqbe5pva4v24logeys446tdrgd5lpsrocmqd.onion/"),
     ("Nyx (Tor monitor)", "http://3ewfgrt4gzfccp6bnquhqb266r3zepiqpnsk3falwygkegtluwuyevid.onion/"),
     ("Tor Style Guide", "http://7khzpw47s35pwo3lvtctwf2szvnq3kgglvzc22elx7of2awdzpovqmqd.onion/"),
-    ("ExoneraTor", "http://pm46i5h2lfewyx6l7pnicbxhts2sxzacvsbmqiemqaspredf2gm3dpad.onion/"),
     ("Tor Project GitLab", "http://eweiibe6tdjsdprb4px6rqrzzcsi22m4koia44kc5pcjr7nec2rlxyad.onion/"),
     ("Tails", "http://tzoz3bensgxyzs7da7lpgsn3a74h7hlbm4wa6ytq2tg6ktd57w22vqqd.onion/"),
     ("The Onion Router (history)", "http://tttyx2vwp7ihml3vkhywwcizv6nbwrikpgeciy3qrow7l7muak2pnhad.onion/"),
+    # Added after ExoneraTor was removed. These three pass the v3 checksum, but NOT yet the Onion-Location check above
+    # (that needs a Tor connection): run tools/verify_onion_seeds.py before trusting them.
+    ("Kicksecure", "http://w5j6stm77zs6652pgsij4awcjeel3eco7kvipheu6mtr623eyyehj4yd.onion/"),
+    ("Brave", "https://brave4u7jddbv7cyviptqjc7jusxh72uik7zt6adtckl5f4nwy2v72qd.onion/"),
+    ("SecureDrop directory", "http://sdolvtfhatvsysc6l34d65ymdwxcujausv7k5jk4cy5ttzhjoi6fzvyd.onion/"),
+    # Landing pages of news organisations' SecureDrop instances, from the official directory (securedrop.org/api/v1/directory/,
+    # run by Freedom of the Press Foundation). Plain page visits only: the noise never submits anything. They are picked
+    # rarely (see LOW_WEIGHT_NAME_PREFIX). Individuals and leak or whistleblower services in that directory are left out.
+    ("SecureDrop: The Globe and Mail", "http://a4zum5ydurvljrohxqp2rjjal5kro4ge2q2qizuonf2jubkhcr627gad.onion/"),
+    ("SecureDrop: CBC", "http://gppg43zz5d2yfuom3yfmxnnokn3zj4mekt55onlng3zs653ty4fio6qd.onion/"),
+    ("SecureDrop: Der Spiegel", "http://q6vdlj2ukulrqk37piqgxucpcwtxzdjhvjzqrfbevuhrzimsgjltmpqd.onion/"),
+    ("SecureDrop: The Economist", "http://mxmddqsh4jnr4gjan37ayin3fu5ecnejxge4wjhj4i45qq5djbxdjtad.onion/"),
+    ("SecureDrop: News24", "http://uhmj4j5pnwbpmkebfze3qgjmkum465fvok376nxtpku5yvyv5takz6qd.onion/"),
+    ("SecureDrop: Aftenposten AS", "http://tiykfvhb562gheutfnedysnhrxpxoztyszkqyroloyepwzxmxien77id.onion/"),
+    ("SecureDrop: Bloomberg News", "http://ogdwaroarq4p6rnfn2hl4crvldyruyc2g24435qtxmd3twhevg7dsqid.onion/"),
+    ("SecureDrop: Forbidden Stories", "http://fg25fqpu2dnxp24xs3jlcley4hp2inshpzek44q3czkhq3zffoqk26id.onion/"),
+    ("SecureDrop: New York Times", "http://ej3kv4ebuugcmuwxctx5ic7zxh73rnxt42soi3tdneu2c2em55thufqd.onion/"),
+    ("SecureDrop: The Guardian", "http://xp44cagis447k3lpb4wwhcqukix6cgqokbuys24vmxmbzmaq2gjvc2yd.onion/"),
+    ("SecureDrop: Aftonbladet", "http://xm33ge4kupk5o66eqxcd2r4fqcplpqb2sbdduf5z2nw4g2jrxe57luid.onion/"),
+    ("SecureDrop: NRK", "http://537ztcntpbmspja4mkpxldpsoc46mqlssnsaklqnfw3gnlpj5glcjgid.onion/"),
+    ("SecureDrop: ProPublica", "http://33xu4yhum2eiisxm6fntaslayop76fvaqgt3ak5dakdm3t7cub25cead.onion/"),
+    ("SecureDrop: The Washington Post", "http://vfnmxpa6fo4jdpyq3yneqhglluweax2uclvxkytfpmpkp5rsl75ir5qd.onion/"),
+    ("SecureDrop: Dagbladet", "http://ydbpz5knb6ji3bdtahhm3wo7sed6lsy5vqnwfpnhpez4bquvoexbz7qd.onion/"),
+    ("SecureDrop: Süddeutsche Zeitung", "http://udhauo3m3fh7v6yfiuornjzxn3fh6vlp4ooo3wogvghcnv5xik6mnayd.onion/"),
+    ("SecureDrop: FT", "http://nqu6crmtnzs2hs5abo2uqni53yqsnnwqnerdxuzyz5yxairxlzjzt6yd.onion/"),
+    ("SecureDrop: Forbes", "http://6zonlfhh7aqtfwoyvdlad3nxn6ljecx2k6tyyy3spt43nn54q6lvncid.onion/"),
+    ("SecureDrop: Bloomberg Industry Group", "http://3qqupamfznjrai6p4td7epa6pvidpumas2xjsihat73z23f37l2y52id.onion/"),
 ]
+
+LOW_WEIGHT_NAME_PREFIX = "SecureDrop: "     # these sites are picked about a quarter as often as the others
+LOW_WEIGHT = 0.25
+
+# Addresses that must never be visited, whatever a saved config, a user list or a link on a page says.
+# ExoneraTor (the Tor Project's "was this IP a relay?" service) answered with a redirect to an ordinary clearnet
+# site, which the lane correctly refuses to follow; it stays out for good.
+BANNED_ONION_HOSTS: frozenset[str] = frozenset({
+    "pm46i5h2lfewyx6l7pnicbxhts2sxzacvsbmqiemqaspredf2gm3dpad.onion",
+})
 
 def _host(url: str) -> str:
     return (urllib.parse.urlparse(url).hostname or "").lower()
@@ -167,8 +203,14 @@ def is_onion_url(url: str) -> bool:
     return host.endswith(".onion") and is_valid_v3_onion(host)
 
 
+def is_banned_onion(url_or_host: str) -> bool:
+    """True for an address on BANNED_ONION_HOSTS (a URL or a bare host, any subdomain)."""
+    h = (_host(url_or_host) if "://" in url_or_host else url_or_host.strip().lower()).rstrip(".")
+    return any(h == b or h.endswith("." + b) for b in BANNED_ONION_HOSTS)
+
+
 def clean_seed_list(urls: list[str]) -> tuple[list[str], list[str]]:
-    """Split user-supplied seeds into (valid, rejected)."""
+    """Split user-supplied seeds into (valid, rejected). Banned addresses are always rejected."""
     good, bad = [], []
     for raw in urls:
         u = raw.strip()
@@ -176,7 +218,7 @@ def clean_seed_list(urls: list[str]) -> tuple[list[str], list[str]]:
             continue
         if "://" not in u:
             u = "http://" + u
-        (good if is_onion_url(u) else bad).append(u)
+        (good if is_onion_url(u) and not is_banned_onion(u) else bad).append(u)
     return good, bad
 
 
@@ -201,8 +243,22 @@ class OnionTargetFactory:
         # follows a link to an address nobody vetted, however a page links to it.
         self.allowed_hosts = {_host(u) for u in self.seeds}
 
+    def _dwell(self) -> float:
+        """How long a visit stays: mostly a quick look, sometimes a proper read, now and then a long one."""
+        r = self.rng.random()
+        if r < 0.55:
+            return self.rng.uniform(8, 30)
+        if r < 0.85:
+            return self.rng.uniform(40, 120)
+        return self.rng.uniform(150, 360)
+
+    def _pick_seed(self) -> str:
+        pool = [u for u in self.seeds if not is_banned_onion(u)] or self.seeds
+        low = {_host(u) for n, u in BUILTIN_ONION_SEEDS if n.startswith(LOW_WEIGHT_NAME_PREFIX)}
+        return self.rng.choices(pool, weights=[LOW_WEIGHT if _host(u) in low else 1.0 for u in pool])[0]
+
     def make(self, identity=None) -> Target:
-        return Target(url=self.rng.choice(self.seeds), timeout=self.timeout)
+        return Target(url=self._pick_seed(), timeout=self.timeout, dwell=self._dwell())
 
     def next_from(self, html: str, current_url: str) -> Target | None:
         parser = _LinkExtractor()
@@ -215,10 +271,10 @@ class OnionTargetFactory:
         for href in parser.links:
             absu = urllib.parse.urljoin(current_url, href)
             p = urllib.parse.urlparse(absu)
-            if p.scheme not in ("http", "https") or not is_onion_url(absu):
+            if p.scheme not in ("http", "https") or not is_onion_url(absu) or is_banned_onion(absu):
                 continue
             host = (p.hostname or "").lower()
             if host != base_host and not (self.follow_offsite and host in self.allowed_hosts):
                 continue
             links.append(absu)
-        return Target(url=self.rng.choice(links), timeout=self.timeout) if links else None
+        return Target(url=self.rng.choice(links), timeout=self.timeout, dwell=self._dwell()) if links else None

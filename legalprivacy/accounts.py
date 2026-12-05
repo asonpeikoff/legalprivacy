@@ -1,6 +1,6 @@
 """Optional signed-in accounts (Google, Microsoft): the noise browser can browse while signed in.
 
-The owner signs in BY HAND in a visible browser window; noisyCricket never sees, stores or types a
+The owner signs in BY HAND in a visible browser window; legalPrivacy never sees, stores or types a
 password or a code. Only the browser's own session (cookies) is kept, in app_dir()/accounts/, apart from
 the ordinary noise browser's cookies. Signed-in visits are read-only: they LOAD and scroll a short list of
 allowed pages and never click, so nothing is ever sent, deleted, archived, labelled or changed.

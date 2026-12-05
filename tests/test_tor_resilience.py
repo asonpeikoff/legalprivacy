@@ -265,3 +265,14 @@ def test_watchdog_tries_newnym_then_recovers_when_circuits_die_post_ready(bundle
     t.join(timeout=2)
     assert newnyms == [1], "NEWNYM should be tried before recovery"
     assert recovered and "circuits" in recovered[0]
+
+
+def test_tor_log_names_a_built_in_bridge_instead_of_its_reserved_address():
+    from legalprivacy.tormanager import _name_transport_only
+    out = _name_transport_only("Problem bootstrapping. Stuck at 10%: handshaking (proxy). (192.0.2.18:80)", "meek")
+    assert "192.0.2" not in out and "built-in meek bridge" in out
+
+
+def test_the_ladder_resets_tor_and_tries_the_next_way_before_the_alarm():
+    from legalprivacy import keepalive as K
+    assert K.TOR_RESET_AT < K.TOR_ALARM_AT and K.TOR_RESTART_AT < K.TOR_RESET_AT

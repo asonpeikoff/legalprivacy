@@ -68,13 +68,19 @@ class TransportConfig:
     """
     enabled: bool = True
     proxy: str | None = None          # clearnet: http:// or socks5:// URL
+    packet_shaping: bool = False      # clearnet: route plain-lane visits through the local shaping proxy
+                                      # (packetshaper.py: pad / fragment / delay the bytes on the wire, so a
+                                      # packet-level observer sees less). Off by default; experimental.
+    packet_shaping_mode: str = "block"  # pad | block | fragment (block: hold and release in blocks with gaps)
+    packet_block_bytes: int = 1024    # shaping block size in bytes (256 or more)
+    packet_shaping_port: int = 0      # local shaping-proxy port (0 = pick a free one)
     browser: str = "auto"             # clearnet: auto | on | off — drive a real browser like a person
     browser_window: str = "hidden"    # clearnet: hidden (default) | offscreen (a real window placed off-screen,
                                       # only where the system allows it) | visible (watch it work)
     browser_visible: bool = False     # derived from browser_window (kept for older settings files)
     browser_offscreen: bool = False   # derived from browser_window
     firefox_path: str = ""            # clearnet: where your own Firefox is, if the app cannot find it by itself ("" = find it)
-    browser_engine: str = "mine"      # clearnet: mine (default: your own Firefox, on a copy of your profile; else mix) | mix | auto | chromium | firefox
+    browser_engine: str = "mine"      # clearnet: mine (default: your own Firefox, on a copy of your profile; else mix) | mix | auto | chromium | firefox | plugin (your Firefox, driven by the legalPrivacy plugin; Playwright is the fallback)
     cookie_hours: float = 24.0        # clearnet: keep browser cookies this long (a day: consent choices and 'returning visitor' state, like a real user), then start fresh (0 = never keep)
     cookie_vary: bool = True          # clearnet: each jar lives 60-140% of cookie_hours, so wipes aren't on a fixed beat
     # --- tor lane only ---
@@ -90,14 +96,15 @@ class TransportConfig:
     onion_seeds: list[str] = field(default_factory=list)   # extra seeds; empty = built-ins
     onion_follow_offsite: bool = True
     bridges: list[str] = field(default_factory=list)       # bridge lines for censored networks
-    bridge_mode: str = "off"          # off | obfs4 | snowflake | meek (built into the Tor bundle) | custom (yours)
+    bridge_mode: str = "obfs4"        # off | obfs4 | snowflake | meek (built into the Tor bundle) | custom (yours); obfs4 by default
     bridge_auto: bool = True          # if Tor can't connect directly, try the built-in bridges by itself
     dns_port: int = 0                 # Tor DNS (optional): 0 = off, else the preferred local UDP port for Tor's DNSPort
     dns_lan: bool = False             # share Tor DNS on one private network address (off; loopback only by default)
     dns_lan_addr: str = ""            # which of this computer's private addresses, when dns_lan is on
     exclude_nodes: list[str] = field(default_factory=lambda: ["{us}"])   # relays (fingerprints) or countries Tor avoids
     share_browser: bool = True        # Tor Browser (opened from this app) uses this app's Tor, so your own browsing and the noise share one Tor
-    anon_os: str = "auto"             # auto: on Whonix / Qubes-Whonix use the Whonix-Gateway's Tor (never Tor over Tor) | off
+    anon_os: str = "off"              # off (default) | auto: on Whonix / Qubes-Whonix use the Whonix-Gateway's Tor. Off because a
+                                      # qube behind sys-whonix already reaches the internet through the gateway's Tor
 
     def validate(self, name: str) -> None:
         if self.browser not in ("auto", "on", "off"):
@@ -106,8 +113,8 @@ class TransportConfig:
             raise ConfigError(f"transport '{name}': browser_window must be hidden, offscreen or visible")
         if self.firefox_path and not os.path.isfile(os.path.expanduser(self.firefox_path)):
             raise ConfigError(f"transport '{name}': the Firefox path you gave does not exist: {self.firefox_path}")
-        if self.browser_engine not in ("mine", "mix", "auto", "chromium", "firefox"):
-            raise ConfigError(f"transport '{name}': browser_engine must be mine, mix, auto, chromium or firefox")
+        if self.browser_engine not in ("mine", "mix", "auto", "chromium", "firefox", "plugin"):
+            raise ConfigError(f"transport '{name}': browser_engine must be mine, mix, auto, chromium, firefox or plugin")
         if self.anon_os not in ("auto", "off"):
             raise ConfigError("tor anon_os must be auto or off")
         if self.bridge_mode not in ("off", "obfs4", "snowflake", "meek", "custom"):
@@ -121,6 +128,19 @@ class TransportConfig:
                                   "'obfs4 192.0.2.1:443 FINGERPRINT cert=… iat-mode=0'); paste one bridge per line")
         if self.identities_per_circuit < 1:
             raise ConfigError(f"transport '{name}': identities_per_circuit >= 1")
+        if name == "clearnet":
+            from .packetshaper import MIN_BLOCK_BYTES, MODES
+            if self.packet_shaping_mode not in MODES:
+                raise ConfigError(f"transport '{name}': packet_shaping_mode must be one of "
+                                  f"{', '.join(MODES)}")
+            if self.packet_block_bytes < MIN_BLOCK_BYTES:
+                raise ConfigError(f"transport '{name}': packet_block_bytes must be {MIN_BLOCK_BYTES} or more")
+            if self.packet_shaping_port < 0 or self.packet_shaping_port > 65535:
+                raise ConfigError(f"transport '{name}': packet_shaping_port must be 0 (pick a free one) "
+                                  "or a port number")
+            if 0 < self.packet_shaping_port < 1024:
+                raise ConfigError(f"transport '{name}': packet_shaping_port below 1024 needs administrator "
+                                  "rights; use 0 to pick a free one")
         if name == "tor":
             from .tordns import TorDnsError, validate_dns
             try:
@@ -167,25 +187,32 @@ class RelayConfig:
                          dir_port=self.dir_port, private=self.private)
 
 
+# From OpenNIC's own server list (servers.opennic.org) and the operators' pages, checked Nov 2026: OpenNIC Tier-2 servers that
+# pass OpenNIC's tests, keep no logs, do not filter, validate DNSSEC, and speak DNSCrypt, DNS over HTTPS and DNS over TLS.
+# Their DNS-over-TLS names are in engines.DOT_HOSTS, so encrypted lookups can use them (and check their certificates).
 RECOMMENDED_RESOLVERS = [
     {"ip": "80.152.203.134", "name": "OpenNIC ns2.de", "role": "primary", "enabled": True,
-     "note": "OpenNIC, Germany (admin keke); anonymized logs"},
-    {"ip": "193.31.24.55", "name": "OpenNIC ns3.de", "role": "primary", "enabled": True,
-     "note": "OpenNIC, Germany (admin Koby, sponsored by n4x2.com)"},
+     "note": "OpenNIC, Germany, run by keke. No logs, DNSSEC, DNSCrypt, DoH, DoT"},
     {"ip": "80.153.146.105", "name": "OpenNIC ns4.de", "role": "primary", "enabled": True,
-     "note": "OpenNIC, Germany"},
+     "note": "OpenNIC, Germany, run by keke. No logs, DNSSEC, DNSCrypt, DoH, DoT"},
+    {"ip": "217.91.179.72", "name": "OpenNIC ns27.de", "role": "primary", "enabled": True,
+     "note": "OpenNIC, Germany, run by keke. No logs, DNSSEC, DNSCrypt, DoH, DoT"},
+    {"ip": "15.204.135.28", "name": "OpenNIC ns3.va.us", "role": "primary", "enabled": True,
+     "note": "OpenNIC, US, run by Sorcerous Machine. No logs, no filtering, DNSSEC, DNSCrypt, DoH, DoT"},
     {"ip": "9.9.9.9", "name": "Quad9", "role": "fallback", "enabled": True,
      "note": "Used only if the primaries are down or slow. Blocks malware domains, DNSSEC"},
 ]
+# The list before Nov 2026 (ns3.de offers no DNSCrypt); a saved copy of it is moved to the list above once.
+OLD_RECOMMENDED_IPS = ["80.152.203.134", "193.31.24.55", "80.153.146.105", "9.9.9.9"]
 
 
 @dataclass
 class DnsConfig:
     """Which resolver the DNS noise uses. See legalprivacy/dnsplan.py."""
-    mode: str = "secure"          # secure (default: only the resolver table) | mix (blocks on your normal DNS + the table) | system
-    encrypted: bool = True        # DNS over TLS (port 853, certificate checked, never plain text) to the secure resolvers
+    mode: str = "secure"          # secure (default: only the secure resolvers, never your normal DNS) | mix | system
+    encrypted: bool = True        # always on: every lookup that is not on your normal DNS goes over TLS (kept so old settings load)
     resolvers: list[dict] = field(default_factory=lambda: [dict(r) for r in RECOMMENDED_RESOLVERS])
-    slow_ms: int = 250            # a primary slower than this counts as "not working fast"
+    slow_ms: int = 700            # a primary whose best recent answer is slower than this counts as "not working fast"
     opennic: bool = False         # extra: the whole OpenNIC no-log directory as primaries
     quad9: bool = False           # extra: Quad9 (9.9.9.9 / 149.112.112.112) as primaries
     custom: list[str] = field(default_factory=list)   # extra resolver IPs, your choice
@@ -196,6 +223,7 @@ class DnsConfig:
         import ipaddress
         if self.mode not in ("system", "secure", "mix"):
             raise ConfigError("dns.mode must be system, secure or mix")
+        self.encrypted = True     # no longer a choice: lookups away from your normal DNS are always encrypted
         for ip in self.custom:
             try:
                 ipaddress.ip_address(ip.strip())
@@ -220,7 +248,7 @@ class DnsConfig:
 
 @dataclass
 class IdentityConfig:
-    """Which user agent the plain-HTTP noise sends. See legalprivacy/useragents.py."""
+    """Which user agent the no-browser noise sends. See legalprivacy/useragents.py."""
     ua_mode: str = "mix"          # mix (default: your own browser's for most, others for the rest) | pin | rotate
     rotate_every: str = "hour"    # hour | day   (rotate mode: how often the choice changes)
     ua_pin: str = "own"           # pin mode: "own" or a library id. "own" with no UA yet = rotate until known
@@ -258,17 +286,17 @@ class ExtrasConfig:
     interest_rotate_days: int = 10
     interest_share: float = 0.3   # share of visits and searches that follow the themes
     spray: bool = False           # Spray and Pray: an extra layer of fast DNS lookups for hundreds to thousands of different domains
-    spray_level: str = "medium"   # low | medium | high (about 25 / 120 / 400 queries a second on average)
+    spray_level: str = "medium"   # low | medium | high (about 1 every 3-4 s / 1 a second / 3 a second on average)
     keep_alive: bool = True       # wake the noise if it stops or pauses itself, or gets stuck (a pause you asked for is left alone)
     file_transfers: bool = True   # now and then download a real file (photo, video, zip...) and throw it away, or upload random bytes
-    duck_chat: bool = True        # made-up chats on duck.ai, often (accepts duck.ai's terms for you; switch it off here if you do not want that)
+    duck_chat: bool = True        # made-up chats on duck.ai (accepts duck.ai's terms for you; switch it off here if you do not want that)
     duck_images: bool = True      # in some of those chats, attach a made-up picture through the page's own file button and ask about it
-    geoban: bool = True           # never visit, route through or keep anything at an address in Virginia or a government range
+    geoban: bool = True           # always on: avoid government address ranges everywhere, and Virginia Tor relays (kept so old settings load)
     multi_tab: bool = True        # now and then open a link in a second tab, read the first, then glance at it
     long_sessions: bool = True    # now and then stay on one page a long time, or leave it open for hours and come back
     interest_salt: str = ""       # random, set on first use: keeps your themes yours
-    activity: str = "off"         # your own activity: off | backoff | follow
-    busy_kbps: int = 400          # backoff: pause while your own traffic is above this
+    activity: str = "balance"     # your own activity: balance (keep your total traffic steady) | off (ignore it)
+    busy_kbps: int = 400          # unused (the old "Pause while I'm busy"); kept so old settings load
     metrics: bool = False         # Prometheus metrics at /metrics (needs the dashboard token)
     site_list: str = "both"       # both = Tranco re-ranked by Chrome's real browsing (CrUX), default | tranco
     persona: str = "Default mix"  # who the noise mostly looks like ("" = nobody in particular)
@@ -278,6 +306,7 @@ class ExtrasConfig:
     household_size: int = 3       # 2..5 people, member 1 = you
 
     def validate(self) -> None:
+        self.geoban = True   # always on
         from .engines import ENGINE_NAMES
         if self.spray_level not in ("low", "medium", "high"):
             raise ConfigError("extras.spray_level must be low, medium or high")
@@ -303,8 +332,10 @@ class ExtrasConfig:
             raise ConfigError("extras.interest_rotate_days must be 1 to 365")
         if not 0 <= float(self.interest_share) <= 1:
             raise ConfigError("extras.interest_share must be between 0 and 1")
-        if self.activity not in ("off", "backoff", "follow"):
-            raise ConfigError("extras.activity must be off, backoff or follow")
+        if self.activity in ("follow", "backoff"):   # the old "Mostly when I'm active" and "Pause while I'm busy" are gone
+            self.activity = "balance"
+        if self.activity not in ("off", "balance"):
+            raise ConfigError("extras.activity must be balance or off")
         from .interests import PERSONAS
         if self.persona and self.persona not in PERSONAS:
             raise ConfigError(f"extras.persona: unknown persona '{self.persona}'")
@@ -328,7 +359,7 @@ class TrafficConfig:
     """
     pattern: str = "drift"        # drift (default) | blend | alternate
     browser: float = 100.0        # clearnet pages in a real browser (relative weight)
-    plain: float = 0.0            # clearnet pages over plain HTTP (no JavaScript, no scrolling)
+    plain: float = 0.0            # clearnet pages fetched without a browser (HTTPS) (no JavaScript, no scrolling)
     onion: float = 100.0          # Tor .onion sites (only when Tor is on): as much as the browser pages
     mobile_share: float = 0.10    # share of noise identities that are phones (emulated on this computer, so kept low)
     device: str = "iPhone 13"     # phone to emulate, or "mix"
@@ -411,7 +442,7 @@ class Profile:
     })
     transports: dict[str, TransportConfig] = field(default_factory=lambda: {
         "clearnet": TransportConfig(),
-        "tor": TransportConfig(enabled=False, socks=DEFAULT_TOR_SOCKS, control=DEFAULT_TOR_CONTROL),
+        "tor": TransportConfig(enabled=True, socks=DEFAULT_TOR_SOCKS, control=DEFAULT_TOR_CONTROL),    # on by default: the app's own Tor, built-in obfs4 bridges
     })
     relay: RelayConfig = field(default_factory=RelayConfig)
     daily_max_failures: int = 30        # no longer used: failures never pause or stop the noise (kept so old settings files still load)
@@ -437,7 +468,7 @@ class Profile:
             tor = self.transports.get("tor")
             if not (tor and tor.onion and "onion" in on):
                 return []
-            return ["onion"] + (["files"] if "files" in on else [])      # Tor also carries some of the file downloads
+            return ["onion"]           # .onion only: ordinary sites and file downloads never leave through a Tor exit
         return []
 
     def packages_on(self) -> bool:
@@ -584,7 +615,7 @@ def apply_overrides(profile: Profile, raw: dict[str, Any]) -> Profile:
             persona=_persona_name(m.get("persona")), persona_share=float(m.get("persona_share", 0.8)),
             packages=str(m.get("packages") or "auto"))
         profile.extras.spray_level = str(m.get("spray_level") or "medium")
-        for _k, _d in (("long_sessions", True), ("multi_tab", True), ("duck_chat", True), ("duck_images", True), ("file_transfers", True), ("keep_alive", True), ("geoban", True), ("spray", False)):    # fields the call above does not take
+        for _k, _d in (("long_sessions", True), ("multi_tab", True), ("duck_chat", True), ("duck_images", True), ("file_transfers", True), ("keep_alive", True), ("spray", False)):    # fields the call above does not take
             setattr(profile.extras, _k, bool(m.get(_k, _d)))
         if (profile.extras.interests or profile.extras.household) and not profile.extras.interest_salt:
             import secrets as _s

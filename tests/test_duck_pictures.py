@@ -76,7 +76,7 @@ def test_the_chat_noise_is_on_by_default_and_a_heavy_user():
     from legalprivacy.config import Profile
     from legalprivacy.scheduler import Runner
     ex = Profile(name="d").extras
-    assert ex.duck_chat is True and ex.duck_images is True
+    assert ex.duck_chat is True and ex.duck_images is True       # on: the chat method works again
     assert Runner.DUCK_AI_CHANCE >= 0.5
 
 

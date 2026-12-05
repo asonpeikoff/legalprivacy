@@ -25,12 +25,10 @@ FEATURES = ["hour", "weekday", "gap", "popularity", "revisit", "ending"]
 # the same site as the one before, and combinations of the signals above (habits live in the combinations).
 STRONG_FEATURES = FEATURES + ["burst", "stay", "hour_pop", "gap_burst", "rev_pop"]
 ADVICE = {
-    "hour": "Noise runs at hours you don't browse. Turn on Settings → Extras → Active hours, or "
-            "“Mostly when I'm active”.",
+    "hour": "Noise runs at hours you don't browse. Turn on Settings → Extras → Active hours.",
     "weekday": "Your browsing differs between weekdays and weekends but the noise doesn't. "
-               "“Mostly when I'm active” follows your real days.",
-    "gap": "The rhythm differs (time between requests). Keep “How random” at 100% and try "
-           "“Mostly when I'm active”.",
+               "Active hours can differ for weekdays and weekends.",
+    "gap": "The rhythm differs (time between requests). Keep “How random” at 100%.",
     "popularity": "The noise visits more (or less) popular sites than you do. Turn on My List with your "
                   "own sites, and Interests.",
     "revisit": "You keep returning to the same sites; the noise rarely does. Add your top sites to My List "
@@ -148,6 +146,14 @@ def roc_points(scores: list[tuple[float, int]], max_points: int = 60) -> list[li
     return [[round(a, 4), round(b, 4)] for a, b in out]
 
 
+def _threshold_at_fpr(neg: list[float], f: float) -> float:
+    """The score an observer must beat to keep false alarms on you to this share: the k-th highest
+    "you" score, where k is the share of your visits allowed through. With fewer than 1/f of your
+    visits, k is 1 — the single highest-scoring one of them sets the bar."""
+    k = max(1, int(math.ceil(len(neg) * f)))
+    return neg[k - 1]
+
+
 def rates_at_fpr(scores: list[tuple[float, int]], fprs=(0.01, 0.001)) -> dict[float, float]:
     """True-positive rate (share of noise caught) when the observer allows only this share of false alarms on you."""
     neg = sorted((s for s, y in scores if y == 0), reverse=True)
@@ -157,9 +163,28 @@ def rates_at_fpr(scores: list[tuple[float, int]], fprs=(0.01, 0.001)) -> dict[fl
         if not neg or not pos:
             out[f] = 0.0
             continue
-        k = max(1, int(math.ceil(len(neg) * f)))            # the k-th highest "you" score sets the threshold
-        thr = neg[k - 1]
+        thr = _threshold_at_fpr(neg, f)
         out[f] = sum(1 for s in pos if s > thr) / len(pos)
+    return out
+
+
+def accuracy_at_fpr(scores: list[tuple[float, int]], fprs=(0.00001,)) -> dict[float, float]:
+    """Overall accuracy — the share of ALL events called right (noise caught plus your visits left
+    alone) — at the threshold that holds false alarms on you to this share. Accuracy is the number
+    a person can read: at 1 false alarm in 100,000, how often is the observer right overall?
+    With fewer than 1/f of your visits compared, the threshold rests on your single highest-scoring
+    visit, so the accuracy is about the strongest few visits, not a measured 1-in-100,000 rate."""
+    neg = sorted((s for s, y in scores if y == 0), reverse=True)
+    pos = [s for s, y in scores if y == 1]
+    out = {}
+    for f in fprs:
+        if not neg or not pos:
+            out[f] = 0.0
+            continue
+        thr = _threshold_at_fpr(neg, f)
+        tp = sum(1 for s in pos if s > thr)
+        tn = sum(1 for s in neg if s <= thr)
+        out[f] = (tp + tn) / (len(pos) + len(neg))
     return out
 
 
@@ -173,7 +198,9 @@ def precision_at_prevalence(tpr: float, fpr: float, prevalence: float) -> float:
 def strong_attack(rows: list[tuple[dict, int]], seed: int = 1, folds: int = 5, prevalence: float = 0.01) -> dict:
     """A tougher observer than the six-signal Naive Bayes: it also sees bursts, same-site runs and combinations of
     signals, is judged on future events only (trained on the first 70% of the timeline, tested on the last 30%),
-    and on the number that matters in practice: how much noise it catches while falsely accusing you rarely."""
+    and on the number that matters in practice: how much noise it catches while falsely accusing you rarely —
+    down to 1 false alarm in 100,000 of your visits, reported as accuracy (how often it is right overall)
+    as well as how much noise it catches at that bar."""
     rng = random.Random(seed)
     idx = list(range(len(rows)))
     rng.shuffle(idx)
@@ -185,7 +212,8 @@ def strong_attack(rows: list[tuple[dict, int]], seed: int = 1, folds: int = 5, p
     overall = auc(pooled)
     flip = overall < 0.5
     sc = [(-s if flip else s, y) for s, y in pooled]
-    rates = rates_at_fpr(sc)
+    rates = rates_at_fpr(sc, fprs=(0.01, 0.001, 0.00001))
+    accs = accuracy_at_fpr(sc, fprs=(0.00001,))
     cut = int(len(rows) * 0.7)
     train, test_rows = rows[:cut], rows[cut:]
     fwd = None
@@ -197,11 +225,21 @@ def strong_attack(rows: list[tuple[dict, int]], seed: int = 1, folds: int = 5, p
     out = {"auc": round(max(overall, 1 - overall) * 100, 1),
            "forward_auc": round(fwd * 100, 1) if fwd is not None else None,
            "tpr_at_1pct_fpr": round(rates[0.01] * 100, 1), "tpr_at_01pct_fpr": round(rates[0.001] * 100, 1),
+           "tpr_at_1_in_100000_fpr": round(rates[0.00001] * 100, 1),
+           "accuracy_at_1_in_100000_fpr": round(accs[0.00001] * 100, 1),
            "precision_at_prevalence": round(precision_at_prevalence(rates[0.01], 0.01, prevalence) * 100, 1),
            "prevalence": prevalence, "features": len(STRONG_FEATURES)}
+    notes = []
     if neg < 1000:
-        out["note"] = (f"Only {neg} of your visits were compared, so the catch rate at 0.1% false alarms rests on "
-                       f"{max(1, int(math.ceil(neg * 0.001)))} of them: treat it as rough.")
+        notes.append(f"Only {neg} of your visits were compared, so the catch rate at 0.1% false alarms rests on "
+                     f"{max(1, int(math.ceil(neg * 0.001)))} of them: treat it as rough.")
+    if neg < 100000:
+        # The bar for 1 in 100,000 is set by your single highest-scoring visit: the false alarms it
+        # actually allows are 1 in {neg}, not 1 in 100,000 — say so, instead of pretending it was measured.
+        notes.append(f"The 1-in-100,000 numbers rest on your single highest-scoring visit, so they really allow "
+                     f"1 false alarm in {neg}: treat them as how the strongest few visits compare, not a measured rate.")
+    if notes:
+        out["note"] = " ".join(notes)
     return out
 
 

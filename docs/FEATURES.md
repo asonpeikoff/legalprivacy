@@ -1,0 +1,302 @@
+# legalPrivacy: every feature and how it decides
+
+A running reference for the README, the docs and an infographic. Every change that adds or changes a feature updates
+this file in the same pull request. Defaults are given in **bold**. Code pointers are in `code` so the logic can be
+checked against the source.
+
+## 1. What it makes
+
+| Kind of noise | Engine | Route | Default |
+|---|---|---|---|
+| Web searches on real engines (DuckDuckGo ~70%, Google 12%, Bing, Brave, Startpage, Ecosia, Mojeek, Qwant) | `search` | clearnet | **on** |
+| Visits to websites, following links like a reader | `crawl` | clearnet | **on** |
+| DNS lookups, with the burst of lookups a page load makes | `dns` | clearnet (own resolvers) | **on** |
+| Package installs (pip, npm), removed again | `packages` | clearnet | **auto** (techy personas) |
+| Downloads of real public files (and uploads of random bytes), thrown away | `files` | clearnet only | **on** |
+| Visits to `.onion` sites from the vetted list, and files those pages link to (thrown away) | `onion` | Tor only | **on** when Tor is on |
+| Made-up chats on duck.ai, sometimes with a made-up picture | part of long sessions | clearnet | **on** |
+| Spray and Pray: slow lookups for dozens of domains a minute (about one a second at medium) | side stream | DNS | off |
+
+Lanes (`scheduler.build_lanes`): **clearnet** (real browser), **clearnet-plain** (no browser, direct HTTPS fetches; 0% by
+default), **tor** (onion engine only). Each lane runs on its own thread, alongside the DNS, packages and files side
+streams, so a long session on one lane never blocks the others — several rule sets act at the same time, the way a
+person has several things going on at once.
+
+- **A plain visit loads the page's subresources.** After a page loads on the no-browser lane or the Tor lane, the
+  visit fetches a few of the page's own same-site images, stylesheets and scripts, in parallel with a small random
+  stagger, so the front of the visit looks like a browser's burst instead of one bare request (website-fingerprinting
+- **A plain visit loads the page's subresources.** After a page loads on the no-browser lane or the Tor lane, the
+  visit fetches up to 6 of the page's own same-site images, stylesheets and scripts, in parallel with a small random
+  stagger, so the front of the visit looks like a browser's burst instead of one bare request (website-fingerprinting
+  research — WTF-PAD, FRONT — finds the front of a page load carries most of the signal). How many, how staggered
+  and how many at once come from the session's shaping profile (below), so the burst's shape changes every session —
+  including the order the extras are fetched in. Each fetch carries its own file type's `Accept` and `Sec-Fetch-Dest`,
+  `Mode: no-cors`, the site relation to the page, and the page as `Referer` — never the navigation's document headers —
+  and the fetches reuse a connection per worker thread instead of opening a fresh one per file. Same-site only: no third party the page mentioned is ever fetched.
+  A failed subresource never changes the visit's result, and a non-HTML answer loads nothing extra. Measured against
+  real Chromium on a local test page: burst and browser both make 6 requests moving 75,009 bytes, spanning 0.068s
+  and 0.066s.
+- **Every session draws a fresh shaping profile.** When a lane starts a new identity it also draws a fresh
+  `pacing.ShapingProfile`: its own wait range, smallest gap, sitting size, busy-evening hour and strength, burst
+  size/stagger/parallelism, and whether big pages arrive in pieces — every value drawn from a range, never copied
+  from the settings or from another lane (`scheduler._identity_pacer_for`). The hour's plan only centres the draw.
+  Two sessions never share a shaping machine, on any lane. Each fresh profile is written to a short in-memory
+  history (last 200, gone when the app stops) so a developer troubleshooting can see what past sessions used.
+- **Big pages sometimes arrive in pieces.** When the session's profile says so, a page over 32 KB is fetched as
+  several HTTP Range requests with jittered boundaries and short pauses between pieces, the way a resuming browser
+  fetches (`transports._fragmented_get`). Only when the server answers 206 (which proves it does ranges); a server
+  that ignores ranges, or a small page, gets one plain GET instead, so fragmentation never breaks a visit.
+- **Lanes start their sittings together.** Sittings used to start whenever each lane happened to go quiet, so each
+  lane kept its own separate rhythm. Now new sittings start on shared windows a few minutes apart
+  (`scheduler._next_shared_window`), so the lanes' traffic lands in one mixed timeline instead of one clean stream
+  per lane. Only a sitting start waits for a window; gaps inside a sitting are never held back, and a sitting is
+  never held past what the hour has left. Noise and your own browsing share one timeline only through the Firefox
+  plugin (section 3b), which runs noise visits in your live Firefox: the app cannot see traffic it does not send,
+  so it cannot interleave with it any other way.
+
+## 2. Hard safety rules (never configurable)
+
+- **The Tor lane visits `.onion` addresses only.** `config.active_engines("tor")` is `["onion"]`; `TorTransport.hit`
+  and the Tor Browser lane refuse any non-.onion address; redirects are followed only to other `.onion` addresses; if
+  the Tor Browser is led to an ordinary website it goes back. Ordinary web noise, DNS, package installs and file
+  downloads never leave through a Tor exit.
+- **No exit relay, ever.** The relay is a middle relay or bridge (`RelayConfig.mode`), never an exit.
+- **Government address ranges are always avoided** (US DoD blocks; Virginia for Tor relays), and Tor avoids US relays. No switch: it is always on. The DoD and Virginia lists are the same relays {us} already covers, so while {us} stays they add nothing — they are a fallback if it is removed, or for relays Tor's GeoIP cannot place.
+  (`exclude_nodes: {us}`) (`geoban.py`).
+- **The scraper follows robots.txt and never logs in.** Signed-in accounts are a separate opt-in feature.
+- **Nothing is kept after the noise stops**: logs live in memory; your Firefox copy, downloads and cookie jars are
+  deleted; no telemetry.
+
+## 3. The browser
+
+Order of choice (`controller._clearnet_transport`):
+
+1. **Your own Firefox** (`browser_engine: mine`, default): your installed Firefox on a private copy of your profile:
+   settings, add-ons and bookmarks; never cookies, logins, history or sessions (`realfirefox.py`). Driven with Selenium.
+   With `browser_engine: plugin`, the same Firefox is driven from inside it by the legalPrivacy add-on instead
+   (section 3b); the browsers below are only the fallback for a visit the plugin does not answer.
+2. If your Firefox can't be used (no Selenium, Snap/Flatpak build, no profile, it fails to start), **the app's own
+   browsers**: Playwright's Firefox and a Chromium-family browser (Chrome, Edge, Brave, Chromium) mixed, one engine per
+   identity (`MixedBrowserTransport`). The mix is drawn where user agents are drawn (`useragents.UaChooser`, mix mode):
+   each identity uses your own browser's user agent with the share the setting says (85% by default) — each identity
+   draws its own browser against that share, so which browser any one identity gets is never fixed — and a random
+   library entry otherwise (Firefox leads the library when installed). The engine then follows the identity's user
+   agent: Firefox user agents go to Firefox, the rest to
+   Chromium — so a visit never claims one browser while running in another, which would contradict its own
+   fingerprint. An identity always stays in the engine its user agent says, so its fingerprint never flips. Firefox
+   is installed by itself when missing. With no Chromium-family browser, the app's Firefox alone.
+3. With no browser at all: direct HTTPS fetches without a browser — through `CurlCffiTransport`, which shakes hands
+   like the identity's own browser (TLS and HTTP/2 impersonation, picked from the user agent: Chrome version, Firefox
+   version or Safari version), so the visit is not trivially distinguishable by its JA4 fingerprint the way plain
+   Python `requests` is. If the `curl-cffi` package is not installed there is no plain lane at all: page visits go
+   through the browser lane only, and the log says so in plain words. The browser's own non-page fetches (DoH and
+   anything non-page) use the same impersonating transport.
+
+With user agent **Mix**, identities that don't use your own browser's user agent, and phones, browse in the app's own
+browsers, so the noise also looks like other machines. The window is **hidden (headless)**; it is never maximised and
+never your real screen size. The dashboard names the browsers in use and whether the window is hidden
+(`browser.describe_transport`, `browser_summary`).
+
+## 3b. The browser plugin (Firefox first)
+
+`browser-extension/firefox/` is a Manifest V3 add-on that lets the desktop app drive your
+real Firefox instead of a separate Playwright or Selenium browser. It polls
+`GET /api/extension/next` on the dashboard (same token auth as the rest of the
+dashboard), opens each visit in a tab inside a dedicated "legalPrivacy" container,
+acts human for the dwell time (scroll, mouse moves, a little text selection — the
+content script is a port of `humanize.HumanDriver`), wipes the visit from history
+with `history.deleteUrl`, closes the tab, and reports back with
+`POST /api/extension/report` (including the page's own status and byte count, from its
+navigation timing). Pick it with Browser engine `plugin` (Settings, both UIs): the
+scheduler's clearnet lane then hands its page visits to the plugin (`PluginTransport`)
+instead of Playwright, and a visit the plugin does not answer — not installed, not
+connected, tab failed — falls back to the usual browser for that one visit, so a missing
+plugin never stops the noise. Downloads, uploads, DNS and chats always use the fallback.
+What the plugin does not do yet: no click-through from a search-results page (it opens
+the result address directly), and it sends no page HTML back, so a plugin visit cannot
+feed the lane's link-following from that page. A standalone mode — the plugin making its
+own noise with no desktop app — is planned after that. The plugin never touches tabs it
+did not open and never reads your cookies, logins, or other tabs. Chrome (same protocol,
+service worker background) comes later.
+
+## 4. Behaving like a person
+
+- **Reading a page** (`humanize.HumanDriver`): scrolls in bursts, pauses to read, scrolls back up, moves the mouse,
+  selects text, sometimes clicks a link or a search result. Every visit in Requests says what it did ("12 scrolls, 64%
+  depth, 48s on page, 1 scroll-back"); click a row to read all of it.
+- **Search pages** are read one of three ways: a quick glance, half a screen and a pause, or one smooth skim.
+- **Searches lead to visits**: a result is clicked right after the search, not at random later.
+- **Second tabs** (`multi_tab`, **on**): now and then a link opens in a new tab, the first page is read, then the new
+  one is glanced at.
+- **Browsing habits** (clearnet): each lane takes a habit for 5 to 25 minutes, then picks again:
+  **wander** (half the time; mostly new sites, about one visit in eight goes back to a site from earlier),
+  **multitask** (a quarter; 2 or 3 sites open, switching between them about 45% of the time) and
+  **focused** (a quarter; staying on one site, about half the visits). `scheduler._habit_due`.
+- **Long sessions** (`long_sessions`, **on**): about one visit in ten turns into coming back to the same page for
+  ~15 minutes to 2 hours alongside everything else; rarely a page is left open for 0.5 to 2 hours and returned to.
+  For the default persona, many are duck.ai chats. On Tor, about one onion visit in seven becomes a 20 to 30 minute
+  session (searching on DuckDuckGo's onion, or reading page after page).
+- **Identities** last 35 minutes to 2 hours, then a new browser fingerprint (and on Tor a new circuit). Each
+  identity has its own fingerprint — canvas, WebGL, fonts, window size and screen — so two identities
+  never present as the same person. The browser's client hints, WebGL card, screen size and canvas all agree with
+  the identity's claimed browser and platform (a Windows identity reports a Windows graphics card and a Windows
+  platform version; an iPhone identity reports Safari, with no Chromium traces at all). The fingerprint seed
+  rotates every 8 to 24 hours. The fingerprint lives on the tab, not the window: identities are tabs in one
+  window, and tabs share cookies, like a real person's.
+- **Cookies** are kept about a day (each jar 60 to 140% of that), so sites see returning visitors.
+- **Typos** in searches (off), **interest personas** (off), **a virtual household** (off).
+
+## 5. How much, and when
+
+- **Amount**: a 1 to 10 level, with **random** variation by the hour (or steady) (`rate.py`).
+- **Daily rhythm**: busier by day, quieter at night; **Adjust to my rhythm** (Proof tab) corrects the hourly plan
+  toward your own activity.
+- **Active hours** (off), a **daily data cap** (off), **low-data mode** (off: images, video and fonts skipped).
+- **Polite** (off): at least a minute between visits to the same site.
+- **Nudge the mix** (Dashboard): move one part of the mix up or down 10 points, live.
+- **Send a test visit** (Dashboard): two buttons, one for clearnet and one for Tor. Each sends one noise request
+  right away (no pacing wait) through only the route it names, and never falls back to the other route. The answer
+  shows under the buttons (web and desktop app): what was visited, through which route and how long it took, or,
+  when it failed, why in plain words (blocked, not found, too many visits, the site's own problem, no answer, or
+  nothing sent because every kind of noise has used today's allowance). If the route itself is off — clearnet noise
+  off, Tor off, onion sites off — the answer says so and which switch to turn on, instead of quietly testing the
+  other route. It is listed in Requests and the App log too. It runs in its own browser, apart from the noise: a
+  browser driver belongs to the thread that started it, so sharing the live lane's browser broke both the test visit
+  and the noise.
+- **Max traffic** (Dashboard, off): like a car's Max A/C. One press sets the amount to the top of the slider (10),
+  steady every hour, with "Adjust to my rhythm" and "Your own activity" (keep total traffic steady) no longer holding
+  it back; a second press puts back exactly what was set before (it remembers across restarts). The daily budgets,
+  data cap, active hours, low-data mode, polite pacing and per-engine search limits still apply, so it is the most
+  noise the settings allow, not unlimited. While it is on, the button reads "Max traffic: ON" and a notice says so.
+
+## 6. DNS
+
+- **Secure resolvers only** (default): noise DNS goes only to the secure resolvers (OpenNIC, no logs, DNSSEC), never
+  to your normal DNS — your normal DNS is the one that sees your real browsing, so the noise never asks it anything.
+  Installs that still had the old Mix default are moved to Secure once, automatically (`migrated_dns_secure`), and the
+  log says how to put Mix back. **Mix**: your normal DNS most of the time (85%), switching in 10 to 60 minute blocks
+  to the secure resolvers. **Your normal DNS**: every noise lookup goes where your real lookups go.
+- **A lookup is refused rather than falling back.** In Secure mode, if no secure resolver is answering, the plan falls
+  back to your normal DNS — and the noise refuses the lookup instead (`scheduler._dns_probe`): the log says the lookup
+  was not sent to your normal DNS. Noise never leaks onto the resolver that sees your real browsing.
+- **The oracle guard.** Noise never looks up or visits a site you really visited, unless you seeded it
+  (`legalprivacy/oracle_guard.py`, `RealVisitGuard`). Real hosts come from your saved real browsing (a HAR file) and
+  your browser history (re-read at most every 10 minutes as it loads); seeded hosts are My List and the public
+  top-site lists (Tranco, Crux), which stay allowed because the noise could have learned them anywhere. The scheduler
+  checks every noise visit and DNS lookup at the last step before it goes out (`scheduler._run_once_lane`), re-makes
+  the target up to five times when it is blocked, and skips the round if all five are blocked; DNS bursts are filtered
+  the same way. The onion lane is exempt: `.onion` names never leave this computer as DNS, and its list is vetted.
+  Blocked visits and lookups are logged in plain words, and the guard counts them.
+- **No prefetching in the noise browser.** The Playwright browsers and the copy of your real Firefox get prefetching
+  switched off (DNS prefetch, link prefetch, speculative connects — `realfirefox.NOISE_PREFS`), so loading a noise page
+  never looks up a host the noise did not choose to visit. Your real Firefox profile is never touched: the prefs go
+  into the copy's user.js only. Chromium has no verified switch for this, so that part stays a documented residual: a
+  fresh profile has no real history or bookmarks to prefetch from.
+- **Encryption follows the resolver, with no switch**: on your normal DNS a lookup goes exactly as your computer sends it
+  (encrypted only if you set your system up that way), so it looks like your own; every lookup to any other resolver
+  goes over **DNS over TLS** (port 853, certificate checked), never in plain text. The old "Encrypt the DNS lookups"
+  checkbox is gone.
+- Lookups look like a browser's: A, AAAA and HTTPS records, and the burst that follows a page load.
+- **Tor DNS** (answering other programs' ordinary lookups through Tor exit relays) is **off**, never recommended, and
+  turning it on needs a typed acknowledgement; while it is on, a red banner shows at the top of every page. For your
+  own lookups, the Health tab recommends encrypted DNS to a resolver you trust.
+
+## 7. Tor
+
+- The app runs its own private Tor (installs the official bundle by itself), with **obfs4 bridges** by default and an
+  automatic fallback to bridges.
+- **Use a real Tor browser** (off): onion visits run in the real Tor Browser through the app's Tor (scrolling and
+  reading like a person; opens a window). Off: onion pages are fetched over Tor with Tor Browser's headers.
+- **Relay** (on): a public middle relay that starts with the app; never an exit.
+- **Onion list**: 37 vetted built-in sites (`onion.BUILTIN_ONION_SEEDS`) plus your own; the walk never follows links to
+  sites that are not on the list.
+- **Test Tor is onion-only; the exit check is opt-in.** "Test Tor" loads an onion site through Tor — that alone
+  proves Tor works for this app, because the noise never uses a Tor exit. It never sends a clearnet request through
+  Tor, and neither do the leak checks or the 10-minute real-IP watch, unless **"Check the Tor exit"** is switched
+  on in Settings (off by default). An exit relay sees the destination of such a request (check.torproject.org),
+  so the check is opt-in only. **"Show Tor exit IP"** (Tor tab, web and desktop app) runs that one request once,
+  at your request, and does not switch the check on. A successful Test Tor also clears the Tor alarm, like a
+  normal onion visit does.
+
+## 8. Proof, ML and checks
+
+- **Proof**: your traffic against the noise, minute by minute; a "looks like you" score with p-values; off vs on.
+- **ML**: can a classifier tell your traffic from the noise? The strong-attacker self-test (`selftest.strong_attack`,
+  forward split) now also reports the true positive rate and the **accuracy** at a false positive rate of 1 in
+  100,000 (`selftest.accuracy_at_fpr`) — the share of all visits, real and noise, the attacker gets right, in plain
+  percent. With fewer than 100,000 of your visits recorded, those numbers rest on your single highest-scoring visit,
+  and the Proof tab says so in plain words.
+- **Health**: what is installed and working, with one-click fixes.
+- **Privacy score** (Kodachi-style), **who really answers your DNS** (external IP, owner, government or ISP flag), **your public IP**, **IPv6 privacy addresses**, and a **real IP alarm** if Tor ever shows your own address (only while the Tor exit check is switched on, since that check is what can see it)
+- **Tools**: privacy check, DNS leak check, speed test, data estimate, MAC address, ClamAV, scraper, load tester,
+  proxy tester.
+
+## 9. Running it
+
+- **Dashboard**: `http://127.0.0.1:8765/?t=<token>` (local only, token-protected). Order: the "Protection is on" banner
+  beside the browser line; today's counts; Quick controls; Nudge the mix; hits per minute; each route.
+  The token is per-install and kept between launches, so a bookmarked link keeps working; a link the server
+  rejects is a stale one, and the rejection page says where the current link is (`systemctl status legalprivacy`,
+  or `./start-legalprivacy.sh --url`). The update script prints a link only after the server answers it with
+  that link's token, and re-reads the link on every attempt, so a restart handover cannot leave a stale link
+  printed as the dashboard.
+- **Background** (`./start-legalprivacy.sh`): detached, always exactly one copy.
+- **System service** (`./start-legalprivacy.sh --service`): `/etc/systemd/system/legalprivacy.service`, runs as you
+  (not root), starts at boot, controllable from any local account with `systemctl start|stop|restart|status
+  legalprivacy` (polkit rule). The dashboard link is on the `systemctl status` line and in `journalctl -u legalprivacy`.
+  The service starts through the script (via `/usr/bin/bash`, which Fedora's SELinux allows), so changed requirements
+  are installed before every start. Any run of the script with the service installed rewrites the service file if it
+  is out of date (sudo only then), restarts it, and prints the link only once the dashboard answers.
+- **Downloads**: the AppImage (any Linux, own Python inside, updates itself), the plain one-file program, and .rpm /
+  .deb packages (own Python inside; /opt/legalprivacy, `legalprivacy` command, menu entry, `legalprivacy@<user>` service
+  that runs as that user; updated through the package).
+- **Updating**: `./start-legalprivacy.sh --update` (git pull, requirements, service file, restart, link). The
+  downloaded Linux program updates itself (checksum checked).
+- **Checking for updates** (on): when the app opens and every six hours it asks GitHub's public API (HTTPS, no
+  account, no Git credentials, nothing about you sent) whether a newer version is out, and shows a notice on the
+  Dashboard when one is. **Check for updates** on the Dashboard and **Check for updates now** in Settings > General ask
+  right away and say the result on the spot (web and desktop app). It only checks; installing stays a separate step.
+- **After an update** (a new version, or a git pull that changed the code) the app asks once: keep your settings, or
+  start from the new defaults. **With no answer in 3 minutes, the defaults are used**; old settings go to a backup file;
+  history, My List, sign-ins and the relay's identity are always kept. "Keep my settings when legalPrivacy updates"
+  (off) skips the question. **Reset all settings to defaults** is in Settings > General.
+- **Keep-alive**: the noise never stops while the app is open; a watchdog restarts a stopped or stuck run.
+- **Alarm**: while the noise is down when it should run (15 s or more), the page flashes red and whines. "Silence
+  sound" mutes it once; "Turn the alarm off" (or Settings > General, "Alarm when the noise stops", on) switches it off.
+- **Setup**: three quick questions on first run; **Settings > Go through every setting** walks through each setting
+  on the Settings and Tor tabs one at a time (what it does, its default), using the real controls, and resumes where
+  you stopped.
+- **The start script** prints the commit and branch it runs and warns when a pull could not have updated it. Run with
+  sudo, it hands the files back to you and runs as you. If systemd still can't see the service after writing it, it
+  prints `ls -Z` and `systemd-analyze verify` output instead of a bare "not found".
+- **Remote machines** (Settings group): SSH keys in `~/.ssh` fill in the key path (usual names first); only each file's
+  first line is read to recognise a key.
+
+## 10. Wording
+
+"Without a browser" pages are fetched over HTTPS (almost every site has it). The app says HTTP only where it means
+unencrypted HTTP.
+
+## 11. Packet shaping (experimental, off by default)
+
+Every byte of noise travels as packets, and a packet-level observer sees packet sizes, timing and order even when the
+traffic is encrypted. The request layer (which sites, how often, in what order) is shaped by the scheduler and pacer;
+the packet layer is shaped by a small proxy that runs on this computer only (`packetshaper.py`, design in
+`docs/packet-layer-design.md`).
+
+- **Packet shaping** (off): when on, plain-lane visits go through the local shaping proxy (`127.0.0.1`, a port the app
+  picks). Three modes: **block** (default — bytes are held and released in blocks with small gaps between them, the
+  deliberate-delay defence with the strongest evidence behind it), **pad** (plain-HTTP response bodies padded with
+  random bytes up to a multiple of the block size) and **fragment** (plain-HTTP bodies sent as several chunks of random
+  size with small gaps). **Block size** (1024 bytes) and **local port** (0 = pick a free one) are set alongside it.
+- **What it does not do yet**: encrypted traffic can only be shaped for timing and chunking — the proxy cannot pad
+  inside TLS without breaking certificate checks, so it does not try. It adds no cover requests of its own, does not
+  shape uploads, does not cover the browser lane or the Tor lane (Tor ships no padding defence of its own today), and
+  bodies over 2 MB are relayed in blocks but never padded. If the proxy fails to start, the run continues unshaped and
+  the log says so.
+- **Cost, measured locally** (50 KB test page, 20 fetches): the proxy itself adds about a millisecond; `pad` adds
+  about 176 bytes (+0.35%); `fragment` adds about 198 ms; `block` adds about 429 ms — the gaps dominate, as expected.
+  The cost is delay, not bytes. No defence claim is made: nothing here has been evaluated against a
+  website-fingerprinting classifier yet.
+- **Setting it**: in the settings file for now (`transports` → `clearnet` → `packet_shaping`); there is no dashboard or
+  desktop-app toggle yet.

@@ -11,7 +11,7 @@ from typing import Any
 # key -> (path into the profile, kind). Kinds: bool int float str  pct (profile 0..1, shown 0..100)
 # optstr (None shown as "")  csv ("a, b" <-> list)  lines ("a\nb" <-> list)  raw (kept as it is)
 FIELDS: dict[str, tuple[tuple, str]] = {
-    "dns_mode": (("dns", "mode"), "str"), "dns_encrypted": (("dns", "encrypted"), "bool"), "dns_share": (("dns", "system_share"), "pct"),
+    "dns_mode": (("dns", "mode"), "str"), "dns_share": (("dns", "system_share"), "pct"),
     "dns_slow": (("dns", "slow_ms"), "int"), "dns_opennic": (("dns", "opennic"), "bool"),
     "dns_quad9": (("dns", "quad9"), "bool"), "dns_custom": (("dns", "custom"), "csv"),
     "dns_resolvers": (("dns", "resolvers"), "raw"),
@@ -41,7 +41,7 @@ FIELDS: dict[str, tuple[tuple, str]] = {
     "duck_chat": (("extras", "duck_chat"), "bool"),
     "duck_images": (("extras", "duck_images"), "bool"),
     "file_transfers": (("extras", "file_transfers"), "bool"),
-    "keep_alive": (("extras", "keep_alive"), "bool"), "geoban": (("extras", "geoban"), "bool"),
+    "keep_alive": (("extras", "keep_alive"), "bool"),
     "spray": (("extras", "spray"), "bool"), "spray_level": (("extras", "spray_level"), "str"),
     "typos": (("extras", "typos"), "bool"), "polite": (("extras", "polite"), "bool"),
     "low_data": (("extras", "low_data"), "bool"), "data_cap": (("extras", "daily_data_mb"), "float"),
@@ -51,7 +51,7 @@ FIELDS: dict[str, tuple[tuple, str]] = {
     "interest_days": (("extras", "interest_rotate_days"), "int"),
     "interest_share": (("extras", "interest_share"), "pct"), "interest_list": (("extras", "interest_list"), "raw"),
     "household": (("extras", "household"), "bool"), "household_size": (("extras", "household_size"), "int"),
-    "activity": (("extras", "activity"), "str"), "busy_kbps": (("extras", "busy_kbps"), "int"),
+    "activity": (("extras", "activity"), "str"),
     "metrics": (("extras", "metrics"), "bool"), "search_engines": (("extras", "search_engines"), "raw"),
     "q_live": (("queries", "live"), "bool"), "q_dataset": (("queries", "dataset"), "bool"),
     "q_builtin": (("queries", "builtin"), "bool"), "q_words": (("queries", "words"), "bool"),
@@ -66,7 +66,8 @@ FIELDS: dict[str, tuple[tuple, str]] = {
     "mylist_sites": (("mylist", "sites"), "raw"), "mylist_weights": (("mylist", "weights"), "raw"),
 }
 DNS_DEFAULT_PORT = 19053        # same as tordns.DEFAULT_PORT (this module stays free of other imports)
-APP_KEYS = ("autostart", "clear_logs_on_restart", "observe", "auto_refresh_sources", "ml_auto", "auto_update")
+APP_KEYS = ("autostart", "clear_logs_on_restart", "observe", "auto_refresh_sources", "ml_auto", "auto_update",
+            "keep_settings_on_update", "alarm", "update_check", "tor_exit_check")
 
 
 def cookie_to_hours(value: float, unit: str) -> float:
@@ -159,6 +160,10 @@ def profile_values(profile, app: dict) -> dict:
                                              profile.identity.ua_pin),
         "autostart": bool(app.get("autostart")),
         "auto_update": app.get("auto_update", True) is not False,
+        "update_check": app.get("update_check", True) is not False,
+        "keep_settings_on_update": bool(app.get("keep_settings_on_update")),
+        "alarm": app.get("alarm", True) is not False,
+        "tor_exit_check": bool(app.get("tor_exit_check")),
         "clear_logs_on_restart": bool(app.get("clear_logs_on_restart", True)),
         "log_keep_days": int(app.get("log_keep_days", 7)),
         "observe": bool(app.get("observe", True)), "auto_refresh_sources": bool(app.get("auto_refresh_sources")),
@@ -298,7 +303,7 @@ def packages_on(extras) -> bool:
 def traffic_items(traffic: dict, tor_on: bool) -> list[dict]:
     items = [{"key": "mix_browser", "label": "Web pages in a real browser", "value": traffic.get("mix_browser", 100),
               "hint": "recommended: most of it; runs pages and scrolls like a person"},
-             {"key": "mix_plain", "label": "Web pages over plain HTTP", "value": traffic.get("mix_plain", 0),
+             {"key": "mix_plain", "label": "Web pages without a browser (HTTPS)", "value": traffic.get("mix_plain", 0),
               "hint": "0% recommended: no JavaScript or scrolling"}]
     if tor_on:
         items.append({"key": "mix_onion", "label": "Tor .onion sites", "value": traffic.get("mix_onion", 15),
@@ -406,7 +411,7 @@ def weight_from_rank(i: int, n: int, bookmarks: bool = False) -> int:
 
 def estimate_text(d: dict) -> str:
     kind = (("real browser without images" if d.get("low_data") else "real browser with images")
-            if d.get("real_browser") else "plain HTTP")
+            if d.get("real_browser") else "no browser (HTTPS)")
     return (f"About {d['mb_per_day']} MB a day (≈{d['gb_per_month']} GB a month): ≈{d['actions_per_hour']} actions "
             f"an hour for {d['hours_per_day']:g} hours, {kind}"
             + (f", capped at {d['cap_mb']:g} MB a day" if d.get("cap_mb") else "") + ".")

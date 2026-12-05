@@ -1,6 +1,6 @@
 """Real-browser transport: a genuine Chrome/Edge/Chromium driven like a person.
 
-Why: a plain HTTP client fetches HTML only — no JavaScript, images or CSS, no
+Why: a non-browser HTTPS client fetches HTML only — no JavaScript, images or CSS, no
 scrolling, and a TLS/HTTP2 fingerprint that is not a browser's no matter what
 User-Agent it claims. Sites (and anyone watching traffic) can tell. Driving a
 real browser gives the real network fingerprint plus everything HumanDriver does:
@@ -13,7 +13,7 @@ emulation, a phone viewport and an Android UA built from the browser's real
 major version, with matching client-hint metadata.
 
 Optional: needs the `playwright` Python package and a Chromium-family browser.
-If either is missing, legalPrivacy falls back to the plain HTTP transport.
+If either is missing, legalPrivacy falls back to fetching without a browser (still HTTPS).
 """
 from __future__ import annotations
 
@@ -101,6 +101,44 @@ def find_playwright_firefox() -> str | None:
             if hits:
                 return hits[-1]
     return None
+
+
+def chromium_name(exe: str | None) -> str:
+    """A person's name for a Chromium-family program: "Chrome", "Edge", "Brave" or "Chromium"."""
+    low = Path(str(exe or "")).name.lower()
+    full = str(exe or "").lower()
+    if "edge" in low:
+        return "Edge"
+    if "brave" in low:
+        return "Brave"
+    if "google" in low or ("chrome" in low and "chromium" not in full and "ms-playwright" not in full):
+        return "Chrome"
+    return "Chromium"
+
+
+def describe_transport(tr) -> dict:
+    """What the noise browser really is right now: {"engines": [...], "hidden": bool, "note": str}.
+    Used for the dashboard's browser line, so it names the browsers in use, not the first one found on disk."""
+    if tr is None:
+        return {"engines": [], "hidden": True, "note": ""}
+    fn = getattr(tr, "describe", None)
+    if callable(fn):
+        try:
+            return fn()
+        except Exception:
+            pass
+    return {"engines": [], "hidden": bool(getattr(tr, "headless", True)), "note": ""}
+
+
+def browser_summary(now: dict) -> str:
+    """One plain line for the dashboard: which browsers, and whether their windows are hidden."""
+    eng = list(now.get("engines") or [])
+    if not eng:
+        return "no real browser (pages are fetched without one)"
+    names = eng[0] if len(eng) == 1 else ", ".join(eng[:-1]) + " and " + eng[-1]
+    where = "in a hidden window (headless: nothing shows on screen)" if now.get("hidden") else "in a window you can see"
+    note = f". Note: {now['note']}" if now.get("note") else ""
+    return f"{names}, {where}{note}"
 
 
 def browser_support() -> tuple[bool, str]:
@@ -257,9 +295,15 @@ class BrowserTransport(Transport):
         self.stop_event, self.scale, self.download_prob = stop_event, scale, download_prob
         self.on_event = on_event or (lambda level, msg: None)
         self.rng = rng or random.Random()
-        self.fallback = ClearnetTransport(proxy=proxy)     # DoH and anything non-page
+        # DoH and anything non-page: the same impersonating transport as the plain lane when
+        # curl_cffi is installed, so even the non-page fetches do not carry Python's handshake.
+        from .transports import CurlCffiTransport, curl_cffi_available
+        self.fallback = (CurlCffiTransport(proxy=proxy) if curl_cffi_available()
+                         else ClearnetTransport(proxy=proxy))
         self.dimmed = False
         self._pw = self._browser = None
+        self._owner_thread = None          # the thread that started the browser: only it may use it (see _ensure)
+        self._ensure_lock = threading.Lock()
         self._sessions: dict[int, dict] = {}               # identity id -> {ctx, page, mobile, cdp}
         self._contexts: dict[tuple, object] = {}           # desktop / phone model -> browser context (tabs live in it)
         self._our_pages: set = set()
@@ -275,9 +319,27 @@ class BrowserTransport(Transport):
         self._major = "0"
 
     # ── lifecycle ──────────────────────────────────────────────────────────
+    def _check_owner(self) -> None:
+        """A Playwright browser belongs to the thread that started it: the sync API's driver is tied to that
+        thread, and another thread using it does not just fail — it breaks the browser for its own thread too,
+        so every later visit says "browser unavailable" until the next start. Say so plainly, before any
+        Playwright call is made, so the driver stays usable."""
+        from .transports import WrongThreadError
+        if self._owner_thread is not None and threading.get_ident() != self._owner_thread:
+            raise WrongThreadError("this browser was started on another thread, so it cannot be used from this one; "
+                                   "each thread needs its own browser")
+
     def _ensure(self) -> None:
         if self._browser is not None:
+            self._check_owner()
             return
+        with self._ensure_lock:                       # two threads must not both start a driver at once
+            if self._browser is not None:
+                self._check_owner()
+                return
+            self._ensure_locked()
+
+    def _ensure_locked(self) -> None:
         from playwright.sync_api import sync_playwright
         if self.engine == "firefox":
             # Firefox (Gecko): its own TLS/HTTP fingerprint, the same as people browsing with Firefox.
@@ -292,12 +354,18 @@ class BrowserTransport(Transport):
                           "browser.safebrowsing.provider.google.updateURL": "",
                           "browser.safebrowsing.provider.google4.updateURL": "",
                           "browser.safebrowsing.provider.google5.updateURL": ""}
+                # No side-effect lookups: the noise browser must not prefetch DNS or pages for links on a
+                # noise page, or speculatively connect to address-bar suggestions — those lookups would go
+                # out for hosts the noise did not choose to visit (same set as realfirefox.NOISE_PREFS).
+                from .realfirefox import NOISE_PREFS
+                sb_off.update(NOISE_PREFS)
                 self._browser = self._pw.firefox.launch(headless=self.headless, firefox_user_prefs=sb_off,
                                                         proxy={"server": self.proxy} if self.proxy else None)
             except Exception:
                 self._drop_driver()
                 raise
             self._major = (self._browser.version or "0").split(".")[0]
+            self._owner_thread = threading.get_ident()
             self.on_event("info", f"Real browser started: Firefox {self._browser.version}"
                                   f" ({'headless' if self.headless else 'visible'})")
             return
@@ -305,7 +373,9 @@ class BrowserTransport(Transport):
             raise RuntimeError("no Chromium-family browser found")
         self._pw = sync_playwright().start()
         args = ["--disable-blink-features=AutomationControlled", "--no-default-browser-check",
-                "--no-first-run", "--disable-background-networking"]
+                "--no-first-run", "--disable-background-networking",
+                "--enable-unsafe-swiftshader"]      # software WebGL: without it there is no WebGL at all headless,
+                                                    # and no real desktop Chrome lacks WebGL
         args.append("--log-level=3")                       # the browser's own console chatter (dbus, update checks) stays out of ours
         exe = os.path.basename(str(self.executable or "")).lower()
         if "chromium" in exe or "headless" in exe:
@@ -318,14 +388,44 @@ class BrowserTransport(Transport):
         if getenv("NO_SANDBOX") == "1" or (hasattr(os, "geteuid") and os.geteuid() == 0):
             args.append("--no-sandbox")                    # Chromium refuses to sandbox as root
         try:
-            self._browser = self._pw.chromium.launch(executable_path=self.executable, headless=self.headless,
-                                                     args=args, proxy={"server": self.proxy} if self.proxy else None)
+            self._browser = self._launch_chromium(args)
         except Exception:
             self._drop_driver()
             raise
         self._major = (self._browser.version or "0").split(".")[0]
+        self._owner_thread = threading.get_ident()
         self.on_event("info", f"Real browser started: {Path(self.executable).name} {self._browser.version}"
                               f" ({'headless' if self.headless else 'off-screen window' if self.offscreen else 'visible'})")
+
+    def _launch_chromium(self, args: list[str]):
+        """Launch Chromium. "BrowserType.launch: Target page, context or browser has been closed" means the browser process
+        died at once; the reason is in the lines Playwright appends ("Browser logs"), which used to be cut off. Those are
+        logged, and the launch is retried with what usually fixes it: no window when there is no display (a server), then
+        no sandbox, no GPU and no shared-memory use (small containers). The first launch that works is remembered."""
+        proxy = {"server": self.proxy} if self.proxy else None
+        has_display = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) or not sys.platform.startswith("linux")
+        plan = [(self.headless, list(getattr(self, "_extra_args", [])))]
+        if not self.headless and not has_display:
+            plan.insert(0, (True, []))                      # a visible browser cannot start with no screen
+        plan += [(True, ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage"]),
+                 (True, ["--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--single-process", "--no-zygote"])]
+        last = None
+        for i, (headless, extra) in enumerate(plan):
+            use = args + [a for a in extra if a not in args]
+            try:
+                b = self._pw.chromium.launch(executable_path=self.executable, headless=headless, args=use, proxy=proxy,
+                                             ignore_default_args=["--enable-automation"])
+                if i:
+                    self.on_event("warn", "The browser only started with changed settings "
+                                          f"({'no window' if headless != self.headless else 'same window'}"
+                                          f"{', ' + ' '.join(extra) if extra else ''}); using those from now on.")
+                    self.headless, self._extra_args = headless, extra
+                return b
+            except Exception as exc:
+                last = exc
+                why = " ".join(str(exc).split())[:700]
+                self.on_event("warn", f"The browser failed to start (try {i + 1} of {len(plan)}): {why}")
+        raise last
 
     def _drop_driver(self) -> None:
         """A failed launch must not leave Playwright's driver process behind: every retry would start another."""
@@ -336,7 +436,19 @@ class BrowserTransport(Transport):
             pass
         self._pw = self._browser = None
 
+    def describe(self) -> dict:
+        name = "Firefox" if self.engine == "firefox" else chromium_name(self.executable)
+        return {"engines": [f"the app's own {name}"], "hidden": bool(self.headless), "note": ""}
+
+    def apply_shaping(self, profile) -> None:
+        """Take a freshly drawn shaping profile: the browser's own randomness is re-seeded
+        for this session, so dwell, mouse and scroll draws differ every session."""
+        self.rng = random.Random(profile.seed)
+
     def close(self) -> None:
+        if self._browser is not None and self._owner_thread is not None \
+                and threading.get_ident() != self._owner_thread:
+            return                 # the thread that started it closes it, when its lane stops
         for s in list(self._sessions.values()):
             self._close_session(s)
         self._sessions.clear()
@@ -357,6 +469,8 @@ class BrowserTransport(Transport):
     # ── cookies kept for a while (like a real browser), then wiped ──────────────
     def _jar(self, mobile: bool) -> Path:
         from .paths import app_dir
+        # One jar per engine: identities are tabs in one window, and tabs share cookies, like a real person's.
+        # (Per-identity jars were tried: they need a context per identity, which breaks the one-window model.)
         return app_dir() / "browser" / f"cookies-{self.engine}-{'mobile' if mobile else 'desktop'}.json"
 
     def _lifetime(self) -> float:
@@ -412,17 +526,14 @@ class BrowserTransport(Transport):
     })();"""
 
     def _context(self, key: tuple, make):
-        """One browser context per kind of device: desktop, or one phone model. Identities are tabs in it."""
+        """One browser context per kind of device: desktop, or one phone model. Identities are tabs in it.
+        The fingerprint script is NOT added here: it is per identity, so it goes on the tab itself
+        (see _session) — one shared script would give every identity the same fingerprint."""
         ctx = self._contexts.get(key)
         if ctx is not None:
             return ctx
         ctx = make()
         ctx.add_init_script(self._NO_POPUPS_JS)
-        try:
-            from . import fingerprint
-            ctx.add_init_script(fingerprint.init_script(fingerprint.seed_state()["seed"]))   # canvas, WebGL, fonts, audio
-        except Exception:
-            pass
         ours = self._our_pages
 
         def _stray(pg):
@@ -551,9 +662,32 @@ class BrowserTransport(Transport):
         brands = [{"brand": "Not_A Brand", "version": "8"}, {"brand": "Chromium", "version": major}]
         if brand:
             brands.append({"brand": brand, "version": major})
+        # The high-entropy values must say the same thing as the low-entropy ones: a site that asks for them
+        # would otherwise see the real engine (its own major, no "Google Chrome", an empty platform version)
+        # behind the claimed user agent. Note `uaFullVersion` is NOT a field Chrome reads from this metadata
+        # — it is kept here as the claim, and the fingerprint script answers it (see fingerprint.init_script);
+        # without the script the page would read the engine's own version.
+        full = [{"brand": b["brand"], "version": (b["version"] + ".0.0.0" if b["version"] != "8" else "8.0.0.0")}
+                for b in brands]
+        if plat == "Windows":
+            platform_version = "10.0.0"                    # the UA says Windows NT 10.0, as Win 10 and 11 both do
+        elif plat == "macOS":
+            platform_version = "10.15.7"                   # the UA's frozen Mac OS X 10_15_7 token
+        elif plat == "Android":
+            am = re.search(r"Android (\d+)", ua)
+            platform_version = f"{am.group(1)}.0.0" if am else "13.0.0"
+        elif plat == "Chrome OS":
+            cm = re.search(r"CrOS \S+ (\d+\.\d+\.\d+)", ua)
+            platform_version = cm.group(1) if cm else ""
+        else:
+            platform_version = ""                          # a real Linux Chrome reports an empty platform version
         return {"userAgent": ua, "acceptLanguage": lang, "platform": nav, "userAgentMetadata": {
-            "brands": brands, "platform": plat, "platformVersion": "", "architecture": "" if mobile else "x86",
-            "model": "", "mobile": bool(mobile)}}
+            "brands": brands, "fullVersionList": full, "uaFullVersion": f"{major}.0.0.0",
+            "platform": plat, "platformVersion": platform_version,
+            "architecture": "arm" if (mobile and plat == "Android") else "x86" if not mobile else "",
+            "bitness": "64" if (not mobile or plat == "Android") else "",
+            "model": getattr(identity, "device", "") if (mobile and plat == "Android") else "",
+            "mobile": bool(mobile)}}
 
     def _session(self, identity) -> dict:
         key = getattr(identity, "id", 0)
@@ -577,24 +711,48 @@ class BrowserTransport(Transport):
             device = MOBILE_DEVICES[device_name]
         lang = (getattr(identity, "accept_language", "") or "en-US").split(",")[0]
         ua = getattr(identity, "user_agent", "") or None
+        plat = getattr(identity, "platform", "") or ("Android" if mobile else "Windows")
+        from . import fingerprint
+        fseed = fingerprint.seed_for(key)              # this identity's own fingerprint, not the shared one
+        # The client-hint override is computed once: the DevTools override below sets the low-entropy hints,
+        # and the same values go into the fingerprint script, which answers the high-entropy ones.
+        # Safari and Firefox identities get no metadata and no hints.
+        override = self._ua_override(identity, mobile, ios, lang) if self.engine == "chromium" else None
+        hints = None
+        if override is not None:
+            md = override.get("userAgentMetadata") or {}
+            if md:
+                hints = {k: md[k] for k in ("uaFullVersion", "fullVersionList", "platformVersion",
+                                            "architecture", "bitness", "model") if k in md}
         if self.engine == "firefox":
             # Firefox has no DevTools user-agent override: the user agent is set on the context instead.
+            w, h = fingerprint.window_size(fseed)      # not maximised; steady for hours
+            scr = fingerprint.monitor_size(fseed, (w, h))
             ctx = self._context(("firefox", ua), lambda: self._browser.new_context(
                 user_agent=ua, locale=lang, storage_state=self._load_jar(False)))
         elif mobile:
             (w, h), dpr = device["viewport"], device["dpr"]
+            scr = device.get("screen") or (w, h)
             # No user_agent here: Playwright's own override keeps "HeadlessChrome" client hints
             # and a Linux navigator.platform. The DevTools override below sets everything per tab.
             ctx = self._context(("phone", device_name), lambda: self._browser.new_context(
                 viewport={"width": w, "height": h}, device_scale_factor=dpr, is_mobile=True, has_touch=True,
                 locale=lang, storage_state=self._load_jar(True)))
         else:
+            w, h = fingerprint.window_size(fseed)      # not maximised; steady for hours
+            scr = fingerprint.monitor_size(fseed, (w, h))
             ctx = self._context(("desktop",), lambda: self._browser.new_context(
                 locale=lang, storage_state=self._load_jar(False)))
         page = self._new_tab(ctx)
+        try:
+            # The fingerprint lives on the tab, not the window: two tabs in one window are two
+            # identities, each with its own canvas, WebGL, fonts, screen and hardware. It must go on
+            # before the tab's first page loads (the first hit navigates right after this).
+            page.add_init_script(fingerprint.init_script(
+                fseed, mobile=mobile, ios=ios, platform=plat, window=(w, h), screen=scr, hints=hints))
+        except Exception:
+            pass
         if not mobile:
-            from . import fingerprint
-            w, h = fingerprint.window_size(fingerprint.seed_state()["seed"])      # not maximised; steady for hours
             w += rng.choice([0, 0, 8]); vh = h - 85          # browser chrome eats some height
             try:
                 page.set_viewport_size({"width": w, "height": vh})
@@ -624,7 +782,7 @@ class BrowserTransport(Transport):
             # is closed and nothing is visited with it.
             try:
                 cdp = ctx.new_cdp_session(page)
-                cdp.send("Emulation.setUserAgentOverride", self._ua_override(identity, mobile, ios, lang))
+                cdp.send("Emulation.setUserAgentOverride", override)
                 try:
                     self._guard_tab(page, cdp)
                 except Exception:
@@ -635,7 +793,8 @@ class BrowserTransport(Transport):
                 except Exception:
                     pass
                 raise RuntimeError(f"couldn't set the user agent: {exc}") from exc
-        s = {"ctx": ctx, "page": page, "mobile": mobile, "cdp": cdp, "last_url": None, "counter": counter}
+        s = {"ctx": ctx, "page": page, "mobile": mobile, "cdp": cdp, "last_url": None, "counter": counter,
+             "ident": key}
         self._sessions[key] = s
         return s
 
@@ -748,36 +907,40 @@ class BrowserTransport(Transport):
         t0 = time.time()
         sc = self.scale()
         try:
+            self._doing(page, "noise: chat", target.url)      # the tab guard blocks a move the noise did not announce
             page.goto(target.url, wait_until="domcontentloaded", timeout=int(target.timeout * 1000))
-            box = page.locator("textarea").first
-            try:
-                box.wait_for(state="visible", timeout=15000)
-            except Exception:
-                return HitResult(None, error="the chat box did not appear")
             self._doing(page, None)
-            if not self._consent(page, target.accept_terms):
+            # duck.ai shows its welcome / terms screen BEFORE the chat box exists: deal with that screen first, then look
+            # for the box (waiting for the box first is why every chat used to fail with "the chat box did not appear").
+            ready = self._chat_ready(page, target.accept_terms)
+            if ready == "terms":
                 driver.browse(dwell=self.rng.uniform(3, 8))
                 res = HitResult(200, "")
                 res.detail, res.final_url, res.load_ms = "chat not started: its terms screen needs your OK", page.url, 0.0
                 return res
+            if ready != "box":
+                return HitResult(None, error="the chat box did not appear (" + self._chat_page_hint(page) + ")")
             sent = pics = 0
             for i, msg in enumerate(target.script or []):
                 if self._stopped():
                     break
                 driver.pause(lognormal_clipped(self.rng, 2.0 if i == 0 else 4.0, 0.5, 0.8, 15))     # think about what to ask
-                box = page.locator("textarea").first
+                box = self._chat_box(page)
                 box.click()
                 if target.images and i > 0 and self.rng.random() < 0.3 and self._attach_picture(page):
                     from .chatpics import PICTURE_QUESTIONS
                     msg = self.rng.choice(PICTURE_QUESTIONS)               # a question about the picture just attached
                     pics += 1
-                    box = page.locator("textarea").first
+                    box = self._chat_box(page)
                     box.click()
                 self._type_like_a_person(page, msg, sc)
                 page.keyboard.press("Enter")
+                self._send_if_still_typed(page, msg)
                 sent += 1
                 self._wait_for_reply(page, sc)
                 driver.pause(lognormal_clipped(self.rng, 6.0, 0.6, 2.0, 40))                          # read the answer
+            if not sent:
+                return HitResult(None, error="chat stopped before the first message")
             res = HitResult(200, "")
             res.detail = f"chat: {sent} message{'s' if sent != 1 else ''}" + (f", {pics} with a picture" if pics else "")
             res.final_url, res.load_ms = page.url, (time.time() - t0) * 1000.0
@@ -805,18 +968,61 @@ class BrowserTransport(Transport):
         except Exception:
             return False
 
-    def _consent(self, page, accept: bool) -> bool:
-        """True when nothing blocks the chat (or the terms screen was accepted because the user said so)."""
+    CHAT_BOX = "textarea, [contenteditable=true][role=textbox], div[contenteditable=true]"
+    CHAT_BUTTONS = re.compile(r"^\s*(continue|agree and continue|i agree|agree|accept|get started|start chatting|"
+                              r"start a new chat|new chat|let.s go|got it|ok|okay|next|skip)\s*$", re.I)
+
+    def _chat_box(self, page):
+        return page.locator(self.CHAT_BOX).first
+
+    def _chat_ready(self, page, accept: bool, limit: float = 25.0) -> str:
+        """Get past the welcome / terms screens (only when accept is True) until the chat box shows.
+        'box': ready to type; 'terms': a terms screen needs the user's OK; 'none': no box after `limit` seconds."""
+        end = time.time() + limit
+        clicks = 0
+        while time.time() < end and not self._stopped():
+            try:
+                box = self._chat_box(page)
+                if box.count() and box.is_visible() and box.is_enabled():
+                    blocker = page.get_by_role("dialog")
+                    if not (blocker.count() and blocker.first.is_visible()):
+                        return "box"
+                btn = page.get_by_role("button", name=self.CHAT_BUTTONS)
+                if btn.count() and btn.first.is_visible() and clicks < 6:
+                    if not accept:
+                        return "terms"
+                    btn.first.click()
+                    clicks += 1
+                    page.wait_for_timeout(int(800 * self.scale() + 300))
+                    continue
+            except Exception:
+                pass
+            page.wait_for_timeout(500)
+        return "none"
+
+    def _chat_page_hint(self, page) -> str:
+        """A few words on what the page showed instead of the chat box, for the log."""
         try:
-            btn = page.get_by_role("button", name=re.compile(r"^(continue|agree and continue|i agree)$", re.I))
-            if btn.count() and btn.first.is_visible():
-                if not accept:
-                    return False
-                btn.first.click()
-                page.wait_for_timeout(int(800 * self.scale() + 200))
+            title = (page.title() or "").strip()[:60]
+            btns = page.evaluate("() => [...document.querySelectorAll('button')].filter(b => b.offsetParent)"
+                                 ".map(b => (b.innerText || b.getAttribute('aria-label') || '').trim()).filter(Boolean)"
+                                 ".slice(0, 4)")
+            return f"page '{title}'" + (f", buttons: {', '.join(b[:24] for b in btns)}" if btns else "")
+        except Exception:
+            return "page unreadable"
+
+    def _send_if_still_typed(self, page, msg: str) -> None:
+        """Some chat boxes send with a button, not Enter: if the text is still in the box, press the send button."""
+        try:
+            page.wait_for_timeout(400)
+            box = self._chat_box(page)
+            left = box.input_value() if box.evaluate("e => 'value' in e") else box.inner_text()
+            if left.strip() and left.strip()[:20] == msg.strip()[:20]:
+                send = page.locator("button[type=submit], button[aria-label*='Send' i], button[aria-label*='submit' i]")
+                if send.count():
+                    send.first.click()
         except Exception:
             pass
-        return True
 
     def _type_like_a_person(self, page, text: str, scale: float) -> None:
         for ch in text:
@@ -954,7 +1160,12 @@ class BrowserTransport(Transport):
 
 class MixedBrowserTransport:
     """Uses every real browser that was found, one per identity: Firefox-style identities go to Firefox,
-    the rest to Chromium. A single identity always stays in one engine, so its fingerprint never flips."""
+    the rest to Chromium. A single identity always stays in one engine, so its fingerprint never flips.
+    The engine MUST follow the identity's user agent: sending a Chrome user agent from a Firefox
+    engine (or the reverse) would contradict the browser's own fingerprint. The mix itself — which
+    browser an identity claims — is drawn where user agents are drawn (useragents.UaChooser, with
+    your own browser leading 60–85% of the time, re-drawn every run), so the engines still mix, but
+    never against the user agent."""
     is_browser = True
 
     def __init__(self, chromium: "BrowserTransport", firefox: "BrowserTransport | None"):
@@ -963,6 +1174,12 @@ class MixedBrowserTransport:
     def _pick(self, identity) -> "BrowserTransport":
         wants_firefox = not getattr(identity, "chromium", True) and "Firefox/" in (getattr(identity, "user_agent", "") or "")
         return self.firefox if (wants_firefox and self.firefox) else self.chromium
+
+    def apply_shaping(self, profile) -> None:
+        """Take a freshly drawn shaping profile: both browsers' randomness is re-seeded."""
+        for child in (self.chromium, self.firefox):
+            if child is not None:
+                child.apply_shaping(profile)
 
     def hit(self, identity, target):
         return self._pick(identity).hit(identity, target)
@@ -976,6 +1193,12 @@ class MixedBrowserTransport:
         self.chromium.dimmed = v
         if self.firefox:
             self.firefox.dimmed = v
+
+    def describe(self) -> dict:
+        parts = [t.describe() for t in (self.firefox, self.chromium) if t is not None]     # Firefox first: it leads
+        engines = [e for p in parts for e in p["engines"]]
+        note = "" if self.firefox else "Firefox for the noise browser is still being installed"
+        return {"engines": engines, "hidden": all(p["hidden"] for p in parts), "note": note}
 
     def close(self) -> None:
         for t in (self.chromium, self.firefox):

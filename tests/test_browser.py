@@ -74,3 +74,27 @@ def test_real_browser_scrolls_moves_and_clicks_like_a_person():
     finally:
         tr.close()
         srv.shutdown()
+
+
+def test_a_browser_that_dies_at_launch_is_retried_with_safer_settings(monkeypatch):
+    """"Target page, context or browser has been closed" = the process died at once: try headless, then no sandbox/GPU."""
+    from legalprivacy.browser import BrowserTransport
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr("sys.platform", "linux")
+    calls, events = [], []
+
+    class Chromium:
+        def launch(self, **kw):
+            calls.append((kw["headless"], tuple(kw["args"])))
+            if "--no-sandbox" not in kw["args"]:
+                raise RuntimeError("BrowserType.launch: Target page, context or browser has been closed\nBrowser logs:\nno sandbox")
+            return "BROWSER"
+    t = BrowserTransport.__new__(BrowserTransport)
+    t.headless, t.executable, t.proxy = False, "/x/chromium", None
+    t.on_event = lambda lvl, msg: events.append((lvl, msg))
+    t._pw = type("P", (), {"chromium": Chromium()})()
+    assert t._launch_chromium(["--a"]) == "BROWSER"
+    assert calls[0][0] is True                                   # no display: no window from the first try
+    assert "--no-sandbox" in calls[-1][1] and t.headless is True
+    assert any("Browser logs" in m for _l, m in events)         # the real reason reaches the log

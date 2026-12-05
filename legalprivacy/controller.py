@@ -10,6 +10,7 @@ import copy
 import hashlib
 import json
 import platform
+import queue
 import re
 import random
 import socket
@@ -22,6 +23,7 @@ from typing import Any
 import yaml
 
 from . import __version__
+from . import core_logic as core
 from .config import (ConfigError, Profile, apply_overrides, profile_to_dict, valid_bridge_line)
 from .engines import ENGINE_NAMES, SEARCH_WEIGHTS, load_wordlist
 from .dnsplan import DnsPlan
@@ -49,14 +51,49 @@ def wipe_old_log_files() -> None:
             pass
 
 
-APP_DEFAULTS = {"migrated_ason": False, "migrated_share": False, "migrated_tb_lane": False, "migrated_cookie_day": False, "observe": True, "update_check": True, "auto_update": True, "autostart": True, "open_browser": True, "port": 8765, "intensity": "normal",
+APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": False, "migrated_tb_lane": False, "migrated_cookie_day": False, "observe": True, "update_check": True, "auto_update": True, "autostart": True, "open_browser": True, "port": 8765, "intensity": "normal",
                 "auto_refresh_sources": False,   # off: use the snapshot shipped with the app (no lookups)
                 "ml_auto": False, "ml_history": [],
-                "clear_logs_on_restart": True,   # on start, clear Live Log and Activity entries older than…
+                "clear_logs_on_restart": True,   # on start, clear App log and Requests entries older than…
                 "log_keep_days": 7,              # …this many days (0 = clear everything)
-                "migrated_defaults_v3": False, "migrated_defaults_v4": False,
-                "mix_hold_until": 0.0,           # freeze the scheduler's mix until this timestamp
-                "settings_version": ""}          # the version that last saved these settings (an update asks keep or reset)
+                "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False, "migrated_defaults_v9": False,
+                "migrated_anon_off": False, "migrated_tor_dns_off": False, "migrated_dns_secure": False, "migrated_dns_slow": False,
+                "alarm": True,                    # on: the page flashes red and whines while the noise is down when it should run
+                "tor_exit_check": False,          # off: checking the Tor exit means one clearnet request through a Tor exit
+                                                # (to check.torproject.org). The noise itself only ever visits .onion sites
+                                                # through Tor, never the open web, so this is opt-in only — see tor_selftest().
+                "keep_settings_on_update": False,  # off: an update (a new version, or a git pull) resets settings to the defaults
+                "settings_version": ""}          # the build that last saved these settings (an update asks keep or reset)
+
+
+@__import__("functools").lru_cache(maxsize=1)
+def build_id() -> str:
+    """This copy's version, plus the commit for a git checkout ("2.20.0+1a2b3c4"), so a git pull counts as an update.
+    A packaged copy has no .git, so its build id used to be just the version — and a release that shipped the same
+    version number (or a copy that never saw the version change) never counted as an update at all, so the
+    after-update question never fired. Now a packaged copy also carries a short hash of the release file
+    ("2.27.0+rel-1a2b3c4"), so a new release changes the build id even when the version number does not."""
+    try:
+        from .updatecheck import local_commit
+        c = local_commit()
+    except Exception:
+        c = None
+    if c:
+        return f"{__version__}+{c[:7]}"
+    try:
+        h = hashlib.sha256(Path(__file__).with_name("__init__.py").read_bytes()).hexdigest()[:7]
+        return f"{__version__}+rel-{h}"
+    except Exception:
+        return __version__
+
+
+# Turning on Tor DNS (ordinary website names answered by Tor exit relays) needs this typed, word for word.
+TOR_DNS_ACK = "I understand my ordinary website lookups will go through Tor exit relays"
+
+
+def tor_dns_ack_ok(text: str) -> bool:
+    norm = lambda t: " ".join(str(t or "").lower().replace(".", " ").split())   # noqa: E731
+    return norm(text) == norm(TOR_DNS_ACK)
 
 
 def move_old_defaults(profile) -> list[str]:
@@ -99,6 +136,58 @@ def move_old_defaults(profile) -> list[str]:
     return moved
 
 
+def move_old_defaults_v6(profile) -> list[str]:
+    """DNS noise defaults to Mix again: about 85% on your normal DNS (your router, ISP or VPN), the rest on the secure
+    resolvers. "Secure resolvers only" had been the default. Settings still on that default move over once."""
+    if profile.dns.mode != "secure":
+        return []
+    profile.dns.mode = "mix"
+    if not 0 < float(profile.dns.system_share) < 1:
+        profile.dns.system_share = 0.85
+    return [f"DNS: mix, {round(float(profile.dns.system_share) * 100)}% on your normal DNS"]
+
+
+def move_old_defaults_v8(profile) -> list[str]:
+    """Retired: this once switched duck.ai chats off because the chat method did not work yet. The method works
+    now (see move_old_defaults_v9), so the force-off no longer applies to anyone it has not reached yet."""
+    return []
+
+
+def move_old_defaults_v9(profile) -> list[str]:
+    """duck.ai chats are on again: the chat method works now (it used to fail before the page even loaded, because
+    the chat opened the page without saying so and the tab guard blocked it). Moves once; switch "Chat noise on
+    duck.ai" off again in Settings and it stays off."""
+    if not profile.extras.duck_chat:
+        profile.extras.duck_chat = True
+        return ["chat noise on duck.ai: on again (the chat method works now)"]
+    return []
+
+
+def move_old_defaults_v7(profile) -> list[str]:
+    """The recommended secure resolvers changed (Nov 2026): only OpenNIC servers with no logs, DNSSEC and DNSCrypt, DoH and
+    DoT, and the app can now use them encrypted. A saved copy of the old list, unchanged, moves to the new one once."""
+    from .config import OLD_RECOMMENDED_IPS, RECOMMENDED_RESOLVERS
+    if [r.get("ip") for r in profile.dns.resolvers] != OLD_RECOMMENDED_IPS:
+        return []
+    profile.dns.resolvers = [dict(r) for r in RECOMMENDED_RESOLVERS]
+    return ["DNS: the new recommended secure resolvers (OpenNIC, no logs, encrypted)"]
+
+
+def move_old_defaults_v5(profile) -> list[str]:
+    """Tor on and the built-in obfs4 bridges are the defaults now (they were off): settings still on those old defaults move
+    over once, and the log says so. Turn either off again in Settings and it stays off."""
+    moved = []
+    tor = profile.transports.get("tor")
+    if tor is not None:
+        if not tor.enabled:
+            tor.enabled = True
+            moved.append("Tor: on")
+        if tor.bridge_mode == "off":
+            tor.bridge_mode = "obfs4"
+            moved.append("Tor bridges: built-in obfs4")
+    return moved
+
+
 def move_old_defaults_v4(profile) -> list[str]:
     """Once more: settings still on what version 2.20 or older used as its default move to the new default (a saved
     settings file holds every value, so an old default looks like a choice; these were not)."""
@@ -107,9 +196,6 @@ def move_old_defaults_v4(profile) -> list[str]:
     if not rc.acknowledged:                          # a saved practice-mode relay (practice mode is gone)
         rc.acknowledged, rc.enabled = True, True
         moved.append("relay: public non-exit relay (practice mode is gone)")
-    if profile.dns.mode == "mix" and abs(float(profile.dns.system_share) - 0.85) < 1e-9:
-        profile.dns.mode, profile.dns.encrypted = "secure", True
-        moved.append("DNS: secure resolvers, encrypted")
     tc = getattr(profile, "traffic", None)
     if tc is not None and abs(float(tc.onion) - 40.0) < 1e-9:
         tc.onion = 100.0
@@ -120,23 +206,115 @@ def move_old_defaults_v4(profile) -> list[str]:
     return moved
 
 
+
+MIX_HOLD_S = 2 * 3600        # how long a nudged traffic mix is held exactly as set
+TEST_VISIT_FIELDS = ("url", "lane", "engine", "status", "error", "latency_ms", "site", "detail")
+TEST_VISIT_MAX_S = 180        # a test visit with no answer by then is reported as having none
+MAX_TRAFFIC_RATE = {"mode": "steady", "level": 10.0, "auto_correct": False}   # what Max traffic sets (see set_max_traffic)
+FILE_MANAGERS = ("xdg-open", "gio", "nautilus", "thunar", "dolphin", "nemo", "caja", "pcmanfm", "pcmanfm-qt")
+
+
+def open_folder(target: Path) -> str:
+    """Open a folder in this computer's file manager and say which program did it. The old way (a bare xdg-open with its
+    output thrown away) failed silently: in the packaged app every child inherits PyInstaller's LD_LIBRARY_PATH and the
+    file manager cannot start, and with no xdg-open handler nothing happens either. Now the original environment is
+    handed back, each opener's exit status is checked, and the next one is tried; if none works the error says so."""
+    import os
+    import shutil
+    import subprocess
+    import tempfile
+    from .torbrowser import clean_env
+    if sys.platform == "darwin":
+        cands = [["open", str(target)]]
+    else:
+        cands = [[n, "open", str(target)] if n == "gio" else [n, str(target)] for n in FILE_MANAGERS if shutil.which(n)]
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            raise ConfigError(f"No desktop session to open a file manager in (the app runs without a display). "
+                              f"The folder is {target}")
+    env = clean_env()
+    errors = []
+    for cmd in cands:
+        with tempfile.TemporaryFile() as err_f:          # an opener that keeps running never fills a pipe
+            try:
+                p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=err_f, env=env, start_new_session=True)
+            except OSError as exc:
+                errors.append(f"{cmd[0]}: {exc}")
+                continue
+            try:
+                rc = p.wait(timeout=4)                  # xdg-open and gio hand off and exit; a file manager keeps running
+            except subprocess.TimeoutExpired:
+                return cmd[0]                           # still running: it is the window
+            if rc == 0:
+                return cmd[0]
+            err_f.seek(0)
+            err = err_f.read().decode(errors="replace").strip().splitlines()
+        errors.append(f"{cmd[0]} exited {rc}" + (f": {err[-1][:160]}" if err else ""))
+    why = "; ".join(errors) if errors else "no file manager found (install xdg-utils or a file manager)"
+    raise ConfigError(f"Could not open a file manager ({why}). The folder is {target}")
+
+
+
+def failure_reason(rec: dict) -> str:
+    """Why a visit failed, in plain words, from its record (the Requests row)."""
+    st, err = rec.get("status"), (rec.get("error") or "").strip()
+    if err:
+        return err
+    if isinstance(st, int):
+        if st == 403:
+            return "the site refused the visit (HTTP 403, often a block on automated visits)"
+        if st == 404:
+            return "the page was not found (HTTP 404)"
+        if st == 429:
+            return "the site said too many visits (HTTP 429); it is given a rest"
+        if st >= 500:
+            return f"the site had a problem of its own (HTTP {st})"
+        return f"the site answered HTTP {st}"
+    return "no answer from the site"
+
 class Controller:
     def __init__(self, profile_path: str | None = None):
         wipe_old_log_files()                      # older versions wrote cricket.log to disk
-        self.log = EventLog()                     # live log is memory-only (never written to disk)
+        self.log = EventLog()                     # app log is memory-only (never written to disk)
+        self._extension_queue: queue.Queue = queue.Queue()   # visits waiting for the browser plugin
+        self._extension_reports: list[dict] = []             # what the plugin reported back (last 200)
+        self._extension_reports_by_id: dict[str, dict] = {}  # the same reports, keyed by visit id, for waiters
+        self._extension_report_cond = threading.Condition()
+        self._extension_last_poll: float | None = None       # last time the plugin asked for its next visit
         self._save_lock = threading.RLock()       # autosave: concurrent saves are serialised
         self.profile_path = profile_path or str(config_path())
         self.first_run = not Path(self.profile_path).exists()
+        # Which settings file this copy is reading: when an upgrade shows the setup wizard instead of the
+        # keep-or-reset question, the answer is almost always here (a first run means no settings file was
+        # found), so it belongs in the log where `journalctl -u legalprivacy` can show it.
+        self.log.info("app", f"Settings: {self.profile_path}"
+                      + (" (first run — no settings file yet)" if self.first_run else ""))
         self.app: dict[str, Any] = dict(APP_DEFAULTS)
         self.profile: Profile = Profile(name="default")
+        self._pending_v9 = False                 # _load may defer the duck.ai chat move; see _apply_pending_v9
         self._load()
         if self.first_run:                        # a new install already has today's defaults: no old ones to move
             self.app |= {k: True for k in APP_DEFAULTS if k.startswith("migrated_")}
+            self._pending_v9 = False
         prev = str(self.app.get("settings_version") or "")
-        # After an update the app asks once: keep your settings, or start from the new version's defaults (your traffic
-        # history, My List, sign-ins and the relay's identity are kept either way). None = nothing to ask.
-        self.upgrade_pending: dict | None = (None if self.first_run or prev == __version__
-                                             else {"from": prev or "an earlier version", "to": __version__})
+        # After an update (a new version, or a git pull that changed the code) the app asks once: keep your settings, or
+        # start from the new defaults (traffic history, My List, sign-ins and the relay's identity are kept either way).
+        # With no answer the defaults win, unless "Keep my settings when legalPrivacy updates" is on. None = nothing to ask.
+        now_build = build_id()
+        self.upgrade_pending: dict | None = (None if self.first_run or prev == now_build
+                                             else {"from": prev or "an earlier version", "to": now_build})
+        if self.upgrade_pending and self.app.get("keep_settings_on_update"):
+            self.upgrade_pending = None                   # you said to keep them: nothing to ask
+            self.log.info("app", f"Updated to {now_build}; your settings were kept (Settings: keep my settings when "
+                                 "legalPrivacy updates).")
+            self.app["settings_version"] = now_build
+            self._apply_pending_v9(keep=True, upgrade=True)
+        elif self.upgrade_pending:
+            self.log.info("app", f"Updated from {prev or 'an earlier version'} to {now_build}: asking whether to "
+                                 "keep your settings or start from the new defaults.")
+        elif self._pending_v9:
+            self._apply_pending_v9(keep=True, upgrade=False)   # no update to ask about: the move runs at once
+        elif prev:
+            self.log.info("app", f"No update: your settings were saved by this copy ({now_build}), so nothing to ask.")
         if self.profile.extras.persona == "Default mix" and self.app.get("migrated_ason") and not self.first_run:
             self._save()                          # remember that the one-time switch to the new default happened
         if getattr(self, "_moved_defaults", None):
@@ -183,20 +361,13 @@ class Controller:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._lock = threading.RLock()
-        self.wanted_running = False                  # set by Start, cleared by Stop: what the keep-alive watchdog keeps true
+        self.wanted_running = False      # set by Start; only quitting the app clears it (the watchdog keeps it true)
+        self.resume_at = 0.0             # while a Stop or Pause you asked for lasts (3 seconds): when it ends
         from .autoinstall import Installer
         self.installer = Installer(self.log)          # installs a missing noise browser by itself (see autoinstall.py)
-        from .keepalive import TICK_SECONDS, KeepAlive
+        from .keepalive import KeepAlive
         self._keepalive = KeepAlive(self)
-
-        def _keepalive_loop() -> None:
-            while True:
-                time.sleep(TICK_SECONDS)
-                try:
-                    self._keepalive.tick()
-                except Exception as exc:
-                    self.log.warn("app", f"Keep-alive check failed: {exc!r}")
-        threading.Thread(target=_keepalive_loop, daemon=True, name="keep-alive").start()
+        self._keepalive_thread: threading.Thread | None = None
         from .spray import Spray
         self.spray = Spray(self.feeds, lambda: {"on": self.profile.extras.spray, "level": self.profile.extras.spray_level},
                            lambda: bool(self.running and not (self.runner and self.runner.paused)),
@@ -232,6 +403,39 @@ class Controller:
             if not self.app.get("migrated_defaults_v4"):
                 self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v4(self.profile)
                 self.app["migrated_defaults_v4"] = True
+            if not self.app.get("migrated_defaults_v5"):
+                self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v5(self.profile)
+                self.app["migrated_defaults_v5"] = True
+            if not self.app.get("migrated_defaults_v6"):
+                self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v6(self.profile)
+                self.app["migrated_defaults_v6"] = True
+            if not self.app.get("migrated_defaults_v7"):
+                self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v7(self.profile)
+                self.app["migrated_defaults_v7"] = True
+            if not self.app.get("migrated_defaults_v8"):
+                self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v8(self.profile)
+                self.app["migrated_defaults_v8"] = True
+            if not self.app.get("migrated_defaults_v9"):
+                # Deferred, not run here: moving duck.ai chats back on is an upgrade-time change, and _load runs
+                # before the after-update question is answered — running it here changed a setting with no
+                # prompt, before the user had chosen keep or reset. It runs in _apply_pending_v9 once the
+                # question is answered (or at once, if there is no question to ask — see __init__).
+                self._pending_v9 = True
+            if not self.app.get("migrated_anon_off"):
+                tor = self.profile.transports.get("tor")
+                if tor is not None and tor.anon_os == "auto":
+                    tor.anon_os = "off"                    # the old default: using the Whonix gateway's Tor is now off by default
+                self.app["migrated_anon_off"] = True
+            if not self.app.get("migrated_tor_dns_off"):
+                tor = self.profile.transports.get("tor")
+                if tor is not None and tor.dns_port:
+                    # It was pushed as a one-click "strongly recommended" fix on the Health tab, so people turned it on
+                    # without meaning to. It sends ordinary lookups to Tor exit relays: off, once; turning it back on
+                    # now needs the typed acknowledgement.
+                    tor.dns_port, tor.dns_lan = 0, False
+                    self.log.warn("tor", "Tor DNS (ordinary website names answered through Tor exit relays) was on and has "
+                                         "been switched off. Turn it back on in the Tor tab if you really want it.")
+                self.app["migrated_tor_dns_off"] = True
             if not self.app.get("migrated_cookie_day"):
                 cl = self.profile.transports.get("clearnet")
                 if cl is not None and cl.cookie_hours == 1.0:
@@ -242,6 +446,21 @@ class Controller:
                 if tor is not None:
                     tor.onion_browser = False              # it opens a Tor Browser window: only when you switch it on
                 self.app["migrated_tb_lane"] = True
+            if not self.app.get("migrated_dns_secure"):
+                dns = self.profile.dns
+                if dns is not None and dns.mode == "mix":
+                    # The old default sent noise DNS through your normal resolver 85% of the time — the same
+                    # resolver that sees your real browsing. Noise DNS now uses the secure resolvers only.
+                    dns.mode = "secure"
+                    self.log.warn("dns", "DNS noise used your normal resolver most of the time; it now uses the "
+                                         "secure resolvers only, so the noise never asks your normal DNS anything. "
+                                         "Put it back to Mix in Settings if you want the old mix.")
+                self.app["migrated_dns_secure"] = True
+            if not self.app.get("migrated_dns_slow"):
+                dns = self.profile.dns
+                if dns is not None and dns.slow_ms == 250:
+                    dns.slow_ms = 700                      # 250 ms was too strict for volunteer servers far away
+                self.app["migrated_dns_slow"] = True
         except Exception as exc:
             self.log.error("app", f"Could not read config ({exc}); using defaults.")
 
@@ -266,7 +485,7 @@ class Controller:
         # each its own temporary file so one can never move the other's away.
         with self._save_lock:
             if not getattr(self, "upgrade_pending", None):
-                self.app["settings_version"] = __version__     # while an update's question is open, it stays unanswered
+                self.app["settings_version"] = build_id()      # while an update's question is open, it stays unanswered
             data = profile_to_dict(self.profile)
             data["app"] = self.app
             path = Path(self.profile_path)
@@ -281,6 +500,26 @@ class Controller:
         new.extras.interest_salt = old.extras.interest_salt        # keeps your interest themes yours
         new.relay.nickname = old.relay.nickname                     # the relay keeps its public name
         new.transports["tor"].bridges = list(old.transports["tor"].bridges)   # private bridge lines are hard to get again
+
+    def _apply_pending_v9(self, keep: bool, upgrade: bool) -> None:
+        """Run the deferred duck.ai chat move (see _load): once, after the after-update question is answered.
+        keep: the settings were kept, so a saved duck.ai off moves back to on. Not keep: the fresh defaults
+        already have duck.ai chats on, so there is nothing to move. Either way the flag is set, so it never
+        runs again. upgrade: whether an update was behind the answer — the log says so, so the change is never
+        a silent migration."""
+        if not getattr(self, "_pending_v9", False):
+            return
+        self._pending_v9 = False
+        self.app["migrated_defaults_v9"] = True
+        if not keep:
+            self._save()
+            return
+        moved = move_old_defaults_v9(self.profile)
+        if moved:
+            self.log.info("app", ("UPGRADE CHANGE: " if upgrade else "Settings change: ") + "; ".join(moved) +
+                          " — the chat method works now, so saved settings move back to on once; switch it off "
+                          "in Settings and it stays off.")
+        self._save()
 
     def resolve_upgrade(self, keep: bool, reason: str = "") -> dict:
         """Answer the after-update question. keep: carry on with your settings. Otherwise: save them as a backup file and
@@ -313,12 +552,13 @@ class Controller:
         if keep:
             self.log.info("app", f"Updated to {__version__}; your settings were kept{reason}.")
         else:
-            self.log.info("app", f"Updated to {__version__}; settings are back to their defaults. Your previous settings "
-                                 f"are saved in {backup}. Traffic history, My List, sign-ins and the relay's identity "
-                                 "were kept.")
+            self.log.info("app", f"Updated to {__version__}; settings are back to their defaults{reason}. Your previous "
+                                 f"settings are saved in {backup}. Traffic history, My List, sign-ins and the relay's "
+                                 "identity were kept.")
             if self.running:
                 self.reapply()
         self._after_upgrade_answer()
+        self._apply_pending_v9(keep=keep, upgrade=True)
         return {"ok": True, "pending": False, "kept": keep, "backup": str(backup) if backup else None}
 
     def _after_upgrade_answer(self) -> None:
@@ -338,8 +578,9 @@ class Controller:
                                "transports": {"tor": {"enabled": answers.get("tor", "off") != "off",
                                                       "onion": True}}}
         self.apply_config(raw, save=False)
-        self.app["autostart"] = bool(answers.get("autostart", True))
+        self.app["autostart"] = True              # kept for older files: the noise now always runs while the app is open
         self._save()
+        self.wanted_running = True                # from now on Start is always pressed; the watchdog starts it
         self.log.info("app", f"Setup saved: {self.profile.rate.mode} noise at level {self.profile.rate.level:g}, "
                              f"tor={answers.get('tor', 'off')}.")
         return self.state()
@@ -364,6 +605,15 @@ class Controller:
             tor_raw["exclude_nodes"] = [x.strip() for x in re.split(r"[\s,]+", tor_raw["exclude_nodes"]) if x.strip()]
         if "bridges" in tor_raw and isinstance(tor_raw["bridges"], str):
             tor_raw["bridges"] = [ln.strip() for ln in tor_raw["bridges"].splitlines() if ln.strip()]
+        ack = tor_raw.pop("dns_ack", "") or getattr(self, "pending_dns_ack", "")
+        self.pending_dns_ack = ""                       # the desktop app's typed acknowledgement counts once
+        try:
+            want_dns = int(tor_raw.get("dns_port") or 0) if "dns_port" in tor_raw else None
+        except (TypeError, ValueError):
+            want_dns = None                                 # apply_overrides reports the bad number
+        if want_dns and not self.profile.transports["tor"].dns_port and not tor_dns_ack_ok(ack):
+            raise ConfigError("Tor DNS stays off. It sends ordinary website-name lookups through Tor exit relays. "
+                              f'To turn it on anyway, type exactly: "{TOR_DNS_ACK}"')
         apply_overrides(new, raw)
         self.profile = new
         if save:
@@ -392,7 +642,7 @@ class Controller:
         fresh["profile"].get("identity", {})["own_ua"] = self.profile.identity.own_ua
         tor_now = (cur["profile"].get("transports") or {}).get("tor")
         if tor_now:
-            fresh["profile"]["transports"]["tor"] = tor_now
+            fresh["profile"]["transports"]["tor"] = dict(tor_now) | {"dns_port": 0, "dns_lan": False}   # Tor DNS: off
         self.log.info("app", "Settings put back to the recommended defaults.")
         return self.apply_config(fresh["profile"])
 
@@ -411,7 +661,8 @@ class Controller:
         return self.apply_config(json.loads(p.read_text(encoding="utf-8")))
 
     def update_app(self, raw: dict[str, Any]) -> None:
-        for k in ("autostart", "open_browser", "auto_refresh_sources", "ml_auto", "observe", "clear_logs_on_restart", "update_check", "auto_update"):
+        for k in ("autostart", "open_browser", "auto_refresh_sources", "ml_auto", "observe", "clear_logs_on_restart", "update_check", "auto_update",
+                  "keep_settings_on_update", "alarm", "tor_exit_check"):
             if k in raw:
                 self.app[k] = bool(raw[k])
         if "log_keep_days" in raw:
@@ -614,27 +865,62 @@ class Controller:
         return {"ok": True, "count": len(lines), "types": sorted(types), "country": cc, "source": got["source"],
                 "message": f"Saved {len(lines)} bridge(s) for {where}: {', '.join(sorted(types))}.{note}{skipped}"}
 
-    def tor_selftest(self) -> None:
-        """User-initiated check: does traffic leave through Tor, and does an onion site load?"""
+    def _tor_exit_check(self, tm) -> dict:
+        """One clearnet request through a Tor exit, to check.torproject.org, and nothing else. An exit relay sees
+        that request (its destination, not its content — it is HTTPS), so this is never done by default and never
+        as part of the noise: the noise only ever visits .onion sites through Tor, never the open web. Callers are
+        the explicit "Show Tor exit IP" button and, when opted in, Test Tor / the leak checks."""
+        import requests
+        from .transports import explain_tor_error
+        proxies = {"http": f"socks5h://test:test@{tm.socks_addr}", "https": f"socks5h://test:test@{tm.socks_addr}"}
+        try:
+            t0 = time.time()
+            j = requests.get("https://check.torproject.org/api/ip", proxies=proxies, timeout=60).json()
+            return {"ok": bool(j.get("IsTor")), "ip": j.get("IP"), "ms": round((time.time() - t0) * 1000)}
+        except Exception as exc:
+            return {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
+
+    def tor_exit_check(self) -> dict:
+        """User-initiated, one-off: show the Tor exit IP. One request to check.torproject.org through Tor, at the
+        user's explicit request — this is the only way the exit address is ever shown, and it does not turn the
+        check on for anything else. Returns the exit result; also records it on the last self-test, if any."""
+        tm = self.tor_manager()
+        if not tm.ready:
+            res = {"ok": False, "error": "Tor isn't ready yet — start it and wait for 100%."}
+        else:
+            res = self._tor_exit_check(tm)
+        res = {**res, "ts": time.time()}
+        self.tor_exit = res
+        cur = getattr(self, "tor_test", None) or {}
+        if not cur.get("running"):
+            self.tor_test = {**cur, "exit": res, "ts": time.time()}
+        self.log.add("info" if res.get("ok") else "warn", "tor",
+                     "Tor exit IP (one request to check.torproject.org through Tor, at your request): "
+                     + (res.get("ip") or res.get("error") or "not via Tor"))
+        return res
+
+    def tor_selftest(self, check_exit: bool | None = None) -> None:
+        """User-initiated check: does an onion site load through Tor? Onion-only by default — proving Tor works
+        for this app needs no clearnet request at all, because the noise never uses a Tor exit. The exit check
+        (one clearnet request to check.torproject.org through an exit) runs only when opted in
+        (Settings → Tor exit check) or when `check_exit` is passed True. A successful onion load also clears the
+        Tor alarm: it stamps the runner's last-onion-ok, the same as a normal onion visit does."""
         tm = self.tor_manager()
         self.tor_test = {"running": True, "ts": time.time()}
+        want_exit = self.app.get("tor_exit_check", False) if check_exit is None else bool(check_exit)
 
         def go():
             import requests
             from .onion import BUILTIN_ONION_SEEDS
             from .transports import explain_tor_error
-            res = {"running": False, "ts": time.time()}
+            res = {"running": False, "ts": time.time(), "exit_checked": bool(want_exit)}
             if not tm.ready:
                 res["summary"] = "Tor isn't ready yet — start it and wait for 100%."
                 self.tor_test = res
                 return
             proxies = {"http": f"socks5h://test:test@{tm.socks_addr}", "https": f"socks5h://test:test@{tm.socks_addr}"}
-            try:
-                t0 = time.time()
-                j = requests.get("https://check.torproject.org/api/ip", proxies=proxies, timeout=60).json()
-                res["exit"] = {"ok": bool(j.get("IsTor")), "ip": j.get("IP"), "ms": round((time.time() - t0) * 1000)}
-            except Exception as exc:
-                res["exit"] = {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
+            if want_exit:
+                res["exit"] = self._tor_exit_check(tm)
             url = next(u for n, u in BUILTIN_ONION_SEEDS if n == "Tor Project")
             try:
                 t0 = time.time()
@@ -642,8 +928,19 @@ class Controller:
                 res["onion"] = {"ok": r.status_code < 400, "status": r.status_code, "ms": round((time.time() - t0) * 1000)}
             except Exception as exc:
                 res["onion"] = {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
-            ok = res["exit"]["ok"] and res["onion"]["ok"]
-            res["summary"] = ("Tor works: traffic leaves through the Tor network and onion sites load."
+            if res["onion"].get("ok"):
+                # A Tor page has loaded: the Tor alarm is off, the same as after a normal onion visit.
+                try:
+                    if self.runner is not None:
+                        self.runner.last_onion_ok = time.time()
+                        self.runner.onion_streak = 0
+                    self._keepalive._lad_reset()
+                except Exception:
+                    pass
+            ok = res["onion"].get("ok") and (not want_exit or res.get("exit", {}).get("ok"))
+            res["summary"] = ("Tor works: onion sites load through Tor."
+                              if ok and not want_exit else
+                              "Tor works: traffic leaves through the Tor network and onion sites load."
                               if ok else "Tor test found a problem — see details.")
             self.log.add("info" if ok else "warn", "tor", "Self-test: " + res["summary"])
             self.tor_test = res
@@ -671,6 +968,32 @@ class Controller:
                           + (f" ({'; '.join(res['errors'])})" if res["errors"] else ""))
         threading.Thread(target=work, daemon=True).start()
         return self._speed
+
+    def _oracle_guard(self):
+        """The DNS-oracle guard: hosts you really visited, which noise must never look up or visit.
+        Real hosts come from your saved real browsing (a HAR file) and your browser history (which
+        loads in the background, so the guard re-reads it as it arrives). Seeded hosts stay allowed:
+        My List, and the public top-site lists — the noise could have learned those anywhere."""
+        guard = self.__dict__.get("_guard")
+        if guard is None:
+            from .oracle_guard import RealVisitGuard, hosts_from_urls
+            real: set[str] = set()
+            har = self.har.load() if getattr(self, "har", None) is not None else None
+            if har:
+                real |= {str(h) for h, _ in har.get("top_hosts", [])}
+            def _history_hosts():
+                ev = self._history_events() or []
+                return hosts_from_urls([u for _, u in ev])
+            seeded: set[str] = set()
+            ml = self.profile.mylist
+            if ml.enabled:
+                seeded |= hosts_from_urls(ml.sites)
+            try:
+                seeded |= set(self.feeds.items("tranco")) | set(self.feeds.items("crux"))
+            except Exception:
+                pass
+            guard = self.__dict__["_guard"] = RealVisitGuard(real, seeded, real_hosts_fn=_history_hosts)
+        return guard
 
     # ── My List ──────────────────────────────────────────────────────────────
     def _domain_pool(self, _r):
@@ -947,23 +1270,20 @@ class Controller:
 
     def scrape_open(self, which: str = "last") -> dict:
         """Open the scrape folder (the last job's, or all of them) in this computer's file manager."""
-        import subprocess
         root = (app_dir() / "scrapes").resolve()
         st = self.scrape_state()
         target = Path(st["last_folder"] if which == "last" and st["last_folder"] else root).resolve()
         if target != root and root not in target.parents:
             raise ConfigError("Only the app's scrape folder can be opened.")
         target.mkdir(parents=True, exist_ok=True)
-        try:
-            if sys.platform == "win32":
-                import os
+        if sys.platform == "win32":
+            import os
+            try:
                 os.startfile(str(target))                    # noqa: S606 - a folder of ours, opened in Explorer
-            else:
-                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(target)],
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except OSError as exc:
-            raise ConfigError(f"Could not open a file manager ({exc}). The folder is {target}") from None
-        return {"ok": True, "folder": str(target)}
+            except OSError as exc:
+                raise ConfigError(f"Could not open a file manager ({exc}). The folder is {target}") from None
+            return {"ok": True, "folder": str(target)}
+        return {"ok": True, "folder": str(target), "with": open_folder(target)}
 
     def scrape_start(self, body: dict) -> dict:
         """Start one polite crawl of a site the user named. Tables become CSV; images, video, audio, documents and archives are
@@ -1006,7 +1326,10 @@ class Controller:
                 url, out, kinds=kinds, depth=int(body.get("depth", 1)), max_pages=int(body.get("max_pages", 20)),
                 delay=float(body.get("delay", 2.0)), max_mb=float(body.get("max_mb", 200)),
                 same_site=body.get("same_site", True) is not False, respect_robots=body.get("respect_robots", True) is not False,
-                mix_noise=body.get("mix_noise", True) is not False, proxy=proxy, noise_fn=noise, next_proxy=next_proxy)
+                mix_noise=body.get("mix_noise", True) is not False, proxy=proxy, noise_fn=noise, next_proxy=next_proxy,
+                skip_ui=body.get("skip_ui", True) is not False, min_kb=float(body.get("min_kb", 8) or 0),
+                max_kb=float(body.get("max_kb", 0) or 0), min_px=int(body.get("min_px", 100) or 0),
+                max_px=int(body.get("max_px", 0) or 0))
         except (ValueError, TypeError) as exc:
             raise ConfigError(str(exc)) from None
         threading.Thread(target=self._scrape.run, daemon=True, name="scrape").start()
@@ -1149,7 +1472,7 @@ class Controller:
         return {"mode": ident.ua_mode, "rotate_every": ident.rotate_every, "pin": ident.ua_pin,
                 "own_ua": ident.own_ua, "own_share": round(float(ident.ua_own_share) * 100),
                 "library": rows, "running": self.running,
-                "applies_to": "Plain-HTTP lane. The real-browser lane always sends its own browser's "
+                "applies_to": "No-browser lane. The real-browser lane always sends its own browser's "
                               "user agent, and the onion lane always uses Tor Browser's fixed one."}
 
     def ua_save(self, body: dict) -> dict:
@@ -1199,9 +1522,12 @@ class Controller:
 
     def tor_action(self, action: str) -> dict:
         tm = self.tor_manager()
+        if action in ("start", "restart"):
+            self.tor_user_stopped = False
         if action == "start":
             tm.start()
         elif action == "stop":
+            self.tor_user_stopped = True          # your Stop Tor: the watchdog leaves Tor off until you start it again
             tm.stop()
         elif action == "restart":
             tm.restart()
@@ -1250,8 +1576,18 @@ class Controller:
 
     # ── is this copy out of date? ────────────────────────────────────────────
     def update_state(self) -> dict:
+        from . import selfupdate
         return {"enabled": bool(self.app.get("update_check", True)), "version": __version__,
+                "can_install": selfupdate.can_self_update(),
                 **(getattr(self, "_update", None) or {"status": "unchecked"})}
+
+    def update_install(self) -> dict:
+        """Install the newest release now and restart on it (the dashboard's button)."""
+        from . import selfupdate
+        try:
+            return selfupdate.install_now(self, __version__)
+        except RuntimeError as exc:
+            raise ConfigError(str(exc)) from None
 
     def update_check(self, fn=None) -> dict:
         from . import updatecheck
@@ -1261,17 +1597,23 @@ class Controller:
                 n = self._update.get("behind_by")
                 self.log.add("warn", "app", "A newer legalPrivacy is available"
                              + (f" ({n} update{'s' if n != 1 else ''} behind)" if n else "") + ". "
-                             "Update with: git pull" if self._update.get("how") else
+                             f"Update with: {self._update['how']}" if self._update.get("how") else
                              "A newer legalPrivacy is available. Download it from GitHub.")
-        except Exception as exc:                                # offline is fine
-            self._update = {"status": "unchecked", "error": f"Couldn't reach GitHub: {exc}"}
+        except Exception as exc:                                # offline is fine, but say so (once per kind of problem)
+            msg = f"Couldn't check GitHub for a newer version: {exc}"
+            if (getattr(self, "_update", None) or {}).get("error") != msg:
+                self.log.warn("app", msg)
+            self._update = {"status": "unchecked", "error": msg, "at": time.time()}
         return self.update_state()
 
     def update_watch(self) -> None:
         """Ask GitHub once at start-up and then twice a day."""
         def loop():
             from . import selfupdate
-            time.sleep(600)                                   # not while everything is starting
+            time.sleep(30)                                    # the banner needs an answer soon after start-up
+            if self.app.get("update_check", True):
+                self.update_check()
+            time.sleep(570)                                   # automatic installs wait a while longer: not while starting
             while True:
                 if self.app.get("update_check", True):
                     self.update_check()
@@ -1511,8 +1853,18 @@ class Controller:
         cfg = self.profile.transports["clearnet"]
         ok, detail = browser_support()
         active = cfg.browser == "on" or (cfg.browser == "auto" and ok)
-        return {"setting": cfg.browser, "available": ok, "detail": detail,
+        info = {"setting": cfg.browser, "available": ok, "detail": detail,
                 "active": bool(active and ok), "visible": cfg.browser_visible}
+        tr = getattr(self, "_browser_tr", None) if self.running else None
+        if tr is not None:                     # what is really running, not just the first browser found on disk
+            from .browser import browser_summary, describe_transport
+            now = describe_transport(tr)
+            if getattr(self, "_mine_skipped", "") and not now.get("note"):
+                now["note"] = f"your Firefox isn't used: {self._mine_skipped}"
+            info["now"] = now
+            info["summary"] = browser_summary(now)
+            info["active"] = bool(now["engines"])
+        return info
 
     def _tor_lane_transport(self, stop: threading.Event):
         """The Tor lane's browser: the real Tor Browser through this app's Tor, or None (the plain lane is used)."""
@@ -1534,10 +1886,27 @@ class Controller:
             on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
 
     def _clearnet_transport(self, stop: threading.Event):
+        """The clearnet lane's browser. With browser_engine "plugin", visits go through the Firefox
+        plugin (your real Firefox) and the usual browser is only the fallback for a visit the plugin
+        does not answer; anything else returns the usual browser directly."""
         cfg = self.profile.transports["clearnet"]
+        inner = self._browser_transport_inner(stop)
+        if cfg.browser_engine != "plugin" or inner is None:
+            return inner
+        from .plugin_transport import PluginTransport
+        self.log.info("browser", "Browser visits go through the Firefox plugin (your real Firefox); "
+                                 "Playwright is the fallback when the plugin is not connected.")
+        return PluginTransport(self, fallback=inner, stop_event=stop,
+                               on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
+
+    def _browser_transport_inner(self, stop: threading.Event):
+        cfg = self.profile.transports["clearnet"]
+        self._mine_skipped = ""
         if cfg.browser == "off":
             return None
-        if cfg.browser_engine == "mine":                 # your own Firefox, on a copy of your settings and add-ons
+        if cfg.browser_engine in ("mine", "plugin"):      # your own Firefox, on a copy of your settings and add-ons
+            # ("plugin" lands here too: the plugin is the visit path, and this — your Firefox, else the
+            # app's own browsers — is the fallback for a visit the plugin does not answer.)
             from . import realfirefox as RF
             ok, why = RF.support(cfg.firefox_path)
             if ok:
@@ -1550,6 +1919,7 @@ class Controller:
                     stop_event=stop, scale=lambda: self.profile.realtime_scale, cookie_hours=cfg.cookie_hours,
                     on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg),
                     alt_factory=lambda: self._own_browsers_transport(stop))
+            self._mine_skipped = why
             self.log.info("browser", f"Using the app's own browsers instead of your Firefox: {why}.")
             if why.startswith("the 'selenium' package") and not getattr(sys, "frozen", False):
                 self.installer.ensure("selenium", self._after_install)       # then your own Firefox can be used
@@ -1559,15 +1929,17 @@ class Controller:
         """The app's own Chromium/Firefox copies (a blank profile): the fallback when your Firefox can't be used."""
         cfg = self.profile.transports["clearnet"]
         info = self.browser_info()
-        if not info["active"]:
+        from .browser import BrowserTransport, MixedBrowserTransport, find_playwright_firefox
+        ff_only = (not info["active"] and info["detail"].startswith("No Chrome, Edge") and cfg.browser != "off"
+                   and bool(find_playwright_firefox()))
+        if not info["active"] and not ff_only:
             if info["detail"].startswith("No Chrome, Edge"):
                 self.installer.ensure("chromium", self._after_install)       # no browser at all: fetch Playwright's
             if cfg.browser == "on":
                 self.log.warn("browser", f"Real-browser mode is on but unavailable: {info['detail']}. "
-                                         "Using plain HTTP instead until a browser is installed.")
+                                         "Fetching pages without a browser (still HTTPS) instead until a browser is installed.")
             return None
-        from .browser import BrowserTransport, MixedBrowserTransport, find_playwright_firefox
-        mix = cfg.browser_engine in ("mix", "mine")
+        mix = cfg.browser_engine in ("mix", "mine", "plugin") and not ff_only
         engine = "chromium" if mix else self._browser_engine()
         import os as _os
         wayland = bool(_os.environ.get("WAYLAND_DISPLAY")) or _os.environ.get("XDG_SESSION_TYPE") == "wayland"
@@ -1579,10 +1951,16 @@ class Controller:
         def make(eng: str):
             return BrowserTransport(proxy=cfg.proxy, headless=not (cfg.browser_visible or offscreen),
                                     engine=eng, cookie_hours=cfg.cookie_hours, cookie_vary=cfg.cookie_vary,
-                                    offscreen=offscreen and not cfg.browser_visible, executable=info["detail"],
+                                    offscreen=offscreen and not cfg.browser_visible,
+                                    executable=None if ff_only else info["detail"],
                                     low_data=self.profile.extras.low_data,
                                     stop_event=stop, scale=lambda: self.profile.realtime_scale,
                                     on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
+        if ff_only:                                   # no Chromium-family browser here, but the app's Firefox is
+            from . import useragents as _ua1
+            _ua1.set_firefox_engine(True)
+            self.log.info("browser", "No Chrome, Edge or Chromium here: the noise browser is the app's own Firefox.")
+            return make("firefox")
         if not mix:
             from . import useragents as _ua0
             _ua0.set_firefox_engine(None)
@@ -1592,9 +1970,32 @@ class Controller:
         _ua.set_firefox_engine(ff is not None)          # Firefox leads when it is there; none claim it when it isn't
         if ff is None:
             self.installer.ensure("firefox", self._after_install)            # the mix wants a second browser: fetch it
-        self.log.info("browser", "Mixing browsers: Chromium" + (" and Firefox." if ff else
-                      " only for now (Firefox for the noise browser is being installed)."))
+        from .browser import chromium_name
+        self.log.info("browser", "Mixing the app's own browsers: Firefox and " + chromium_name(info["detail"]) + "." if ff else
+                      "The app's own browsers: " + chromium_name(info["detail"]) + " only for now (Firefox for the noise "
+                      "browser is being installed; it joins the mix when it is ready).")
+        # Which browser an identity gets follows its user agent (see MixedBrowserTransport):
+        # your own browser leads the mix because most identities draw your own user agent
+        # (useragents.UaChooser, 60–85% of them, re-drawn every run).
         return MixedBrowserTransport(make("chromium"), ff)
+
+    def _plain_transport(self, proxy=None):
+        """The plain lane: curl_cffi when it is installed, so the visit's TLS handshake and
+        HTTP/2 settings are a real browser's instead of Python's. When curl_cffi is not
+        installed there is no plain lane at all — page visits go through the browser lane
+        only, instead of going out with a handshake that gives them away. (Install it with
+        `pip install curl-cffi` and the plain lane comes back on the next start.)
+        `proxy` overrides the clearnet proxy — the packet shaper passes its local proxy URL
+        here when shaping is on, so the plain lane is shaped and still shakes hands like a
+        real browser; without it the profile's clearnet proxy is used."""
+        from .transports import curl_cffi_available
+        if not curl_cffi_available():
+            self.log.warn("browser", "The plain lane is off: it needs the 'curl-cffi' package to look like a "
+                                    "real browser, and it is not installed. Page visits go through the browser "
+                                    "lane only until it is installed (`pip install curl-cffi`).")
+            return None
+        from .transports import CurlCffiTransport
+        return CurlCffiTransport(proxy=proxy if proxy is not None else self.profile.transports["clearnet"].proxy)
 
     def _interest_share(self) -> float:
         ex = self.profile.extras
@@ -1656,10 +2057,10 @@ class Controller:
         return bool(self._thread and self._thread.is_alive())
 
     def start(self, reason: str = "you pressed Start") -> None:
-        with self._lock:
-            old = self._thread
-            old_is_dying = old is not None and old.is_alive() and self._stop.is_set()
-        if old_is_dying:
+        old = self._thread
+        if old is not None and old.is_alive() and self._stop.is_set():
+            # Wait outside the lock: stopping needs it to set the event, and the dashboard reads state through it
+            # too — holding it here would stall both for the whole wait.
             old.join(timeout=15)             # a run that is still shutting down: let it finish first
             if old.is_alive():
                 raise ConfigError("The previous run is still shutting down; try again in a moment.")
@@ -1687,10 +2088,14 @@ class Controller:
             self._start_feed_timer()
             self._learn_own_ua()
             browser_tr = self._clearnet_transport(self._stop)
+            self._browser_tr = browser_tr
+            if browser_tr is not None:
+                from .browser import browser_summary, describe_transport
+                self.log.info("browser", "Noise browser: " + browser_summary(describe_transport(browser_tr)))
             plain_tr = None
             if browser_tr is not None and prof.traffic.plain > 0:      # both kinds of clearnet noise
-                from .transports import ClearnetTransport
-                plain_tr = ClearnetTransport(proxy=prof.transports["clearnet"].proxy)
+                shaped_url = self._start_packet_shaper(prof)
+                plain_tr = self._plain_transport(proxy=shaped_url or prof.transports["clearnet"].proxy)
             from . import browser as _bw
             _bw.MULTI_TAB = bool(getattr(prof.extras, "multi_tab", True))
             lanes = build_lanes(prof, words, tor_gate=gate, clearnet_transport=browser_tr,
@@ -1711,8 +2116,10 @@ class Controller:
                                  queries=self._query_source(words), domains=self._domain_pool(_r),
                                  rate=self._planner(prof),
                                  dns_plan=self._fresh_dns_plan(),
+                                 guard=self._oracle_guard(),
                                  mix=True, side_streams=("dns", "packages", "files"))
             self.runner.on_tor_trouble = self._tor_trouble
+            self.runner.mix_hold_until = float(self.app.get("mix_hold_until", 0) or 0)
             if prev is not None:                  # request numbers keep counting across restarts
                 self.runner._hit_seq = prev._hit_seq
                 if not clearing:
@@ -1807,7 +2214,7 @@ class Controller:
                                      f"{shown or 'no setting had changed'}.")
             else:
                 self.log.warn("app", "Applied, but the running settings do not match the saved ones "
-                                     f"(running {st['running_fp']}, saved {st['saved']}). Press Stop, then Start.")
+                                     f"(running {st['running_fp']}, saved {st['saved']}). Press Stop: it starts again on them 3 seconds later.")
 
     # ── Panic: stop now, and (optionally) leave nothing behind ───────────────
     def panic(self, level: str = "soft") -> dict:
@@ -1819,6 +2226,8 @@ class Controller:
         if level not in ("soft", "medium", "hard"):
             raise ConfigError("panic level must be soft, medium or hard")
         done = []
+        from .keepalive import PAUSE_SECONDS
+        self.resume_at = time.time() + PAUSE_SECONDS + 5      # the wiping below can take a few seconds
         if self.running:
             self.stop()
             done.append("noise stopped")
@@ -1866,6 +2275,9 @@ class Controller:
                 done.append("relay data deleted (a new relay would get a new identity)")
             else:
                 done.append("relay data kept because the relay would not stop")
+        self.resume_at = time.time() + PAUSE_SECONDS
+        self._resume_later()
+        done.append(f"the noise starts again in {PAUSE_SECONDS} seconds (only quitting the app ends it)")
         self.log.info("app", f"Panic ({level}): " + ", ".join(done) + ".")
         return {"level": level, "done": done}
 
@@ -1960,34 +2372,234 @@ class Controller:
             except Exception as exc:
                 self.log.warn("browser", f"Could not restart after the install: {exc}")
 
+    def start_keepalive(self) -> None:
+        """Run the watchdog (keepalive.py) for as long as the app is open. Front ends call this once, via start_services."""
+        if self._keepalive_thread is not None and self._keepalive_thread.is_alive():
+            return
+        from .keepalive import TICK_SECONDS
+
+        def _loop() -> None:
+            while True:
+                time.sleep(TICK_SECONDS)
+                try:
+                    self._keepalive.tick()
+                except Exception as exc:
+                    self.log.warn("app", f"Keep-alive check failed: {exc!r}")
+        self._keepalive_thread = threading.Thread(target=_loop, daemon=True, name="keep-alive")
+        self._keepalive_thread.start()
+
+    def _resume_later(self) -> None:
+        """End the 3-second Stop or Pause you asked for (the watchdog does the same if this timer is missed)."""
+        from .keepalive import PAUSE_SECONDS
+        until = self.resume_at
+
+        def _go() -> None:
+            if self.resume_at != until or not self.wanted_running:
+                return                            # another Stop or Pause came in, or the app is quitting
+            self.resume_at = 0.0
+            try:
+                if not self.running:
+                    self.start(reason="your Stop is over (only quitting the app ends the noise)")
+                elif self.runner and self.runner.paused is True:
+                    self.runner.paused = False
+                    self.log.info("app", "Pause over: carrying on (only quitting the app ends the noise).")
+            except Exception as exc:
+                self.log.warn("app", f"Could not start the noise again: {exc}. The watchdog keeps trying.")
+        t = threading.Timer(PAUSE_SECONDS, _go)
+        t.daemon = True
+        t.start()
+
+    def user_stop(self) -> dict:
+        """The Stop button: a short break. The noise stops, then starts again by itself 3 seconds later.
+        Only quitting the app ends it."""
+        from .keepalive import PAUSE_SECONDS
+        self.wanted_running = True
+        self.resume_at = time.time() + PAUSE_SECONDS
+        self.stop()
+        self.log.info("app", f"Stopped for {PAUSE_SECONDS} seconds; it starts again by itself. "
+                             "Only quitting the app ends the noise.")
+        self._resume_later()
+        return {"note": f"Stopped for {PAUSE_SECONDS} seconds; it starts again by itself. Quit the app to end it."}
+
+    def user_pause(self, paused: bool = True) -> dict:
+        """The Pause button: 3 seconds, then it carries on by itself. Resume ends it at once."""
+        from .keepalive import PAUSE_SECONDS
+        if not paused:
+            self.resume_at = 0.0
+            self.pause(False)
+            return {"note": "Carrying on."}
+        self.resume_at = time.time() + PAUSE_SECONDS
+        self.pause(True)
+        self._resume_later()
+        return {"note": f"Paused for {PAUSE_SECONDS} seconds; it carries on by itself. Quit the app to end the noise."}
+
+    def keep_running(self) -> None:
+        """At launch: the noise is always wanted (Start is always pressed). If it cannot start yet, the watchdog keeps trying."""
+        self.wanted_running = True
+        try:
+            self.start(reason="the app opened")
+        except Exception as exc:
+            self.log.warn("app", f"Could not start the noise yet: {exc}. Trying again by itself.")
+
     def restart_for_keepalive(self) -> None:
         """Stop and start the noise again (the keep-alive watchdog's way of freeing a stuck run), staying 'wanted'."""
         self.stop()
         self.start(reason="it looked stuck (keep-alive)")
 
+    def tor_probe(self, ready_wait: float = 120.0) -> bool:
+        """Load one onion page through Tor right now (the keep-alive ladder's test page; it ignores the pacing and the
+        budgets). Always the Tor Project's own onion site — one fixed, well-run test page, so a failure means Tor
+        (or that site) is down, not that a random seed site happened to be offline that day. True if it answered;
+        onion-to-onion redirects are followed, anything that leaves the onion network is refused, the same as the
+        lane does."""
+        import urllib.parse as up
+
+        import requests
+
+        from .onion import is_banned_onion, is_onion_url
+        tm = self.tor
+        if tm is None:
+            return False
+        end = time.time() + ready_wait
+        while not tm.ready and time.time() < end:        # a restart is under way: wait for Tor
+            time.sleep(2)
+        if not tm.ready:
+            return False
+        proxies = {"http": f"socks5h://probe:{random.random():.12f}@{tm.socks_addr}",
+                   "https": f"socks5h://probe:{random.random():.12f}@{tm.socks_addr}"}
+        url = "http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/"   # the Tor Project's own onion site
+        try:
+            for _hop in range(4):
+                r = requests.get(url, proxies=proxies, timeout=45, allow_redirects=False)
+                if 300 <= r.status_code < 400 and r.headers.get("Location"):
+                    url = up.urljoin(url, r.headers["Location"])
+                    if not is_onion_url(url) or is_banned_onion(url):
+                        break                           # leaves the onion network: refused
+                    continue
+                if r.status_code < 400:
+                    self.log.info("tor", f"Tor Project test page loaded ({r.status_code}).")
+                    return True
+                break
+        except Exception as exc:
+            self.log.info("tor", f"Tor Project test page did not load: {str(exc)[:80]}")
+        return False
+
     def _tor_trouble(self, level: int) -> None:
         """Many onion visits failed in a row. Level 1: ask Tor for fresh circuits. Level 2: restart Tor, if this app runs it.
-        The noise itself carries on either way (a dead onion site is no reason to stop)."""
+        The noise itself carries on either way (a dead onion site is no reason to stop).
+
+        Every call here IS a troubleshooting step (deliberate per-visit identity rotation, e.g. torlane's own "new
+        identity" walk, never calls this) — so this is the one place that counts how often Tor actually needed help,
+        for the health picture and to decide whether bridges should be turned on."""
         t = self.tor
         if t is None:
             return
-        if level >= 2 and getattr(t, "mode", "") == "managed" and not getattr(t, "share_browser", False):
+        now = time.time()
+        last_err = ""
+        r = getattr(self, "runner", None)
+        if r is not None:
+            lane = next((ln for ln in getattr(r, "lanes", []) if ln.name == "tor"), None)
+            last_err = (getattr(lane, "last_error", None) or "") if lane else ""
+        managed_tor = getattr(t, "mode", "") == "managed"
+        h = core.tor_health(getattr(self, "_tor_fix_times", []), now, last_err, managed_tor,
+                            getattr(t, "bridge_mode", "off") == "off", getattr(t, "state", "ready") == "ready", level)
+        self._tor_fix_times, level = h["fixes"], h["level"]
+        if h["unhealthy"]:
+            self.log.warn("tor", "Tor's health looks bad: it has needed fixing "
+                                 f"{sum(1 for ts in h['fixes'] if now - ts < 600)} times in the last 10 "
+                                 "minutes (not counting any identity rotation done on purpose).")
+        if h["bridges"]:
+            self.log.warn("tor", "Switching on built-in bridges: direct connections keep failing"
+                                 + (" (can't reach introduction points)." if "introduction point" in last_err.lower() else "."))
+            t.configured_bridge_mode = t.bridge_mode = "obfs4"
+        managed = getattr(t, "mode", "") == "managed" and not getattr(t, "share_browser", False)
+        if level >= 3 and managed:
+            way = t.switch_way()
+            self.log.warn("tor", "Nothing else worked: Tor's saved state was deleted and it is starting again "
+                                 + ("connecting directly." if way == "off" else f"through its {way} bridges."))
+        elif level >= 2 and managed:
             self.log.warn("tor", "Onion visits keep failing: restarting Tor.")
             t.restart()
         else:
             self.log.warn("tor", "Many onion visits failed in a row: asking Tor for fresh circuits.")
             t.new_identity()
 
-    def stop(self, stop_tor: bool = False) -> None:
-        self.wanted_running = False
+    def export_troubleshooting_log(self, dest_dir: str | Path | None = None) -> Path:
+        """Write the in-memory app log (never stored on disk otherwise) to one timestamped text file, for sharing when
+        troubleshooting. Returns the exact path written. Delete it yourself when done (or call
+        delete_troubleshooting_log), since it holds a record of this session's activity."""
+        out_dir = Path(dest_dir) if dest_dir else (app_dir() / "troubleshooting")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / f"legalprivacy-log-{time.strftime('%Y%m%d-%H%M%S')}.txt"
+        lines = []
+        for e in self.log.since(0, min_level="debug", limit=100000):
+            ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(e["ts"]))
+            lines.append(f"{ts} [{e['level']}] {e['source']}: {e['message']}")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.log.info("app", f"Troubleshooting log written to {path}. Delete it yourself when you're done with it "
+                             "(or ask to delete it).")
+        return path
+
+    def delete_troubleshooting_log(self, path: str | Path) -> bool:
+        """Remove a file written by export_troubleshooting_log. Returns whether a file was actually removed."""
+        p = Path(path)
+        try:
+            p.unlink()
+            self.log.info("app", f"Deleted {p}.")
+            return True
+        except FileNotFoundError:
+            return False
+
+    def _start_packet_shaper(self, prof) -> str | None:
+        """Start the local shaping proxy when packet shaping is on, and return its URL for the
+        plain transport to use. Returns None when shaping is off or the proxy could not start —
+        a proxy that fails to start never stops the noise; the run continues unshaped and the
+        log says so (never fail silently). The mode and block size come from settings; the
+        gaps and pad randomness are drawn fresh for each run."""
+        cfg = prof.transports["clearnet"]
+        if not cfg.packet_shaping:
+            return None
+        self._stop_packet_shaper()  # never leave an earlier run's proxy behind
+        import random as _r
+        from .packetshaper import ShapingProfile, ShapingProxy
+        profile = ShapingProfile.for_session(_r.Random(), mode=cfg.packet_shaping_mode)
+        profile.block_bytes = cfg.packet_block_bytes
+        proxy = ShapingProxy(profile, upstream_proxy=cfg.proxy, port=cfg.packet_shaping_port,
+                             on_event=lambda lvl, msg: self.log.add(lvl, "app", msg))
+        try:
+            url = proxy.start()
+        except OSError as exc:
+            self.log.warn("app", "Packet shaping is on but the local shaping proxy could not start "
+                                 f"({exc}); the plain lane runs unshaped.")
+            return None
+        self._shaping_proxy = proxy
+        return url
+
+    def _stop_packet_shaper(self) -> None:
+        """Stop the shaping proxy, if one is running. Safe to call when none is."""
+        proxy = getattr(self, "_shaping_proxy", None)
+        self._shaping_proxy = None
+        if proxy is not None:
+            proxy.stop()
+
+    def stop(self, stop_tor: bool = False, quitting: bool = False) -> None:
+        """Stop the noise. Unless `quitting` (the app is closing), it stays wanted: the watchdog starts it again, so a
+        restart whose start half fails is never mistaken for an end."""
+        if quitting:
+            self.wanted_running = False
+            self.resume_at = 0.0
         self.accounts.stop()
         with self._lock:
             self._stop.set()
             t = self._thread
         if t:
-            t.join(timeout=8)
+            # Stopping waits for the visits in progress: the lanes together get 15 seconds to finish, then the
+            # transports close. Eight seconds gave up while the runner was still winding down, so the next start
+            # either waited again or failed as "still shutting down".
+            t.join(timeout=20)
             if t.is_alive():
                 self.log.warn("app", "The noise is taking a while to wind down; it will stop on its own.")
+        self._stop_packet_shaper()  # the plain lane's shaping proxy ends with the run
         self.log.info("app", "Stopped.")
         if stop_tor and self.tor:
             self.tor.stop()
@@ -2001,27 +2613,143 @@ class Controller:
             self.runner.paused = paused
             self.log.info("app", "Paused." if paused else "Resumed.")
 
-    def test_once(self) -> None:
-        """One immediate round (no pacing delay), for the 'Send one test hit' button."""
+    def test_once(self, lane: str = "clearnet") -> dict:
+        """One immediate visit (no pacing delay), for the "Send a test visit" buttons. Returns at once with
+        state "running"; test_state() then says what was visited and whether it worked (and, if not, why).
+        `lane` is "clearnet" or "tor": the visit uses only that lane, so each button tests the route it names
+        and never falls back to the other one."""
+        if lane not in ("clearnet", "tor"):
+            raise ConfigError(f"a test visit can only test clearnet or Tor, not {lane!r}")
+        lock = self.__dict__.setdefault("_test_lock", threading.Lock())
+        with lock:
+            cur = getattr(self, "_test", None) or {}
+            if cur.get("state") == "running" and time.time() - cur.get("started", 0) < TEST_VISIT_MAX_S:
+                word = {"tor": "Tor", "clearnet": "clearnet"}.get(cur.get("lane") or "", "")
+                note = (f"A {word} test visit is already on its way." if word else
+                        "A test visit is already on its way.")
+                return dict(cur, note=note)
+            self._test = {"state": "running", "id": int(cur.get("id", 0)) + 1, "started": time.time(),
+                          "lane": lane}
+            run_id = self._test["id"]
+
+        def finish(**out):
+            out = {"state": "done", "id": run_id, "started": self._test.get("started"), "at": time.time(), **out}
+            if not out.get("ok") and not out.get("why"):
+                out["why"] = "it did not work, and no reason was given"
+            self._test = out
+            what = out.get("url") or "nothing"
+            self.log.add("info" if out.get("ok") else "warn", "app",
+                         f"Test visit: {what} → " + ("worked" if out.get("ok") else f"failed ({out['why']})"))
+
         def _go():
-            if self.running and self.runner:
-                self.runner.run_once(wait=False)
-                return
-            prof = self.profile
-            words = load_wordlist(next((e.wordlist for e in prof.engines.values() if e.enabled and e.wordlist), None))
-            lanes = [l for l in build_lanes(prof, words) if l.name == "clearnet"] or build_lanes(prof, words)
-            import random as _r
-            r = Runner(profile=prof, lanes=lanes, wordlist=words, log=self.log, sleep_fn=lambda s: None,
-                       local_hour_fn=lambda: 12.0, queries=self._query_source(words),
-                       domains=self._domain_pool(_r),
-                       dns_plan=self._fresh_dns_plan())
+            rep: dict = {}
+            r = None
             try:
-                r.run_once(wait=False)
+                # A test visit always runs in its own throwaway runner with its own fresh browser, never on
+                # the noise runner's transports: a browser driver belongs to the thread that started it, and
+                # using the live lane's browser from this thread did not just fail the test visit — it broke
+                # the browser for the noise too, until the next start ("browser unavailable" everywhere).
+                prof = self.profile
+                words = load_wordlist(next((e.wordlist for e in prof.engines.values() if e.enabled and e.wordlist),
+                                           None))
+                browser_tr = None
+                if self.running and getattr(self, "_browser_tr", None) is not None:
+                    browser_tr = self._clearnet_transport(threading.Event())
+                lanes = [l for l in build_lanes(prof, words, clearnet_transport=browser_tr)
+                         if l.name == lane]
+                if not lanes:
+                    # No fallback to the other lane: a button that says clearnet must never test Tor, and
+                    # a button that says Tor must never test clearnet. Say which switch is off instead.
+                    if lane == "tor":
+                        tor = prof.transports.get("tor")
+                        why = ("Tor is off, so there is no Tor visit to send. Turn it on in the Tor tab."
+                               if not (tor and tor.enabled) else
+                               "Onion sites are off in the noise, so there is no Tor visit to send. Turn on "
+                               "“Include .onion sites in the noise” in the Tor tab.")
+                    else:
+                        why = ("Clearnet noise is off, so there is no clearnet visit to send. "
+                               "Turn it on in Settings.")
+                    finish(ok=False, why=why)
+                    return
+                import random as _r
+                r = Runner(profile=prof, lanes=lanes, wordlist=words, log=self.log, sleep_fn=lambda s: None,
+                           local_hour_fn=lambda: 12.0, queries=self._query_source(words),
+                           domains=self._domain_pool(_r), dns_plan=self._fresh_dns_plan(),
+                           guard=self._oracle_guard())
+                r.run_once(wait=False, report=rep)
             except MaxFailuresExceeded as exc:
                 self.log.error("scheduler", str(exc))
+                if not rep:
+                    finish(ok=False, why=f"nothing was sent: {exc}")
+                    return
+            except Exception as exc:                          # say what went wrong instead of failing silently
+                finish(ok=False, why=f"nothing was sent: {exc}" if not rep else str(exc),
+                       **{k: rep[k] for k in TEST_VISIT_FIELDS if k in rep})
+                return
             finally:
-                r.close()
+                if r is not None:
+                    try:
+                        r.close()
+                    except Exception:
+                        pass        # a close that fails must not leave the visit stuck on "running"
+            if not rep:
+                finish(ok=False, why="nothing was sent: every kind of noise has used today's allowance, is outside "
+                                     "your active hours or is resting for a while. Try again later.")
+                return
+            finish(ok=bool(rep.get("ok")), why=None if rep.get("ok") else failure_reason(rep),
+                   **{k: rep.get(k) for k in TEST_VISIT_FIELDS})
         threading.Thread(target=_go, daemon=True, name="legalprivacy-once").start()
+        return self.test_state()
+
+    def test_state(self) -> dict:
+        """The latest test visit: {state: idle | running | done, ok, url, lane, engine, status, why, latency_ms, at}."""
+        t = dict(getattr(self, "_test", None) or {"state": "idle"})
+        if t.get("state") == "running" and time.time() - t.get("started", 0) >= TEST_VISIT_MAX_S:
+            t.update(state="done", ok=False, why="no answer after 3 minutes; it may still show up in Requests")
+        return t
+
+    # ── Max traffic: one press for the most noise the settings allow, a second to go back ─────────────────
+    def max_traffic_status(self) -> dict:
+        mt = self.app.get("max_traffic") or {}
+        return {"on": bool(mt), "since": mt.get("since"), "was": mt.get("was")}
+
+    def set_max_traffic(self, on: bool | None = None) -> dict:
+        """Max traffic, like a car's Max A/C: the amount goes to the top of the slider (10), steady every hour, with
+        "Adjust to my rhythm" and "Your own activity" not holding it back. A second press puts back exactly what was
+        set before. The safety rails stay: daily budgets, the data cap, active hours, low-data mode, polite pacing and
+        the per-engine search limits all still apply, so it is the most noise the settings allow, not unlimited."""
+        cur = self.max_traffic_status()
+        on = (not cur["on"]) if on is None else bool(on)
+        if on == cur["on"]:
+            return dict(cur, note="Max traffic is already " + ("on." if on else "off."))
+        if on:
+            r, ex = self.profile.rate, self.profile.extras
+            was = {"rate": {"mode": r.mode, "level": float(r.level), "auto_correct": bool(r.auto_correct)},
+                   "extras": {"activity": ex.activity}}
+            self.app["max_traffic"] = {"since": time.time(), "was": was}
+            self.apply_config({"rate": dict(MAX_TRAFFIC_RATE), "extras": {"activity": "off"}})
+            self.log.info("app", "Max traffic on: the most noise your settings allow, steady, until you press it again.")
+        else:
+            was = (self.app.get("max_traffic") or {}).get("was") or {}
+            self.app.pop("max_traffic", None)
+            self.apply_config({"rate": dict(was.get("rate") or {}), "extras": dict(was.get("extras") or {})})
+            self.log.info("app", "Max traffic off: your own amount of noise is back.")
+        if self.running:
+            self.reapply()
+        out = self.max_traffic_status()
+        if on:
+            notes = []
+            if self.profile.extras.daily_data_mb:
+                notes.append(f"Your daily data cap ({self.profile.extras.daily_data_mb:g} MB) still applies.")
+            if self.profile.extras.active_hours:
+                notes.append("Your active hours still apply: outside them there is no noise.")
+            if getattr(self.profile.extras, "low_data", False):
+                notes.append("Low-data mode is on, so pages still skip images and video.")
+            if not self.running:
+                notes.append("The noise isn't running right now: it starts at this level when it does.")
+            if notes:
+                out["note"] = " ".join(notes)
+        return out
 
     # ── nudging the traffic mix ─────────────────────────────────────────────
     def mix_status(self) -> dict:
@@ -2043,46 +2771,45 @@ class Controller:
         tc = self.profile.traffic
         mix = self.mix_status()
         if what == "phones":
-            before_phones = tc.mobile_share
             raw = {"traffic": {"mobile_share": nudge_phones(tc.mobile_share, d)}}
         elif what in KINDS:
             if what == "onion" and not mix["tor"]:
                 raise ConfigError("Tor is off, so there are no .onion sites to nudge. Turn Tor on first.")
             kinds = KINDS if mix["tor"] else ("browser", "plain")
-            before_shares = {"browser": tc.browser, "plain": tc.plain, "onion": tc.onion}
-            new = nudge_shares(before_shares, what, d, kinds)
+            new = nudge_shares({"browser": tc.browser, "plain": tc.plain, "onion": tc.onion}, what, d, kinds)
             raw = {"traffic": new}
         else:
             raise ConfigError(f"traffic mix: unknown part '{what}'")
-        self.apply_config(raw)
-        after = self.mix_status()
-        # Detect "nothing changed" (hit the boundary)
-        nothing_changed = False
-        if what == "phones":
-            nothing_changed = self.profile.traffic.mobile_share == before_phones
-        else:
-            nothing_changed = all(
-                abs(self.profile.traffic.__dict__.get(k, 0) - before_shares.get(k, 0)) < 0.01
-                for k in before_shares
-            )
-        # Set hold so the scheduler doesn't drift the mix for ~2 hours after a manual nudge
-        self.app["mix_hold_until"] = time.time() + 7200
-        if self.runner is not None:
-            self.runner.mix_hold_until = self.app["mix_hold_until"]
+        before = dict(mix["shares"], phones=mix["phones"])
+        # The hourly pattern (drift, alternate) used to swamp a 10-point step, so a nudge often seemed to do nothing.
+        # Now the mix is held exactly as set for the next two hours, then the pattern carries on from it.
+        self.app["mix_hold_until"] = time.time() + MIX_HOLD_S
+        self.apply_config(raw)                       # saves the app settings too
         if self.running:
             self.reapply()
-        label = {"browser": "web pages in a real browser", "plain": "web pages over plain HTTP",
+            if self.runner is not None:
+                self.runner.mix_hold_until = self.app["mix_hold_until"]
+                self.runner._update_mix()
+        after = self.mix_status()
+        now = dict(after["shares"], phones=after["phones"])
+        label = {"browser": "web pages in a real browser", "plain": "web pages without a browser (still HTTPS)",
                  "onion": ".onion sites", "phones": "phones"}[what]
-        self.log.info("app", f"Traffic mix nudged {'up' if d > 0 else 'down'}: {label}. Now "
-                             + ", ".join(f"{k} {v:g}%" for k, v in after["shares"].items() if v or k == "browser")
-                             + f"; phones {after['phones']:g}%.")
-        note_parts = []
-        if nothing_changed:
-            note_parts.append("nothing changed")
-        bi = self.browser_info()
-        if not bi.get("active"):
-            note_parts.append("mix set, but it will only take effect without a browser when you press Start")
-        after["note"] = "; ".join(note_parts) if note_parts else ""
+        notes = []
+        if all(abs(now.get(k, 0) - before.get(k, 0)) < 0.05 for k in now):
+            notes.append(f"It is already at its {'top' if d > 0 else 'bottom'}, so nothing changed.")
+        if what in ("browser", "plain") and not self.browser_info()["active"]:
+            notes.append("No real browser is running here, so every web page is fetched without a browser (still over HTTPS) whatever this split "
+                         "says: it is saved and takes effect once a browser is available (Settings → Browser).")
+        if not self.running:
+            notes.append("Saved. It takes effect when you press Start.")
+        elif not notes:
+            notes.append("Applied now and held for two hours, then your traffic pattern carries on from it.")
+        after["note"] = " ".join(notes)
+        msg = (f"Traffic mix nudged {'up' if d > 0 else 'down'}: {label}. Now "
+               + ", ".join(f"{k} {v:g}%" for k, v in after["shares"].items() if v or k == "browser")
+               + f"; phones {after['phones']:g}%. {after['note']}")
+        (self.log.warn if len(notes) > 1 or "nothing changed" in after["note"] or "without a browser" in after["note"]
+         else self.log.info)("app", msg)
         return after
 
     # ── state / diagnostics ─────────────────────────────────────────────────
@@ -2094,9 +2821,13 @@ class Controller:
         return {
             "spray": self.spray.state(),
             "version": __version__, "first_run": self.first_run, "running": self.running,
+            "alarm": self._keepalive.alarm() if self.app.get("alarm", True) is not False else None,
+            "restarting": bool(self._keepalive.alarm()), "resume_in": max(0.0, self.resume_at - time.time()) if self.resume_at else 0,
             "upgrade": self.upgrade_pending,
+            "settings_version": self.app.get("settings_version", ""),   # the build that last saved these settings
             "paused": stats.get("paused", False), "uptime": stats.get("uptime", 0) if self.running else 0,
             "current": stats.get("current") if self.running else None,
+            "current_all": stats.get("current_all", []) if self.running else [],
             "log_epoch": getattr(self, "log_epoch", 0),
             "lanes": stats["lanes"], "app": self.app,
             "bytes_today": stats.get("bytes_today", 0) if self.running else 0,
@@ -2106,7 +2837,7 @@ class Controller:
             "tor": self.tor_state(), "log_last_id": self.log.last_id(),
             "builtin_onion_seeds": [{"name": n, "url": u} for n, u in BUILTIN_ONION_SEEDS],
             "config_path": self.profile_path,
-            "presets": PRESETS, "browser": self.browser_info(), "feeds": self.feeds.status(),
+            "presets": PRESETS, "tor_dns_ack": TOR_DNS_ACK, "browser": self.browser_info(), "feeds": self.feeds.status(),
             "feeds_refreshing": self.feeds.refreshing,
             "rate_info": [describe_rate(lv, self._search_share()) for lv in range(1, 11)],
             "hour_target": round(self.runner.hour_target) if self.runner and self.running else None,
@@ -2115,6 +2846,8 @@ class Controller:
             "settings": self.settings_status(),
             "accounts": self.accounts.status(),
             "mix": self.mix_status(),
+            "update": self.update_state(),
+            "max_traffic": self.max_traffic_status(),
         }
 
     def _search_share(self) -> float:
@@ -2126,6 +2859,75 @@ class Controller:
         if not self.runner:
             return []
         return [h for h in self.runner.hit_log if h["seq"] > after]
+
+    # ── browser plugin (Firefox first) ───────────────────────────────────────
+    def extension_enqueue(self, visit: dict) -> dict:
+        """Queue one visit for the browser plugin: {"url", "dwell_s", "actions"}.
+        The plugin polls /api/extension/next; the scheduler fills this queue in
+        place of driving Playwright when the plugin is connected (Phase 2)."""
+        url = str(visit.get("url") or "")
+        if not re.match(r"^https?://[^/]+", url):
+            raise ConfigError("a plugin visit needs a full http(s) address")
+        try:
+            dwell = float(visit.get("dwell_s") or 30)
+        except (TypeError, ValueError):
+            raise ConfigError("dwell_s must be a number of seconds") from None
+        dwell = min(max(dwell, 1.0), 600.0)
+        item = {"id": f"ext-{time.time_ns()}", "url": url, "dwell_s": dwell,
+                "actions": [a for a in (visit.get("actions") or ["scroll"]) if isinstance(a, str)][:8]}
+        self._extension_queue.put(item)
+        return {"ok": True, "id": item["id"], "queued": self._extension_queue.qsize()}
+
+    def extension_next(self) -> dict:
+        """The next visit waiting for the plugin, or {"visit": None} when the queue is empty.
+        Every poll — visit or not — proves the plugin is alive and listening."""
+        self._extension_last_poll = time.monotonic()
+        try:
+            return {"visit": self._extension_queue.get_nowait()}
+        except queue.Empty:
+            return {"visit": None}
+
+    def extension_connected(self, within_s: float = 15.0) -> bool:
+        """Has the plugin polled lately? It polls every few seconds, so silence means it is not there."""
+        return self._extension_last_poll is not None and time.monotonic() - self._extension_last_poll <= within_s
+
+    def extension_wait_report(self, visit_id: str, timeout_s: float) -> dict | None:
+        """Wait for the plugin's report on one visit; None when it never comes (the visit is then
+        handed to the fallback browser instead of being lost)."""
+        with self._extension_report_cond:
+            if not self._extension_report_cond.wait_for(
+                    lambda: visit_id in self._extension_reports_by_id, timeout=timeout_s):
+                return None
+            return self._extension_reports_by_id[visit_id]
+
+    def extension_report(self, report: dict) -> dict:
+        """What the plugin says after a visit: {"id", "ok", "loaded_ms", "final_url", "error",
+        "status", "bytes"} — status and bytes come from the page's own navigation timing."""
+        if not isinstance(report.get("id"), str) or not report["id"]:
+            raise ConfigError("a plugin report needs the visit id")
+        try:
+            status = int(report.get("status") or 0)
+        except (TypeError, ValueError):
+            status = 0
+        entry = {"id": report["id"], "ok": bool(report.get("ok")),
+                 "loaded_ms": int(report.get("loaded_ms") or 0),
+                 "final_url": str(report.get("final_url") or ""),
+                 "error": str(report.get("error") or "")[:300],
+                 "status": status if 100 <= status <= 599 else None,
+                 "bytes": max(0, int(report.get("bytes") or 0))}
+        self._extension_reports.append(entry)
+        del self._extension_reports[:-200]
+        with self._extension_report_cond:
+            self._extension_reports_by_id[entry["id"]] = entry
+            self._extension_report_cond.notify_all()
+        self.log.info("extension", f"plugin visit {entry['id']}: "
+                      + ("loaded" if entry["ok"] else f"failed ({entry['error'] or 'no reason given'})"))
+        return {"ok": True, "reports": len(self._extension_reports)}
+
+    def extension_state(self) -> dict:
+        """What the plugin queue holds and what it reported back lately."""
+        return {"queued": self._extension_queue.qsize(), "connected": self.extension_connected(),
+                "reports": self._extension_reports[-10:][::-1]}
 
     def browser_trace(self) -> dict:
         """Every address the noise browser's tabs showed recently, and what made each one change."""
@@ -2179,13 +2981,19 @@ class Controller:
             add("Recommended settings", "info", f"not checked ({exc})")
         try:
             import random as _r
-            from .fingerprint_audit import audit_identity
+            from . import fingerprint as _fp
+            from .fingerprint_audit import audit_identity, audit_window
             from .identity import make_identity
             rng, bad = _r.Random(0), []
             for k in range(300):
-                bad += audit_identity(make_identity(rng, k, []))
+                ident = make_identity(rng, k, [])
+                bad += audit_identity(ident)
+                if not ident.mobile:                # the window this identity would open, outer size
+                    w, h = _fp.window_size(_fp.seed_for(ident.id))
+                    bad += audit_window(ident, w, h)
             add("Identity consistency", "ok" if not bad else "warn",
-                "300 sample identities checked: user agent, platform, client hints and language all agree" if not bad
+                "300 sample identities checked: user agent, platform, client hints, language and window size "
+                "all agree" if not bad
                 else f"{len(bad)} contradictions in 300 sample identities, for example: {bad[0]}")
         except Exception as exc:
             add("Identity consistency", "info", f"not checked ({exc})")
@@ -2218,7 +3026,6 @@ class Controller:
             seeds_ok, bad = clean_seed_list(cfg.onion_seeds or [u for _, u in BUILTIN_ONION_SEEDS])
             add("Onion seeds", "ok" if not bad else "fail",
                 f"{len(seeds_ok)} valid v3 addresses" + (f"; {len(bad)} invalid" if bad else ""))
-            from . import tordns
             if cfg.bridge_mode == "off":
                 add("Tor bridges", "warn",
                     "Not using bridges. Strongly recommended: a bridge hides from your internet provider that you use Tor, "
@@ -2228,22 +3035,24 @@ class Controller:
             else:
                 add("Tor bridges", "ok", f"in use: {cfg.bridge_mode}" + (" (your own)" if cfg.bridge_mode == "custom" else " (built in)"))
             if not cfg.dns_port:
-                add("Tor DNS (ordinary sites)", "warn",
-                    "Off. Your own lookups for ordinary, non-onion sites go to your internet provider or router in the clear. "
-                    "Strongly recommended: turn on Tor DNS, then point this computer's DNS at it (Tor tab, DNS) and those "
-                    "lookups leave through Tor instead. Exit relays do the looking up, so it suits sites you would also open "
-                    "over Tor.",
-                    {"label": "Turn on Tor DNS", "config": {"transports": {"tor": {"dns_port": tordns.DEFAULT_PORT}}}})
+                add("Tor DNS (ordinary sites)", "ok",
+                    "Off, as it should be. To keep your own lookups from your internet provider, use encrypted DNS "
+                    "(DNS over HTTPS or over TLS) to a resolver you trust, in your browser or system settings. Tor DNS would "
+                    "hand them to Tor exit relays instead, slower and with strangers seeing every name.")
             else:
-                add("Tor DNS (ordinary sites)", "ok", f"on (local port {cfg.dns_port}); point your computer's DNS at it to use it")
+                add("Tor DNS (ordinary sites)", "warn",
+                    f"On (local port {cfg.dns_port}): any program pointed at it has its ordinary website names looked up by "
+                    "Tor exit relays, which see every name. Not recommended; encrypted DNS to a resolver you trust is better.",
+                    {"label": "Turn Tor DNS off", "config": {"transports": {"tor": {"dns_port": 0, "dns_lan": False}}}})
             if port_open("127.0.0.1", 9150) or port_open("127.0.0.1", 9050):
                 add("Other Tor on this PC", "info",
                     "A system Tor/Tor Browser is running. legalPrivacy's own Tor uses different ports and won't touch it.")
         if self.profile.dns.mode == "system":
             add("DNS noise", "warn",
-                "All DNS noise uses your normal resolver, so it cannot show how your lookups look to a second provider. "
-                "Mix (the default) also uses the secure resolvers.",
-                {"label": "Use Mix", "config": {"dns": {"mode": "mix"}}})
+                "All DNS noise uses your normal resolver — the same one that sees your real browsing — so it cannot "
+                "show how your lookups look to a second provider, and the noise tells that resolver what you are "
+                "interested in. Secure (the default) uses only the secure resolvers.",
+                {"label": "Use Secure", "config": {"dns": {"mode": "secure"}}})
         add("Your own DNS", "info",
             "legalPrivacy cannot change how this computer looks names up. To keep your own lookups private from your internet "
             "provider, turn on encrypted DNS (DNS over HTTPS or TLS) in your browser's privacy settings or in your system's "
@@ -2252,7 +3061,7 @@ class Controller:
         add("Real browser", "ok" if bi["active"] else ("warn" if bi["setting"] != "off" else "info"),
             (f"in use: {bi['detail']}" if bi["active"] else
              "turned off in Settings" if bi["setting"] == "off" else
-             f"not available — {bi['detail']}. Plain HTTP is used, which looks far less human."))
+             f"not available — {bi['detail']}. Pages are fetched without a browser (still HTTPS), which looks far less human."))
         for f in self.feeds.status():
             st = "ok" if f["count"] and not f["stale"] else ("warn" if f["error"] or not f["count"] else "info")
             add(f"Source: {f['name']}", st, f"{f['count']:,} items" + (" (stale)" if f["stale"] and f["count"] else "")

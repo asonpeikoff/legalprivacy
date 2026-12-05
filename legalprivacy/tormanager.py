@@ -30,6 +30,7 @@ from typing import Any
 from .config import BANNED_RELAYS, valid_bridge_line
 from .events import EventLog
 from .paths import tor_dir
+from . import core_logic as core
 from . import tordns
 from .torcontrol import TorControl, TorControlError, split_hostport
 
@@ -144,10 +145,20 @@ def _torrc_quote(path: Path) -> str:
 
 
 # ── bridges vs. the avoid list ───────────────────────────────────────────────
-# Snowflake, meek and conjure bridge lines carry a placeholder address from TEST-NET-1: the real connection goes to a broker
+# Snowflake, meek and conjure bridge lines carry a transport-only address from TEST-NET-1: the real connection goes to a broker
 # or a CDN, never to that address. Tor's GeoIP has no country for it, so with any {country} in ExcludeNodes Tor's default
 # (GeoIPExcludeUnknown auto) refuses those bridges outright: "Not using bridge at [scrubbed]: it is in ExcludeNodes".
-PLACEHOLDER_NETS = (ipaddress.ip_network("192.0.2.0/24"), ipaddress.ip_network("2001:db8::/32"))   # webtunnel uses the IPv6 one
+TRANSPORT_ONLY_NETS = (ipaddress.ip_network("192.0.2.0/24"), ipaddress.ip_network("2001:db8::/32"))   # webtunnel uses the IPv6 one
+_TRANSPORT_ONLY_IN_TEXT = re.compile(r"\[?(?:192\.0\.2\.\d{1,3}|2001:db8:[0-9A-Fa-f:]*)\]?:\d+")
+
+
+def _name_transport_only(line: str, mode: str) -> str:
+    """Tor logs a snowflake/meek bridge by its reserved-range address, which is no real server and only confuses
+    ("what is 192.0.2.18:80?"). Say what it is instead."""
+    what = f"the built-in {mode} bridge" if mode in ("snowflake", "meek", "obfs4") else "a built-in bridge"
+    return _TRANSPORT_ONLY_IN_TEXT.sub(f"{what} (its helper program makes the real connection)", line)
+
+
 _BRIDGE_ADDR = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*\s+)?(\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:.]+\]):\d+(?:\s+([0-9A-Fa-f]{40}))?")
 _geoip_cache: dict[str, tuple[list[int], list[tuple[int, str]]]] = {}
 
@@ -192,7 +203,7 @@ def bridge_refusal(line: str, countries: set[str], nets: list, fingerprints: set
         addr = ipaddress.ip_address(ip)
     except ValueError:
         return "bad address"
-    if any(addr.version == p.version and addr in p for p in PLACEHOLDER_NETS):
+    if any(addr.version == p.version and addr in p for p in TRANSPORT_ONLY_NETS):
         return None                                   # Snowflake/meek/webtunnel: not a real address, nothing to geolocate
     for n in nets:
         if addr.version == n.version and addr in n:
@@ -324,6 +335,22 @@ class TorManager:
             time.sleep(0.5)
             self.start()
         threading.Thread(target=_r, daemon=True, name="tor-restart").start()
+
+    def switch_way(self) -> str:
+        """Last resort before an alarm: stop Tor, delete its saved state, and start it again by the next way of connecting
+        (direct, then each built-in bridge type, then your own bridges). Returns the way chosen ("off" means direct)."""
+        ladder = self.ladder()
+        cur = self.bridge_mode
+        mode = core.next_way(ladder, cur)
+
+        def _r():
+            self.stop()
+            self._wipe_state()
+            self.bridge_mode = mode
+            time.sleep(0.5)
+            self.start()
+        threading.Thread(target=_r, daemon=True, name="tor-switch-way").start()
+        return mode
 
     def new_identity(self) -> bool:
         """SIGNAL NEWNYM: fresh circuits for new connections."""
@@ -542,9 +569,12 @@ class TorManager:
         if excl:                                  # relays you don't trust: Tor avoids them for every hop, bridges included
             lines += ["ExcludeNodes " + ",".join(excl), "StrictNodes 1"]
             if countries:
-                # Tor's default (GeoIPExcludeUnknown auto) would also refuse every address it cannot place in a country, which
-                # is exactly the placeholder address Snowflake and meek bridges use, so they could never connect. Unknown-country
-                # RELAYS stay excluded: they are listed one by one above (from Tor's public relay list, see geoban.py).
+                # Unknown-address policy, in one place: Tor's default (GeoIPExcludeUnknown auto) would also refuse every
+                # address it cannot place in a country, which is exactly the transport-only address Snowflake and meek bridges
+                # use, so they could never connect — hence 0 here. Unknown-country RELAYS stay excluded anyway: they are
+                # listed one by one above, by fingerprint, from Tor's public relay list (see geoban.py), so opening the
+                # door for bridge addresses does not open it for relays nobody can place. There is no setting for this:
+                # it follows from "a country is in the avoid list", and the fingerprint list is what makes it safe.
                 lines.append("GeoIPExcludeUnknown 0")
             self.log.info("tor", f"Avoiding {len(excl)} relay(s)/countries/ranges at every hop ({len(BANNED_RELAYS)} banned "
                                  "for good) (strictly, always).")
@@ -669,19 +699,10 @@ class TorManager:
     _CHECK_SECS = 5            # watchdog poll interval (lower in tests)
 
     def ladder(self) -> list[str]:
-        """Ways to connect, in order: what you chose, then direct, then each built-in bridge type, then your own bridges.
-        A way whose bridges the avoid list rules out entirely is skipped. The avoid list is never part of what changes."""
-        order = [self.configured_bridge_mode]
-        if self.bridge_auto:
-            order += ["off", "obfs4", "snowflake", "meek", "custom"]
-        out = []
-        for m in order:
-            if m in out or (m == "custom" and not self.bridges):
-                continue
-            if m != "off" and not self.usable_bridges(m):
-                continue
-            out.append(m)
-        return out or ["off"]
+        """Ways to connect, in order (rules in core_logic.way_ladder). A way whose bridges the avoid list rules out
+        entirely is skipped. The avoid list is never part of what changes."""
+        usable = {m: bool(self.usable_bridges(m)) for m in ("obfs4", "snowflake", "meek", "custom")}
+        return core.way_ladder(self.configured_bridge_mode, bool(self.bridge_auto), bool(self.bridges), usable)
 
     def _watchdog(self, started: float) -> None:
         """Watches one start end-to-end: stuck during bootstrap, then degraded once ready."""
@@ -724,10 +745,11 @@ class TorManager:
 
             if self.bootstrap_pct > last_pct:
                 last_pct, last_move = self.bootstrap_pct, now
-            refused = self._refused_since and now - self._refused_since > self.REFUSED_SECS and self.bootstrap_pct < 10
-            if now - last_move > self.STALL_SECS or refused:
-                why = ("every bridge was refused by the avoid list" if refused
-                       else f"no progress for {int(now - last_move)} s at {self.bootstrap_pct}%")
+            why = core.stuck(self.state, now - last_move,
+                             (now - self._refused_since) if self._refused_since else None, self.bootstrap_pct)
+            if why is not None:
+                if why == "no progress":
+                    why = f"no progress for {int(now - last_move)} s at {self.bootstrap_pct}%"
                 self._recover(why, started)
                 return
 
@@ -739,11 +761,9 @@ class TorManager:
                 return
             self._recovering = started or self.started_at
             ladder = self.ladder()
-            self._attempt += 1
-            delay = self.RETRY_DELAY
-            if self._attempt >= len(ladder):
-                self._attempt, self._rounds = 0, self._rounds + 1
-                delay = min(30 * 2 ** (self._rounds - 1), self.MAX_BACKOFF)
+            self._attempt, self._rounds, delay, wipe = core.recover_step(self._attempt, self._rounds, len(ladder),
+                                                                         self.RETRY_DELAY, self.MAX_BACKOFF)
+            if wipe:
                 self._wipe_next = True
             mode = ladder[self._attempt]
         how = "directly" if mode == "off" else f"with the {'saved' if mode == 'custom' else 'built-in ' + mode} bridges"
@@ -811,6 +831,7 @@ class TorManager:
                     self.log.warn("tor", line + "  (A bridge is on the avoid list, so Tor skips it. Further repeats of this "
                                                 "line are hidden; the app moves on to other bridges if none can be used.)")
                 continue                         # Tor repeats it every second for as long as it runs: once is enough
+            line = _name_transport_only(line, self.bridge_mode)
             level = "warn" if "[warn]" in line else "error" if "[err]" in line else "info"
             if "[debug]" in line or "[info]" in line:
                 level = "debug"
@@ -930,13 +951,21 @@ class TorManager:
                 self.bootstrap_summary = s.group(1)
             if self.bootstrap_pct >= 100 and self.state == "bootstrapping":
                 self.state = "ready"
-        circs = c.circuits()
-        self.stats.update({
-            "read": int(c.getinfo("traffic/read") or 0),
-            "written": int(c.getinfo("traffic/written") or 0),
-            "circuits": circs,
-            "circuits_built": sum(1 for x in circs if x["status"] == "BUILT"),
-        })
+        try:
+            circs: list[dict] | None = c.circuits()
+        except TorControlError:                 # a filtered control port (Whonix's onion-grater) may refuse circuit-status
+            circs = None
+        stats: dict[str, Any] = {
+            "circuits": circs or [],
+            # None, not 0, when Tor would not say: "0 built" next to a Tor that has a dozen was wrong
+            "circuits_built": None if circs is None else sum(1 for x in circs if x["status"].upper() == "BUILT"),
+        }
+        for k in ("read", "written"):
+            try:
+                stats[k] = int(c.getinfo(f"traffic/{k}") or 0)
+            except (TorControlError, ValueError):
+                pass
+        self.stats.update(stats)
         self.stats.pop("control_error", None)
         if self.effective_bridges():
             try:
@@ -962,9 +991,9 @@ class TorManager:
             if line:
                 transport = line.split()[0] if re.match(r"[A-Za-z_]", line) else "vanilla"
                 addr = line.split()[1] if transport != "vanilla" else line.split()[0]
-                placeholder = addr.startswith(("192.0.2.", "[2001:db8:"))
-                return {"transport": transport, "address": None if placeholder else addr, "fingerprint": fp,
-                        "country": None if placeholder else geoip_country(addr.rsplit(":", 1)[0], self._bundle_data() / "geoip")}
+                transport_only = addr.startswith(("192.0.2.", "[2001:db8:"))
+                return {"transport": transport, "address": None if transport_only else addr, "fingerprint": fp,
+                        "country": None if transport_only else geoip_country(addr.rsplit(":", 1)[0], self._bundle_data() / "geoip")}
         return None
 
     # -- installer ---------------------------------------------------------
@@ -1083,20 +1112,63 @@ class TorManager:
             raise RuntimeError(f"No published checksum for {fname}; refusing to install")
         self.log.info("tor", f"Downloading {fname} (Tor Browser release {ver})…")
         dest = tor_dir() / fname
+        dl_url = f"{DIST_BASE}{ver}/{fname}"
         h = hashlib.sha256()
-        req = urllib.request.Request(f"{DIST_BASE}{ver}/{fname}", headers={"User-Agent": "legalPrivacy-installer"})
-        with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as out:   # nosec
-            total = int(r.headers.get("Content-Length") or 0)
-            got = 0
-            while True:
-                chunk = r.read(65536)
-                if not chunk:
-                    break
-                out.write(chunk)
-                h.update(chunk)
-                got += len(chunk)
-                if total:
-                    self.install_progress = 0.05 + 0.85 * got / total
+        got = 0
+        total = 0
+        attempt = 0
+        while True:
+            # The folder and the half-downloaded file may not survive between attempts — a restart, a
+            # concurrent copy, a move of the settings folder. Never resume from bytes that are not on
+            # disk any more: a Range request for bytes the file does not hold downloads the tail onto an
+            # empty file, and opening the file at all fails when its folder is gone (that is the
+            # "[Errno 2] No such file or directory ... got 5505024 of 33776202 bytes" failure seen live:
+            # the first attempt stalled halfway, and every retry then died opening the file).
+            tor_dir()
+            if got:
+                try:
+                    have = dest.stat().st_size
+                except OSError:
+                    have = -1
+                if have != got:
+                    self.log.warn("tor", f"The half-downloaded Tor ({got} bytes) is gone; starting the download over.")
+                    got = 0
+                    h = hashlib.sha256()
+                    dest.unlink(missing_ok=True)
+            headers = {"User-Agent": "legalPrivacy-installer"}
+            if got:
+                headers["Range"] = f"bytes={got}-"
+            req = urllib.request.Request(dl_url, headers=headers)
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:   # nosec - fixed https host
+                    if got and r.status != 206:
+                        # server ignored our Range request; start over
+                        got = 0
+                        h = hashlib.sha256()
+                        dest.unlink(missing_ok=True)
+                    if not total:
+                        cl = int(r.headers.get("Content-Length") or 0)
+                        total = cl + got if (got and r.status == 206) else cl
+                    mode = "ab" if got else "wb"
+                    with open(dest, mode) as out:
+                        while True:
+                            chunk = r.read(65536)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            h.update(chunk)
+                            got += len(chunk)
+                            if total:
+                                self.install_progress = 0.05 + 0.85 * got / total
+                break
+            except (OSError, TimeoutError) as exc:
+                attempt += 1
+                if attempt >= 6:
+                    raise RuntimeError(f"Download of {fname} kept failing ({exc}); "
+                                        f"got {got} of {total or 'unknown'} bytes") from exc
+                self.log.warn("tor", f"Download interrupted ({exc}); resuming from {got} bytes "
+                                      f"(attempt {attempt}/5)…")
+                time.sleep(min(2 ** attempt, 30))
         if h.hexdigest() != want:
             dest.unlink(missing_ok=True)
             raise RuntimeError("Checksum mismatch — download discarded (expected "

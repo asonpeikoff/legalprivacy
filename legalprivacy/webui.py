@@ -484,13 +484,14 @@ UPGRADE_ANSWER_WAIT = 180      # seconds: with nobody answering the after-update
 def start_services(ctl) -> None:
     """Background pieces every front end needs once the dashboard server is up."""
     ctl._start_feed_timer()
+    ctl.start_keepalive()                 # the noise never stops while the app is open (keepalive.py)
     if ctl.app.get("observe", True):
         ctl.observer.start()              # Proof tab: local connection counts, never leaves this computer
     if getattr(ctl, "upgrade_pending", None):
         # After an update: the noise, Tor and the relay wait for "keep or reset", so they start on the settings you
         # choose. With no answer (no window open, as under a service) the new defaults are used, then everything starts.
         ctl._deferred_start = lambda: _start_rest(ctl)
-        t = threading.Timer(UPGRADE_ANSWER_WAIT, lambda: ctl.resolve_upgrade(True, " (no answer, settings kept)"))
+        t = threading.Timer(UPGRADE_ANSWER_WAIT, lambda: ctl.resolve_upgrade(False, " (no answer)"))
         t.daemon = True
         t.start()
         ctl.log.info("app", f"Updated from {ctl.upgrade_pending['from']} to {ctl.upgrade_pending['to']}: keep your settings, "

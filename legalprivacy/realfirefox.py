@@ -141,8 +141,18 @@ def _copy_bookmarks(src: Path, dst: Path) -> None:
         s.close()
 
 
+# Prefs the noise browser gets on top of your settings: no prefetching DNS or pages for links on a
+# noise page, no speculative connects to address-bar suggestions. A noise page's links are not
+# yours to look up. Your real profile is never touched — these go into the copy's user.js only.
+NOISE_PREFS = {"network.dns.disablePrefetch": True, "network.prefetch-next": False,
+               "network.http.speculative-parallel-limit": 0, "network.predictor.enabled": False,
+               "browser.urlbar.speculativeConnect.enabled": False}
+
+
 def copy_profile(src: Path, dst: Path) -> list[str]:
-    """Copy the parts of a Firefox profile that make the browser look like yours. Returns what was copied."""
+    """Copy the parts of a Firefox profile that make the browser look like yours. Returns what was copied.
+    The copy also gets the noise prefs (see NOISE_PREFS) appended to its user.js, so the noise browser
+    never prefetches a host you did not choose to visit."""
     dst.mkdir(parents=True, exist_ok=True)
     done = []
     for name in COPY_FILES:
@@ -159,6 +169,12 @@ def copy_profile(src: Path, dst: Path) -> list[str]:
         _copy_bookmarks(src / "places.sqlite", dst / "places.sqlite")
         if (dst / "places.sqlite").exists():
             done.append("bookmarks")
+    try:
+        with open(dst / "user.js", "a", encoding="utf-8") as fh:
+            for k, v in NOISE_PREFS.items():
+                fh.write(f'\nuser_pref("{k}", {str(v).lower()});')
+    except OSError:
+        pass
     return done
 
 
@@ -238,6 +254,7 @@ class RealFirefoxTransport:
         self._factory = driver_factory
         self._alt_factory, self._alt = alt_factory, None       # the app's own browser, if yours can't be started
         self._other = None       # the app's own browsers for identities that are not "you" (another UA, a phone)
+        self.start_error = ""    # why your Firefox could not be started, if it couldn't
 
     # ── lifecycle ──────────────────────────────────────────────────────────
     def _ensure(self) -> None:
@@ -253,6 +270,8 @@ class RealFirefoxTransport:
             opts = Options()
             opts.binary_location = self.firefox
             opts.add_argument("--no-remote")          # no desktop-bus "remote" listener (it complains when stopped)
+            opts.set_preference("dom.webdriver.enabled", False)   # a site must not see that this browser is driven;
+                                                                  # Marionette control does not depend on this flag
             if self.headless:
                 opts.add_argument("-headless")
             opts.profile = webdriver.FirefoxProfile(str(self._copy))
@@ -271,6 +290,18 @@ class RealFirefoxTransport:
             self.user_agent = None
         self.on_event("info", f"Your Firefox started on a private copy of your profile ({', '.join(done) or 'no settings found'}). "
                               f"Logins, cookies and history were not copied.")
+
+    def describe(self) -> dict:
+        """Your Firefox, plus the app's own browsers when they are in play (another identity, or your Firefox failed)."""
+        from .browser import describe_transport
+        if self._alt is not None:
+            alt = describe_transport(self._alt)
+            return {"engines": alt["engines"], "hidden": alt["hidden"],
+                    "note": f"your Firefox could not be started ({self.start_error or 'unknown reason'})"}
+        engines = ["your own Firefox"]
+        if self._other is not None:
+            engines += describe_transport(self._other)["engines"]
+        return {"engines": engines, "hidden": bool(self.headless), "note": ""}
 
     def close(self) -> None:
         if self._alt is not None and hasattr(self._alt, "close"):
@@ -334,6 +365,7 @@ class RealFirefoxTransport:
             self._ensure()
         except Exception as exc:
             reason = str(exc).splitlines()[0][:150] if str(exc) else repr(exc)
+            self.start_error = reason
             if self._alt_factory is not None:                    # don't fail forever: use the app's own browser
                 self.on_event("warn", f"Your Firefox could not be started ({reason}). Using the app's own browsers instead.")
                 self._alt = self._alt_factory()
@@ -365,7 +397,16 @@ class RealFirefoxTransport:
             res.load_ms, res.final_url = load_ms, d.current_url
             res.on_page_s = float(stats.get("seconds", 0) or 0)
             res.bytes = len(html)
-            res.detail = "your Firefox" + (", clicked a result" if clicked else "")
+            parts = ["your Firefox " + ("click" if clicked else "address") + " 🖥",
+                     f"{stats.get('scrolls', 0)} scrolls", f"{int(float(stats.get('depth', 0) or 0) * 100)}% depth",
+                     f"{float(stats.get('seconds', 0) or 0):.0f}s on page"]
+            if stats.get("serp"):
+                parts.insert(1, f"results: {stats['serp']}")
+            if stats.get("back_scrolls"):
+                parts.append(f"{stats['back_scrolls']} scroll-back")
+            if stats.get("selections"):
+                parts.append(f"{stats['selections']} text selected")
+            res.detail = ", ".join(parts)                 # the same behaviour notes the app's own browsers give
             res.login_wall = res.foreign = False
             return res
         except Exception as exc:

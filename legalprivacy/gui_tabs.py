@@ -1,4 +1,4 @@
-"""Dashboard, Activity, Live Log, Tor and Proof tabs of the native app. Each tab reads what it shows from the
+"""Dashboard, Requests, App log, Tor and Proof tabs of the native app. Each tab reads what it shows from the
 state the app polls (`update_state`), reports edits with `app.edited()` and never blocks: slow work goes
 through `app.work(...)`."""
 from __future__ import annotations
@@ -62,6 +62,42 @@ class DashboardTab(Tab):
         ttk.Label(head, textvariable=self.state_var, style="H1.TLabel").grid(row=0, column=0, sticky="w")
         self.now = Banner(head, L.now_text(None), "off", host=head)
         self.now.grid(row=0, column=1, sticky="ew", padx=(16, 0))
+        # A newer version: shown only while one exists (the check runs at start-up and every six hours)
+        self.upd_banner = Banner(head, "", "warn", host=head)
+        self.upd_banner.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.upd_banner.grid_remove()
+        qa = ttk.Frame(head)
+        qa.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.quick = qa
+        self.b_max = app.btn(qa, "Max traffic", "bolt", "secondary", self.toggle_max,
+                             "One press: the most noise your settings allow, steady every hour. Press again to go back "
+                             "to your own settings.")
+        self.b_max.pack(side="left", padx=(0, 6))
+        self._max_on: bool | None = None
+        self._max_pressed = 0.0
+        self.test_banner = Banner(head, "", "info", host=head)
+        self.test_banner.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.test_banner.grid_remove()
+        self._test_id = 0
+        self.max_banner = Banner(head, "", "warn", host=head)
+        self.max_banner.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.max_banner.grid_remove()
+        self.b_test = app.btn(qa, "Send a test visit (clearnet)", "play", "secondary", lambda: self.test_hit("clearnet"),
+                              "Sends one clearnet noise request right now and says here whether it worked (and why not). "
+                              "It is listed in Requests too.")
+        self.b_test.pack(side="left", padx=(0, 6))
+        self.b_test_tor = app.btn(qa, "Send a test visit (Tor)", "play", "secondary", lambda: self.test_hit("tor"),
+                                  "Sends one onion noise request through Tor right now and says here whether it worked "
+                                  "(and why not). It is listed in Requests too.")
+        self.b_test_tor.pack(side="left", padx=(0, 6))
+        self.b_upd = app.btn(qa, "Check for updates", "refresh", "secondary", self.check_updates,
+                             "Asks GitHub whether a newer legalPrivacy is out. Sends nothing about you and installs nothing.")
+        self.b_upd.pack(side="left")
+        self.b_upd_install = app.btn(qa, "Install and restart", None, "primary", self.install_update,
+                                     "Downloads the newer version, checks it, swaps it in and restarts on it.")
+        self.upd_var = tk.StringVar(value="")
+        self._upd_at = 0.0
+        ttk.Label(qa, textvariable=self.upd_var, style="Muted.TLabel").pack(side="left", padx=(10, 0))
 
         kp = ttk.Frame(f)
         kp.grid(row=1, column=0, sticky="ew")
@@ -69,19 +105,18 @@ class DashboardTab(Tab):
             Kpi(kp, app, t) for t in ("Hits today", "Failures", "Running for", "Last hit", "Data today"))
         grid_cards(kp, [self.k_hits, self.k_fail, self.k_up, self.k_last, self.k_data], 5)
 
-        sc = Card(f, app, "Hits per minute (last 30 minutes)", "act")
+        sc = Card(f, app, "Hits per minute, last 30 minutes", "act")
         sc.grid(row=2, column=0, sticky="ew", pady=(0, GAP))
         self.spark = Sparkline(sc.body, app)
         self.spark.pack(fill="x")
 
         lc = Card(f, app, "Lanes", "list", help="Each lane is one kind of noise with its own daily budgets.")
         lc.grid(row=3, column=0, sticky="ew", pady=(0, GAP))
-        app.btn(lc.actions, "Send one test hit", "play", "secondary", self.test_hit,
-                "Fires a single noise request immediately and shows it in Activity.").pack()
+
         cols = ("lane", "does", "hits", "fails", "budget", "problem")
         self.tree = ttk.Treeview(lc.body, columns=cols, show="headings", height=3, selectmode="none")
         for c, t, w in (("lane", "Lane", 120), ("does", "What it does", 200), ("hits", "Hits", 60), ("fails", "Failed", 60),
-                        ("budget", "Today (done / allowed)", 300), ("problem", "Last problem", 160)):
+                        ("budget", "Today (done / allowed)", 300), ("problem", "Last result / last error", 360)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=w, anchor="e" if c in ("hits", "fails") else "w", stretch=c in ("budget", "problem"))
         self.tree.pack(fill="x")
@@ -236,8 +271,114 @@ class DashboardTab(Tab):
         self.rand_msg.configure(text=F.rand_text(v))
         self.app.edited()
 
-    def test_hit(self) -> None:
-        self.app.work(self.app.ctl.test_once, done=lambda _r: self.app.flash("Sent one test hit; see Activity."))
+    def toggle_max(self) -> None:
+        self.b_max.state(["disabled"])
+        self._max_pressed = time.time()
+        want = not bool(self._max_on)
+
+        def done(m):
+            self.b_max.state(["!disabled"])
+            self._show_max(m)
+            self.app.flash(m.get("note") or ("Max traffic on." if m.get("on") else "Back to your own settings."), 8000)
+
+        def error(exc):
+            self.b_max.state(["!disabled"])
+            self.app.error("Could not change Max traffic", exc)
+        self.app.work(lambda: self.app.ctl.set_max_traffic(want), done=done, error=error)
+
+    def _show_max(self, m: dict | None) -> None:
+        on = bool((m or {}).get("on"))
+        if on == self._max_on:
+            return
+        self._max_on = on
+        self.b_max.configure(text="Max traffic: ON" if on else "Max traffic",
+                             style="Primary.TButton" if on else "TButton")
+        if on:
+            self.max_banner.configure(text=L.max_traffic_text(m))
+            self.max_banner.grid()
+        else:
+            self.max_banner.grid_remove()
+
+    def check_updates(self) -> None:
+        self.b_upd.state(["disabled"])
+        self.upd_var.set("Checking GitHub…")
+
+        def done(u):
+            self.b_upd.state(["!disabled"])
+            self._upd_at = max(self._upd_at, float(u.get("at") or time.time()))
+            self._show_update(u)
+
+        def error(exc):
+            self.b_upd.state(["!disabled"])
+            self.upd_var.set(f"Could not check: {exc}")
+        self.app.work(self.app.ctl.update_check, done=done, error=error)
+
+    def install_update(self) -> None:
+        self.b_upd_install.state(["disabled"])
+        self.upd_var.set("Downloading the new version and checking it…")
+
+        def done(_r):
+            self.upd_var.set("Installed. The app is restarting on the new version.")
+
+        def error(exc):
+            self.b_upd_install.state(["!disabled"])
+            self.upd_var.set(f"Could not install it: {exc}")
+        self.app.work(self.app.ctl.update_install, done=done, error=error)
+
+    def _show_update(self, u: dict | None) -> None:
+        if not u:
+            return
+        self._upd_at = max(self._upd_at, float(u.get("at") or 0))
+        self.upd_var.set(L.update_line(u))
+        notice = L.update_notice(u)
+        if notice:
+            self.upd_banner.configure(text=notice)
+            self.upd_banner.grid()
+        else:
+            self.upd_banner.grid_remove()
+        if u.get("status") == "behind" and u.get("can_install"):
+            if not self.b_upd_install.winfo_ismapped():
+                self.b_upd_install.pack(side="left", padx=(6, 0), after=self.b_upd)
+        else:
+            self.b_upd_install.pack_forget()
+
+    def test_hit(self, lane: str = "clearnet") -> None:
+        for b in (self.b_test, self.b_test_tor):
+            b.state(["disabled"])
+
+        def done(t):
+            self._test_id = int(t.get("id") or 0)
+            self._show_test(t)
+            self._watch_test(time.time())
+
+        def error(exc):
+            for b in (self.b_test, self.b_test_tor):
+                b.state(["!disabled"])
+            self._show_test({"state": "done", "ok": False, "why": f"the app did not answer: {exc}"})
+        self.app.work(lambda: self.app.ctl.test_once(lane), done=done, error=error)
+
+    def _watch_test(self, t0: float) -> None:
+        """Ask once a second how the test visit went, and show it here (never blocks the window)."""
+        def done(t):
+            if int(t.get("id") or 0) == self._test_id:
+                self._show_test(t)
+            if t.get("state") == "running" and time.time() - t0 < 200:
+                self.after(1000, lambda: self._watch_test(t0))
+            else:
+                for b in (self.b_test, self.b_test_tor):
+                    b.state(["!disabled"])
+        def on_error(_e):
+            for b in (self.b_test, self.b_test_tor):
+                b.state(["!disabled"])
+        self.app.work(self.app.ctl.test_state, done=done, error=on_error)
+
+    def _show_test(self, t: dict) -> None:
+        tone, text = L.test_visit_text(t)
+        if not text:
+            self.test_banner.grid_remove()
+            return
+        self.test_banner.configure(text=text, style=f"Note{tone}.TLabel")
+        self.test_banner.grid()
 
     def nudge(self, what: str, direction: int) -> None:
         if self.nudge_busy:
@@ -248,7 +389,7 @@ class DashboardTab(Tab):
         def done(m):
             self.nudge_busy = False
             self._show_nudge(m)
-            self.app.flash("Mix nudged" + (" and applied." if self.app.ctl.running else "."))
+            self.app.flash(m.get("note") or "Mix nudged.", 8000)
 
         def error(exc):
             self.nudge_busy = False
@@ -273,6 +414,11 @@ class DashboardTab(Tab):
     def update_state(self, st: dict) -> None:
         kind, text = L.run_status(st)
         self.state_var.set(text)
+        if not self.b_max.instate(["disabled"]) and time.time() - self._max_pressed > 3:
+            self._show_max(st.get("max_traffic"))       # just after a press, a state read before it may still arrive
+        u = st.get("update") or {}
+        if not self.b_upd.instate(["disabled"]) and float(u.get("at") or 0) >= self._upd_at:
+            self._show_update(u)                       # an older answer still on its way never hides a newer one
         if st.get("mix") and not self.nudge_busy:
             self._show_nudge(st["mix"])
         lanes = st.get("lanes") or []
@@ -286,7 +432,7 @@ class DashboardTab(Tab):
         cap = st.get("data_cap_mb")
         self.k_data.set(L.fmt_bytes(st.get("bytes_today")), f"of {cap:g} MB allowed" if cap else "approximate")
         if st.get("running") and not st.get("paused"):
-            self.now.configure(text=L.now_text(st.get("current")), style="Noteinfo.TLabel")
+            self.now.configure(text=L.now_lines(st.get("current_all") or ([st["current"]] if st.get("current") else None)), style="Noteinfo.TLabel")
         else:
             self.now.configure(text="Paused." if st.get("paused") else "Idle: the noise is not running.",
                                style="Notewarn.TLabel" if st.get("paused") else "Noteoff.TLabel")
@@ -306,7 +452,7 @@ class DashboardTab(Tab):
 
 # ── Activity ────────────────────────────────────────────────────────────────
 class ActivityTab(Tab):
-    title, icon = "Activity", "act"
+    title, icon = "Requests", "act"
 
     def __init__(self, nb, app):
         super().__init__(nb, app)
@@ -419,9 +565,9 @@ class ActivityTab(Tab):
         self.app.work(go, done=lambda _r: self.app.flash(f"Saved {len(rows)} rows."), error=lambda e: self.app.error("Export", e))
 
 
-# ── Live Log ────────────────────────────────────────────────────────────────
+# ── App log ─────────────────────────────────────────────────────────────────
 class LogTab(Tab):
-    title, icon = "Live Log", "log"
+    title, icon = "App log", "log"
 
     def __init__(self, nb, app):
         super().__init__(nb, app)
@@ -437,8 +583,8 @@ class LogTab(Tab):
         self.level_box.pack(side="left", padx=8)
         self.level_box.bind("<<ComboboxSelected>>", lambda _e: self.render_all())
         self.hold = tk.BooleanVar(value=False)
-        ttk.Checkbutton(bar, text="Pause scrolling", variable=self.hold).pack(side="left", padx=10)
-        app.btn(bar, "Clear", None, "ghost", self.clear, "Forget everything in the live log").pack(side="right")
+        ttk.Checkbutton(bar, text="Hold the view (don't jump to the newest)", variable=self.hold).pack(side="left", padx=10)
+        app.btn(bar, "Clear", None, "ghost", self.clear, "Forget everything in the app log").pack(side="right")
         app.btn(bar, "Copy", None, "ghost", self.copy, "Copy the selection, or the whole log, to the clipboard").pack(side="right")
         self.text = tk.Text(self, wrap="none", height=10, state="disabled", relief="flat", borderwidth=0,
                             highlightthickness=1, font=app.fonts["mono"], padx=10, pady=8)
@@ -471,14 +617,14 @@ class LogTab(Tab):
         if not evs:
             return
         self.text.configure(state="normal")
-        for e in evs:
-            self.text.insert("end", L.fmt_log_line(e) + "\n", e["level"] if e["level"] in L.LOG_LEVEL_ORDER else "info")
+        for e in evs:                                   # newest at the top, the same as Requests
+            self.text.insert("1.0", L.fmt_log_line(e) + "\n", e["level"] if e["level"] in L.LOG_LEVEL_ORDER else "info")
         lines = int(self.text.index("end-1c").split(".")[0])
         if lines > L.LOG_MAX_LINES:
-            self.text.delete("1.0", f"{lines - L.LOG_MAX_LINES + 1}.0")
+            self.text.delete(f"{L.LOG_MAX_LINES + 1}.0", "end")
         self.text.configure(state="disabled")
         if not self.hold.get():
-            self.text.see("end")
+            self.text.see("1.0")
 
     def render_all(self) -> None:
         self.text.configure(state="normal")
@@ -557,8 +703,20 @@ class TorTab(Tab):
         self.kv.pack(fill="x")
         grid_cards(top, [sc, dc], 2)
 
+        # The Tor log sits right under the Status graph, so what Tor is doing while it connects is visible
+        # without scrolling past the controls.
+        lg = Card(f, app, "Tor log", "log")
+        lg.grid(row=2, column=0, sticky="ew", pady=(0, GAP))
+        lg.note("↓ Newest first — oldest at the bottom", pady=(0, 2))
+        self.log = tk.Text(lg.body, height=8, wrap="none", state="disabled", relief="flat", borderwidth=0, highlightthickness=1,
+                           font=app.fonts["mono"], padx=8, pady=6)
+        self.log.pack(fill="x")
+        app.btn(lg.body, "Clear", None, "ghost", self.clear_log, "Empty this box so you can see only what comes next").pack(anchor="e", pady=(4, 0))
+        app.text_widgets.append(self.log)
+        self.log_last = 0
+
         cc = Card(f, app, "Control", "power" if False else "play")
-        cc.grid(row=2, column=0, sticky="ew", pady=(0, GAP))
+        cc.grid(row=3, column=0, sticky="ew", pady=(0, GAP))
         r = cc.row()
         self.b_start = app.btn(r, "Start Tor", "play", "tor", lambda: self.act("start"))
         self.b_stop = app.btn(r, "Stop Tor", "stop", "secondary", lambda: self.act("stop"))
@@ -568,8 +726,12 @@ class TorTab(Tab):
                              "Tor keeps running and uses fresh circuits (a new path and exit) for new connections.")
         self.b_install = app.btn(r, "Install / update Tor", None, "secondary", lambda: self.act("install"))
         self.b_test = app.btn(r, "Test Tor", "check", "secondary", self.selftest,
-                              "Checks that traffic leaves through Tor and that an onion site loads.")
-        for b in (self.b_start, self.b_stop, self.b_restart, self.b_new, self.b_install, self.b_test):
+                              "Checks that an onion site loads through Tor. It does not browse the open web through Tor.")
+        self.b_exit = app.btn(r, "Show Tor exit IP", "web", "secondary", self.exit_check,
+                              "One clearnet request to check.torproject.org through a Tor exit, to show the exit address. "
+                              "An exit relay sees that request's destination, so this is a button you press, never "
+                              "automatic — it does not switch the exit check on.")
+        for b in (self.b_start, self.b_stop, self.b_restart, self.b_new, self.b_install, self.b_test, self.b_exit):
             b.pack(side="left", padx=(0, 6))
         self.install_note = cc.note("", pady=(6, 0))
         self.test_note = cc.note("", muted=False, pady=(2, 6))
@@ -580,17 +742,14 @@ class TorTab(Tab):
         v_onion = self.f_check(cc, "tor_onion", "Include .onion sites in the noise",
                                "Needs Tor above. Adds visits to real .onion websites, which never leave the Tor network. "
                                "If this is off, Tor runs but no onion sites are visited.")
-        self.f_check(cc, "tor_onion_browser", "Use the real Tor Browser for onion visits",
-                     "Off by default (it opens a Tor Browser window). Scrolls, reads and clicks like a person, through this app's Tor, at security level "
-                     "Safest. If it can't start (not installed yet, no display), the plain lane is used and the Live Log "
-                     "says why.")
         for var in (v_tor, v_onion):
             var.trace_add("write", lambda *_a: self._mix_text(v_tor.get(), v_onion.get()))
         self._mix_text(v_tor.get(), v_onion.get())
         self.f_check(cc, "tor_manage", "Let legalPrivacy manage Tor (recommended)",
                      "Untick to use an existing Tor at the addresses below instead.")
-        self.f_radios(cc, "tor_anon_os", [("auto", "On Whonix / Qubes-Whonix, use the gateway's Tor (recommended; never Tor over Tor)"),
-                                          ("off", "Ignore Whonix / Qubes and use the setting above")])
+        self.f_radios(cc, "tor_anon_os", [("off", "Ignore Whonix / Qubes and use the setting above (default; a qube behind "
+                                                  "sys-whonix already goes through the gateway's Tor)"),
+                                          ("auto", "On Whonix / Qubes-Whonix, use the gateway's Tor")])
         r = cc.row((6, 0))
         cc.lbl(r, "SOCKS").pack(side="left")
         self.f_entry(r, "tor_socks", 20).pack(side="left", padx=(6, 14))
@@ -612,7 +771,7 @@ class TorTab(Tab):
                        "relay-avoid list and bridges apply to Tor Browser too; (3) Tor Browser's own connection screens are "
                        "replaced by this tab; (4) Tor Browser's own New Identity resets the noise circuits too. Turning it "
                        "on restarts this app's Tor.")
-        tb.grid(row=3, column=0, sticky="ew", pady=(0, GAP))
+        tb.grid(row=4, column=0, sticky="ew", pady=(0, GAP))
         r = tb.row()
         self.b_tb_open = app.btn(r, "Open Tor Browser", "play", "tor", self.tb_open,
                                  "Opens the official Tor Browser (installing it first if needed).")
@@ -638,7 +797,7 @@ class TorTab(Tab):
         self.circ.pack(fill="x")
 
         mid = ttk.Frame(f)
-        mid.grid(row=4, column=0, sticky="ew")
+        mid.grid(row=5, column=0, sticky="ew")
         sd = Card(mid, app, "Onion seed sites")
         sd.note("One onion address per line. The recommended list is filled in; add, remove or edit freely. Every address "
                 "is checked offline before use.")
@@ -669,17 +828,15 @@ class TorTab(Tab):
         self.bridge_now = bd.note("", pady=(2, 0))
         grid_cards(mid, [sd, bd], 2)
 
-        self._build_relay(f, 5)
+        self._build_relay(f, 6)
 
-        lg = Card(f, app, "Tor log", "log")
-        lg.grid(row=6, column=0, sticky="ew", pady=(0, GAP))
-        self.log = tk.Text(lg.body, height=8, wrap="none", state="disabled", relief="flat", borderwidth=0, highlightthickness=1,
-                           font=app.fonts["mono"], padx=8, pady=6)
-        self.log.pack(fill="x")
-        app.btn(lg.body, "Clear", None, "ghost", self.clear_log, "Empty this box so you can see only what comes next").pack(anchor="e", pady=(4, 0))
-        app.text_widgets.append(self.log)
-        self.log_last = 0
         self._build_dns(f, 7)                              # last on purpose: advanced, not recommended
+        ob = Card(f, app, "Advanced: real Tor Browser for onion visits", "web")
+        ob.grid(row=8, column=0, sticky="ew", pady=(0, GAP))
+        self.f_check(ob, "tor_onion_browser", "Use the real Tor Browser for onion visits",
+                     "Off by default (it opens a Tor Browser window). Scrolls, reads and clicks like a person, through this app's Tor, at security level "
+                     "Safest. If it can't start (not installed yet, no display), the plain lane is used and the App log "
+                     "says why.")
         self.tor: dict = {}
         self.retheme()
 
@@ -689,6 +846,27 @@ class TorTab(Tab):
         self.log.configure(state="disabled")
 
     # -- Tor DNS (optional) --------------------------------------------------
+    def _dns_confirm(self) -> None:
+        """Ticking Tor DNS on needs the typed acknowledgement, word for word (the controller checks it too)."""
+        from tkinter import simpledialog
+        from .controller import TOR_DNS_ACK, tor_dns_ack_ok
+        ctl = self.app.ctl
+        if not self.dns_chk.get() or ctl.profile.transports["tor"].dns_port or getattr(self, "_dns_asking", False):
+            return
+        self._dns_asking = True
+        try:
+            typed = simpledialog.askstring(
+                "Tor DNS: not recommended",
+                "Tor DNS sends ordinary website-name lookups through Tor exit relays: strangers see every name, and it is "
+                f"slower.\n\nTo turn it on anyway, type exactly:\n{TOR_DNS_ACK}", parent=self) or ""
+            if tor_dns_ack_ok(typed):
+                ctl.pending_dns_ack = typed
+            else:
+                self.dns_chk.set(False)
+                self.app.flash("Tor DNS stays off.")
+        finally:
+            self._dns_asking = False
+
     def _build_dns(self, f, row: int) -> None:
         app = self.app
         dc = Card(f, app, "Advanced, not recommended: Tor as a name resolver for other programs", "web",
@@ -735,6 +913,7 @@ class TorTab(Tab):
                 "Tor DNS is slower than normal DNS and handles only A, AAAA and PTR lookups.", pady=(8, 0))
         self.dns_addrs: list[str] | None = None
         self.dns_chk.trace_add("write", lambda *_a: self._dns_layout())
+        self.dns_chk.trace_add("write", lambda *_a: self._dns_confirm())
         self.dns_lan_chk.trace_add("write", lambda *_a: self._dns_layout())
 
     def values(self) -> dict:
@@ -800,7 +979,7 @@ class TorTab(Tab):
 
     def _build_relay(self, f, row: int) -> None:
         app = self.app
-        rc = Card(f, app, "Contribute to Tor: run a relay (optional)", "tor")
+        rc = Card(f, app, "Contribute to Tor: run a relay", "tor")
         rc.grid(row=row, column=0, sticky="ew", pady=(0, GAP))
         self.relay_card = rc
         Banner(rc.body, "A relay passes other people's encrypted Tor traffic along, which helps the network. It is not an "
@@ -865,6 +1044,7 @@ class TorTab(Tab):
         rc.check(self.r_auto, "Start the relay when this app opens",
                  "On by default: a public middle relay (it never exits anything).", command=self.relay_autostart)
         self.r_note = rc.note("", pady=(2, 2))
+        rc.note("Relay log — ↓ Newest first", pady=(0, 2))
         self.r_log = tk.Text(rc.body, height=7, wrap="none", state="disabled", relief="flat", borderwidth=0,
                              highlightthickness=1, font=app.fonts["mono"], padx=8, pady=6)
         self.r_log.pack(fill="x", pady=(4, 0))
@@ -978,12 +1158,14 @@ class TorTab(Tab):
         sig = (tuple(status["log"][-80:]),)
         if sig != self._r_prev:
             self._r_prev = sig
+            at_top = self.r_log.yview()[0] <= 0.01
             self.r_log.configure(state="normal")
             self.r_log.delete("1.0", "end")
-            self.r_log.insert("end", "\n".join(status["log"]) + "\n" if status["log"] else
+            self.r_log.insert("end", "\n".join(reversed(status["log"])) + "\n" if status["log"] else
                               "Nothing yet. The relay's own log appears here once it starts.\n")
             self.r_log.configure(state="disabled")
-            self.r_log.see("end")
+            if at_top:
+                self.r_log.see("1.0")
         self._relay_gate()
 
     def retheme(self) -> None:
@@ -1052,6 +1234,11 @@ class TorTab(Tab):
         self.test_note.configure(text="Testing Tor… this takes up to a minute.")
         self.app.work(self.app.ctl.tor_selftest, done=lambda _r: self.app.poll_now(), error=lambda e: self.app.error("Tor test", e))
 
+    def exit_check(self) -> None:
+        self.test_note.configure(text="Asking check.torproject.org through Tor for the exit address…")
+        self.app.work(self.app.ctl.tor_exit_check, done=lambda _r: self.app.poll_now(),
+                      error=lambda e: self.app.error("Tor exit check", e))
+
     def reset_seeds(self) -> None:
         self.load({"tor_seeds": "\n".join(self.builtin_seeds)})
         self.app.edited()
@@ -1116,7 +1303,7 @@ class TorTab(Tab):
         self._update_dns(t)
         self._update_relay()
         circs = t.get("circuits") or []
-        self.circ_head.configure(text=f"{t.get('circuits_built') or 0} built. Purposes starting with HS_CLIENT are onion-service connections.")
+        self.circ_head.configure(text=f"{L.circuits_built_text(t)}. Purposes starting with HS_CLIENT are onion-service connections.")
         self.circ.delete(*self.circ.get_children())
         for c in circs:
             self.circ.insert("", "end", values=(c.get("id"), c.get("status"), c.get("purpose"), " → ".join(c.get("path") or [])))
@@ -1132,14 +1319,16 @@ class TorTab(Tab):
         evs = self.app.ctl.log.since(self.log_last, "debug", {"tor"}, 200)
         if evs:
             self.log_last = evs[-1]["id"]
+            at_top = self.log.yview()[0] <= 0.01
             self.log.configure(state="normal")
-            for e in evs:
-                self.log.insert("end", L.fmt_log_line(e) + "\n")
+            for e in reversed(evs):                    # newest first, the same as Requests and the App log
+                self.log.insert("1.0", L.fmt_log_line(e) + "\n")
             n = int(self.log.index("end-1c").split(".")[0])
             if n > 400:
-                self.log.delete("1.0", f"{n - 400}.0")
+                self.log.delete("401.0", "end")
             self.log.configure(state="disabled")
-            self.log.see("end")
+            if at_top:
+                self.log.see("1.0")
 
 
 # ── Proof ───────────────────────────────────────────────────────────────────
@@ -1160,7 +1349,7 @@ class ProofTab(Tab):
         cc = Card(f, app, "Is it working?", "proof",
                   help="Each line says what you want to see, what we actually saw, and whether that is working. Nothing here "
                        "changes your settings. “Run checks” contacts check.torproject.org once directly and once through "
-                       "Tor (only if Tor is on) to compare the two addresses.")
+                       "Tor (only if the Tor exit check is switched on in Settings) to compare the two addresses.")
         cc.grid(row=0, column=0, sticky="ew", pady=(0, GAP))
         self.run_btn = app.btn(cc.actions, "Run checks", "play", "primary", self.run_checks)
         self.run_btn.pack()

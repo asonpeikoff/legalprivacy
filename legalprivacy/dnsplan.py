@@ -27,6 +27,8 @@ import subprocess
 import threading
 import time
 
+from . import core_logic as core
+
 PROBE_NAME = "wikipedia.org"
 WHOAMI_NAME = "whoami.akamai.net"
 QUAD9 = [("9.9.9.9", "Quad9"), ("149.112.112.112", "Quad9")]   # docs.quad9.net/services (Secure)
@@ -244,9 +246,9 @@ def describe_ip(ip: str) -> str:
     except ValueError:
         return ""
     if a.is_loopback:
-        return "a resolver running on this computer (it forwards to the next one)"
+        return "a resolver running on this computer, which forwards to the next one"
     if a.is_private:
-        return "your router or local network (it forwards to your ISP or VPN)"
+        return "your router or local network, which forwards to your ISP or VPN"
     return ""
 
 
@@ -258,8 +260,12 @@ class DnsPlan:
         # no-logs servers count 3x, anonymized-logs 1x (only matters when the whole directory is on)
         self._opennic_w = {p[0]: (3.0 if len(p) > 3 and p[3] == "none" else 1.0) for p in self.directory}
         self.health: dict[str, dict] = {}
+        self._slow_u = 1 / 3     # until the first check: cutoff = the setting
+        self._rtts: dict[str, list[int]] = {}      # each server's last few answer times, for _smoothed
         self.system: list[str] = []
         self.system_egress: str | None = None
+        self.system_real: dict | None = None      # who really answers your normal DNS (external IP, owner, flags)
+        self.public: dict | None = None           # your public IP as websites see it (owner, flags)
         self.checking = False
         self._block_until = 0.0
         self._block_mode = "system"
@@ -288,38 +294,27 @@ class DnsPlan:
         return [(r["ip"], r["name"]) for r in self.configured()]
 
     def _usable(self, servers: list[dict], fast_only: bool) -> list[dict]:
+        cutoff = self._slow_now()
         out = []
         for r in servers:
-            if self.verdict(r["ip"]) in ("hijack", "disagrees"):
-                continue                        # caught lying: out of rotation until it behaves
             h = self.health.get(r["ip"])
-            if h is None:                       # not checked yet: usable until a check says otherwise
-                if not fast_only or not self.health:
-                    out.append(r)
-                continue
-            if h["ok"] and (not fast_only or (h["rtt_ms"] or 0) <= self.cfg.slow_ms):
+            if core.is_usable(self.verdict(r["ip"]), h is not None, bool(h and h["ok"]), (h or {}).get("rtt_ms"),
+                              fast_only, cutoff, bool(self.health)):
                 out.append(r)
         return out
 
     def secure_choice(self) -> dict | None:
-        """Fast primaries; else fallbacks; else slow-but-answering primaries."""
+        """Fast primaries; else fallbacks; else slow-but-answering primaries (rules in core_logic)."""
         prim, fb = self.configured("primary"), self.configured("fallback")
-        for pool in (self._usable(prim, True), self._usable(fb, False), self._usable(prim, False)):
-            if pool:
-                pool = self._cap_share(pool)
-                w = [r.get("weight", 1.0) * (0.3 if r["ip"] in self.disputed else 1.0) for r in pool]
-                pick = self.rng.choices(pool, weights=w)[0]
-                self._recent = (self._recent + [pick["ip"]])[-40:]
-                return pick
-        return None
-
-    def _cap_share(self, pool: list[dict]) -> list[dict]:
-        """No single server answers more than about half of the lookups (when there are others to use),
-        so a compromised server never sees more than a thin slice of what you look up."""
-        if len(pool) < 3 or len(self._recent) < 10:
-            return pool
-        keep = [r for r in pool if self._recent.count(r["ip"]) / len(self._recent) <= 0.50]
-        return keep or pool
+        pool = core.first_pool(self._usable(prim, True), self._usable(fb, False), self._usable(prim, False))
+        if not pool:
+            return None
+        keep = set(core.cap_share([r["ip"] for r in pool], self._recent))
+        pool = [r for r in pool if r["ip"] in keep]
+        w = core.choice_weights([r.get("weight", 1.0) for r in pool], [r["ip"] in self.disputed for r in pool])
+        pick = self.rng.choices(pool, weights=w)[0]
+        self._recent = (self._recent + [pick["ip"]])[-40:]
+        return pick
 
     def current_mode(self) -> str:
         mode = self.cfg.mode
@@ -350,15 +345,43 @@ class DnsPlan:
         """Probe every configured resolver plus your normal DNS. Blocking; run in a thread."""
         with self._lock:
             self.checking = True
+            self._slow_u = self.rng.random()
             try:
                 self.system = system_resolvers()
                 sysr = next((x for x in self.system if not x.startswith("127.")), None)
                 self.system_egress = probe(sysr)["egress"] if sysr else None
+                self._who_is_who()
                 for r in self.configured():
-                    self.health[r["ip"]] = probe(r["ip"])
+                    self.health[r["ip"]] = self._smoothed(r["ip"], probe(r["ip"]))
                 self._integrity_checks()
             finally:
                 self.checking = False
+
+    def _slow_now(self) -> float:
+        """The 'too slow' cutoff for this check (the setting, scaled by a fresh random draw: core_logic.dns_cutoff)."""
+        return core.dns_cutoff(self.cfg.slow_ms, self._slow_u)
+
+    def _smoothed(self, ip: str, h: dict) -> dict:
+        """One slow probe must not push a good server out of use: its speed is the best of its last three answers."""
+        hist, rtt = core.smooth_rtt(self._rtts.get(ip, []), bool(h["ok"]), h["rtt_ms"])
+        self._rtts[ip] = hist
+        h["rtt_ms"] = rtt
+        return h
+
+    def _who_is_who(self) -> None:
+        """Your public IP and the resolver that really answers your normal DNS: their external address, who runs it,
+        and whether that is a government network or your own provider. Never fails the check."""
+        from . import ipintel
+        try:
+            if not self.system_egress:                       # a local stub (systemd-resolved): ask through the system
+                from .nettools import egress_resolver
+                self.system_egress = egress_resolver().get("ip")
+            me = ipintel.public_ip()
+            self.public = ipintel.describe(me["ip"]) if me.get("ip") else {"error": me.get("error") or "unknown"}
+            my_asn = self.public.get("asn")
+            self.system_real = ipintel.describe(self.system_egress, my_asn) if self.system_egress else None
+        except Exception as exc:
+            self.public = self.public or {"error": str(exc)[:160]}
 
     def _integrity_checks(self) -> None:
         """Are the servers honest? Missing names must not resolve, and servers must agree with each
@@ -402,6 +425,7 @@ class DnsPlan:
             rows.append({**r, "rtt_ms": h.get("rtt_ms"), "egress": h.get("egress"), "error": h.get("error"),
                          "verdict": self.verdict(r["ip"])})
         return {"resolvers": rows, "system": [{"ip": x, "what": describe_ip(x)} for x in self.system],
-                "system_egress": self.system_egress, "checking": self.checking,
+                "system_egress": self.system_egress, "system_real": self.system_real, "public": self.public,
+                "checking": self.checking,
                 "intercepted": bool(rows) and all(x["verdict"] == "intercepted" for x in rows if x["enabled"]),
                 "directory": self.directory}

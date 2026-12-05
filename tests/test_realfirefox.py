@@ -113,7 +113,7 @@ def test_a_visit_loads_the_page_in_the_users_firefox_and_reads_it_like_a_person(
                                 rng=random.Random(1), driver_factory=lambda copy: fd)
     res = t.hit(None, Target(url="https://www.aynrand.org/", dwell=2.0))
     assert res.ok and res.status == 200 and "ok" in res.html and res.final_url == "https://www.aynrand.org/"
-    assert ("get", "https://www.aynrand.org/") in fd.calls and res.detail == "your Firefox"
+    assert ("get", "https://www.aynrand.org/") in fd.calls and res.detail.startswith("your Firefox") and "scrolls" in res.detail and "% depth" in res.detail
     assert t.user_agent and "Firefox/140" in t.user_agent
     copy = t._copy
     assert copy is not None and (copy / "prefs.js").exists()

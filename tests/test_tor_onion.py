@@ -61,20 +61,20 @@ def test_onion_walk_never_leaves_onion_space():
     assert f.next_from('<a href="https://evil.example/">c</a>', GOOD) is None
 
 
-def test_tor_is_off_by_default_and_clearnet_over_tor_off():
+def test_tor_is_on_by_default_with_builtin_obfs4_and_clearnet_over_tor_off():
     p = Profile(name="d")
     tor = p.transports["tor"]
-    assert tor.enabled is False and tor.onion is True
-    assert p.active_engines("tor") == ["onion", "files"]   # onion, plus some file downloads          # even when later enabled
+    assert tor.enabled is True and tor.onion is True and tor.bridge_mode == "obfs4"
+    assert p.active_engines("tor") == ["onion"]   # onion only          # even when later enabled
     assert "onion" not in p.active_engines("clearnet")
-    assert build_lanes(p, WORDS) and [l.name for l in build_lanes(p, WORDS)] == ["clearnet"]
+    assert build_lanes(p, WORDS) and [l.name for l in build_lanes(p, WORDS)] == ["clearnet", "tor"]
 
 
 def test_enabling_tor_adds_onion_lane_only():
     p = Profile(name="d")
     apply_overrides(p, {"transports": {"tor": {"enabled": True}}})
     lanes = {l.name: l for l in build_lanes(p, WORDS)}
-    assert lanes["tor"].engines == ["onion", "files"]
+    assert lanes["tor"].engines == ["onion"]
     assert lanes["clearnet"].budgets["search"].per_day == 120      # not halved: nothing shared
 
 
@@ -82,7 +82,7 @@ def test_tor_lane_runs_only_onion():
     p = Profile(name="d")
     apply_overrides(p, {"transports": {"tor": {"enabled": True}}})
     lanes = {l.name: l for l in build_lanes(p, WORDS)}
-    assert set(lanes["tor"].engines) == {"onion", "files"}
+    assert set(lanes["tor"].engines) == {"onion"}
     assert lanes["clearnet"].budgets["search"].per_day == 120       # clearnet budgets are never shared with Tor
 
 
@@ -338,3 +338,41 @@ def test_bridge_lines_cannot_inject_torrc_settings():
     tm.socks_host, tm.socks_port, tm.control_host, tm.control_port = "127.0.0.1", 1, "127.0.0.1", 2
     text = tm._write_torrc(Path("/tmp/x")).read_text()
     assert "/bin/sh" not in text and text.count("\nBridge ") == len(good)
+
+
+def test_exonerator_is_banned_everywhere():
+    from legalprivacy.onion import (BANNED_ONION_HOSTS, BUILTIN_ONION_SEEDS, OnionTargetFactory, clean_seed_list,
+                                    is_banned_onion, is_valid_v3_onion)
+    host = "pm46i5h2lfewyx6l7pnicbxhts2sxzacvsbmqiemqaspredf2gm3dpad.onion"
+    assert host in BANNED_ONION_HOSTS and is_valid_v3_onion(host)
+    assert not any(is_banned_onion(u) for _n, u in BUILTIN_ONION_SEEDS)
+    good, bad = clean_seed_list([f"http://{host}/", f"http://www.{host}/x"])
+    assert good == [] and len(bad) == 2                              # a saved or typed list cannot bring it back
+    import random
+    f = OnionTargetFactory(random.Random(1))
+    other = BUILTIN_ONION_SEEDS[0][1]
+    f.seeds.append(f"http://{host}/")                                # even if one got into the list some other way
+    for _ in range(200):
+        assert not is_banned_onion(f.make().url)
+    assert f.next_from(f'<a href="http://{host}/">x</a>', other) is None
+
+
+def test_every_builtin_seed_is_a_valid_v3_address_and_the_list_has_no_duplicates():
+    from legalprivacy.onion import BUILTIN_ONION_SEEDS, is_onion_url
+    urls = [u for _n, u in BUILTIN_ONION_SEEDS]
+    assert all(is_onion_url(u) for u in urls)
+    assert len({u.split("//")[1].split("/")[0] for u in urls}) == len(urls)
+
+
+def test_securedrop_newsroom_sites_are_listed_but_picked_rarely():
+    import random
+    from collections import Counter
+
+    from legalprivacy.onion import BUILTIN_ONION_SEEDS, LOW_WEIGHT_NAME_PREFIX, OnionTargetFactory, is_onion_url
+    sd = {u for n, u in BUILTIN_ONION_SEEDS if n.startswith(LOW_WEIGHT_NAME_PREFIX)}
+    assert len(sd) >= 15 and all(is_onion_url(u) for u in sd)
+    f = OnionTargetFactory(random.Random(3))
+    n = Counter(f.make().url in sd for _ in range(6000))
+    others = len(BUILTIN_ONION_SEEDS) - len(sd)
+    expected = len(sd) * 0.25 / (len(sd) * 0.25 + others)
+    assert abs(n[True] / 6000 - expected) < 0.03                    # about a quarter of an ordinary site's share each

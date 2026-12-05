@@ -89,6 +89,25 @@ def lane_label(name: str) -> str:
     return LANE_LABELS.get(name, name)
 
 
+def _ago(ts, now=None) -> str:
+    import time as _t
+    d = max(0.0, (now or _t.time()) - float(ts))
+    return f"{d:.0f} s ago" if d < 90 else f"{d / 60:.0f} min ago" if d < 5400 else f"{d / 3600:.1f} h ago"
+
+
+def result_text(ln: dict, now=None) -> str:
+    """'success 12:03:10 (3 min ago); last error: <what> 11:50:02 (13 min ago), 4 in the last hour' (the Last result column)."""
+    import time as _t
+    if not ln.get("last_result"):
+        return (ln.get("last_error") or "")[:60]
+    out = f"{ln['last_result']} {_t.strftime('%H:%M:%S', _t.localtime(ln['last_result_ts']))} ({_ago(ln['last_result_ts'], now)})"
+    if ln.get("last_error_kept"):
+        n = int(ln.get("errors_last_hour") or 0)
+        out += (f"; last error: {ln['last_error_kept'][:70]} {_t.strftime('%H:%M:%S', _t.localtime(ln['last_error_ts']))} "
+                f"({_ago(ln['last_error_ts'], now)}), {n} in the last hour")
+    return out
+
+
 def lanes_rows(state: dict) -> list[tuple]:
     """Rows for the Dashboard lanes table: (lane, engines, hits, failures, budgets, last problem)."""
     rows = []
@@ -99,7 +118,7 @@ def lanes_rows(state: dict) -> list[tuple]:
                             for e, b in eng.items()) or "—"
         status = lane_label(ln.get("name", "")) + ("" if ln.get("open", True) else " (waiting)")
         rows.append((status, names, ln.get("hits", 0), ln.get("failures", 0), budgets,
-                     (ln.get("last_error") or "")[:60]))
+                     result_text(ln)))
     return rows
 
 
@@ -121,6 +140,18 @@ def now_text(current: dict | None, now: float | None = None) -> str:
             else "on a page")
     secs = max(0, int(now - (current.get("started") or now)))
     return f"Now: {what}: {site_name(current.get('url', ''))} (for {secs} s)"
+
+
+def now_lines(current_all: list[dict] | None, now: float | None = None) -> str:
+    """Everything it is doing right now, one line per visit (several can run at the same time)."""
+    if not current_all:
+        return now_text(None)
+    now = time.time() if now is None else now
+    lines = []
+    for c in current_all:
+        lane = lane_label(c.get("lane", "")) if c.get("lane") else ""
+        lines.append(now_text(c, now).replace("Now: ", "Now: " + (lane + ": " if lane else ""), 1))
+    return "\n".join(lines)
 
 
 def site_name(url: str) -> str:
@@ -181,15 +212,6 @@ def fmt_ago(ts: float | None, now: float | None = None) -> str:
     return f"{s} s ago" if s < 90 else f"{s // 60} min ago" if s < 5400 else f"{s // 3600} h ago"
 
 
-def result_text(ln: dict, now: float | None = None) -> str:
-    t = now if now is not None else time.time()
-    out = f"{ln['last_result']} {fmt_ago(ln.get('last_result_ts'), t)}"
-    if ln.get("last_error_kept"):
-        out += f"; last error: {ln['last_error_kept']} {fmt_ago(ln.get('last_error_ts'), t)}"
-        if ln.get("errors_last_hour"):
-            out += f", {ln['errors_last_hour']} in the last hour"
-    return out
-
 
 def hits_per_minute(hits: list[dict], now: float, minutes: int = 30) -> list[int]:
     """Hits in each of the last `minutes` minutes, oldest first (the Dashboard sparkline)."""
@@ -219,6 +241,10 @@ def tor_test_text(t: dict | None) -> str:
     if ex:
         lines.append("Through Tor to the web: " + (f"✓ yes, sites see exit {ex.get('ip')} ({ex.get('ms')} ms)" if ex.get("ok")
                                                    else f"✗ {ex.get('error') or 'not via Tor'}"))
+    elif not t.get("exit_checked"):
+        # No clearnet request through Tor was made: the exit check is off by default, and Test Tor is onion-only.
+        lines.append("Through Tor to the web: not checked — off by default. The noise only visits .onion sites, "
+                     "never the open web through Tor; use “Show Tor exit IP” to check the exit once.")
     if on:
         lines.append("Onion site (Tor Project): " + (f"✓ loaded in {on.get('ms')} ms" if on.get("ok")
                                                       else f"✗ {on.get('error') or 'HTTP ' + str(on.get('status'))}"))
@@ -276,10 +302,26 @@ def trace_row(it: dict) -> tuple:
 
 # ── header / chips ──────────────────────────────────────────────────────────
 def run_status(state: dict) -> tuple[str, str]:
-    """(kind, text): kind in running | paused | stopped."""
+    """(kind, text): kind in running | paused | stopped. A Stop or Pause you asked for says when it carries on."""
+    back = state.get("resume_in") or 0
     if state.get("running"):
-        return ("paused", "Paused") if state.get("paused") else ("running", "Running")
-    return "stopped", "Stopped"
+        if state.get("paused"):
+            return "paused", (f"Paused, back in {back:.0f} s" if back else "Paused")
+        return "running", "Running"
+    if back:
+        return "stopped", f"Stopped, back in {back:.0f} s"
+    a = state.get("alarm")
+    return "stopped", ("Restarting" if a and a.get("kind") != "ip" else "Stopped")
+
+
+def alarm_text(alarm: dict) -> str:
+    """The red bar while the noise is down when it should be running (or no Tor page has loaded for 15 minutes)."""
+    if alarm.get("message"):
+        return alarm["message"]
+    why = (alarm.get("reason") or "The noise is not running.").rstrip(".")
+    nxt = alarm.get("next_try") or 0
+    return (f"⚠  {why}. Bringing it back by itself" + (f" (next try in {nxt:.0f} s)." if nxt >= 1 else "…")
+            + " This bar goes away once it is sending again.")
 
 
 def tor_chip(tor: dict | None, enabled: bool | None = None) -> tuple[str, str]:
@@ -378,7 +420,7 @@ DNS_CHOICES = [("mix", "Mix of both (recommended)"), ("system", "Your normal DNS
                ("secure", "Privacy DNS servers only")]
 WINDOW_CHOICES = [("hidden", "Hidden (recommended)"), ("offscreen", "Off-screen window"),
                   ("visible", "Visible (watch it work)")]
-BRIDGE_CHOICES = [("off", "No bridges (direct)"), ("obfs4", "obfs4 (built in)"), ("snowflake", "Snowflake (built in)"),
+BRIDGE_CHOICES = [("off", "Direct first (bridges if it gets stuck)"), ("obfs4", "obfs4 (built in)"), ("snowflake", "Snowflake (built in)"),
                   ("meek", "meek (built in)"), ("custom", "My own bridges (add them in the web dashboard)")]
 COOKIE_UNITS = [("hours", 1.0), ("days", 24.0)]
 
@@ -507,7 +549,7 @@ class Debouncer:
             self._fire()
 
 
-NUDGE_PARTS = (("browser", "Web pages in a real browser"), ("plain", "Web pages over plain HTTP"),
+NUDGE_PARTS = (("browser", "Web pages in a real browser"), ("plain", "Web pages without a browser (HTTPS)"),
                ("onion", "Tor .onion sites"), ("phones", "Share that is a phone"))
 
 
@@ -559,3 +601,103 @@ class LiveApply:
             self.report("error", str(exc) or exc.__class__.__name__, "bad")
 
         self._run(work, self.post, done, failed, "gui-apply")
+
+
+def circuits_built_text(t: dict) -> str:
+    """'12 built' for the Circuits card. Counted from the circuit list as well as Tor's own figure, and 'count not
+    available' (never a false 0) when a connected Tor would not list its circuits."""
+    circs = t.get("circuits") or []
+    n = sum(1 for c in circs if str(c.get("status", "")).upper() == "BUILT")
+    if t.get("circuits_built") is None and not n and t.get("state") == "ready":
+        return "count not available"
+    return f"{max(n, t.get('circuits_built') or 0)} built"
+
+
+# ── who really answers your DNS, and your public IP (dnsplan._who_is_who) ─────
+FLAG_TEXT = {"government": "⚠ a government network", "your network": "⚠ your own provider (ISP or VPN): it sees every lookup"}
+
+
+def flag_words(info: dict | None) -> str:
+    flags = (info or {}).get("flags") or []
+    return "; ".join(FLAG_TEXT.get(f, f) for f in flags) or "✓ not your provider and not a government"
+
+
+def real_dns_lines(dns: dict) -> list[str]:
+    """Lines for the DNS settings: the resolver that really answers your normal DNS (its external address and who
+    runs it, with your router or stub only as "via"), then your public IP."""
+    sy = [x["ip"] for x in dns.get("system") or []]
+    sr, pub = dns.get("system_real"), dns.get("public")
+    if not sr and not pub:
+        return ["Your normal DNS: press “Check now” to see who really answers it." + (f" (this computer asks {', '.join(sy)})" if sy else "")]
+    out = []
+    if sr and sr.get("ip"):
+        out.append(f"Your normal DNS really ends at {sr['ip']}, {sr.get('label') or 'owner unknown'}"
+                   + (f" (via {', '.join(sy)})" if sy and sr["ip"] not in sy else "") + f". {flag_words(sr)}")
+    else:
+        out.append("Could not tell who really answers your normal DNS.")
+    if pub and pub.get("ip"):
+        out.append(f"Your public IP: {pub['ip']}, {pub.get('label') or 'owner unknown'}.")
+    return out
+
+
+def dns_tone(dns: dict) -> str:
+    flags = ((dns.get("system_real") or {}).get("flags")) or []
+    return "bad" if "government" in flags else "warn" if flags else "ok"
+
+
+def update_line(u: dict | None) -> str:
+    """One line on whether this copy is the newest, for the Check for updates button (web and desktop say the same)."""
+    u = u or {}
+    ver = u.get("version") or ""
+    if u.get("status") == "current":
+        t = "Up to date."
+    elif u.get("status") == "behind":
+        t = "A newer version is out" + (f" ({u['latest_version']})" if u.get("latest_version") else "") + "."
+    elif u.get("error"):
+        t = u["error"] + "."
+    else:
+        t = "Not checked yet."
+    when = f" Checked {clock12(u['at'], day=True)}." if u.get("at") and u.get("status") in ("current", "behind") else ""
+    return f"{ver} · {t}{when}" if ver else t + when
+
+
+def update_notice(u: dict | None) -> str | None:
+    """The dashboard notice while a newer version exists (None when there is nothing to say)."""
+    u = u or {}
+    if u.get("status") != "behind":
+        return None
+    if u.get("can_install"):
+        return ("A newer legalPrivacy is available" + (f" ({u['latest_version']})" if u.get("latest_version") else "")
+                + ". Press Install and restart to get it now: the app restarts by itself.")
+    n = int(u.get("behind_by") or 0)
+    t = "A newer legalPrivacy is available" + (f" ({n} update{'' if n == 1 else 's'} ahead of yours)" if n else "")
+    if u.get("latest_message"):
+        t += f": “{u['latest_message']}”"
+    return t + (f". To update, run: {u['how']}" if u.get("how") else ". Download it from GitHub.")
+
+
+def max_traffic_text(m: dict | None) -> str:
+    """The notice while Max traffic is on (web and desktop say the same)."""
+    m = m or {}
+    since = f" since {clock12(m['since'])}" if m.get("since") else ""
+    return (f"Max traffic is on{since}: the most noise your settings allow, steady every hour, not held back by your "
+            "own activity. Press it again to go back to your own settings.")
+
+
+def test_visit_text(t: dict | None) -> tuple[str, str]:
+    """(tone, text) for the result of "Send a test visit": what was visited and whether it worked, and why not."""
+    t = t or {}
+    if t.get("state") == "running":
+        word = {"tor": "Tor", "clearnet": "clearnet"}.get(t.get("lane") or "", "")
+        return "info", f"Sending a {word + ' ' if word else ''}test visit…"
+    if t.get("state") != "done":
+        return "off", ""
+    url = t.get("url") or ""
+    what = (f"a name lookup of {url}" if t.get("engine") == "dns" else
+            f"{t['site']} ({short_host(url, 70)})" if t.get("site") else short_host(url, 80)) if url else ""
+    how = ", ".join(x for x in (lane_label(t["lane"]) if t.get("lane") else "", t.get("engine") or "",
+                                f"{t['latency_ms']:.0f} ms" if t.get("latency_ms") else "") if x)
+    if t.get("ok"):
+        return "ok", f"✓ Test visit worked: {what}" + (f" ({how})" if how else "") + ". It is listed in Requests."
+    head = f"✗ Test visit failed: {what}" if what else "✗ Test visit failed"
+    return "bad", f"{head}. Why: {t.get('why') or 'no reason was given'}."

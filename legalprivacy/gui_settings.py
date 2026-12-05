@@ -76,17 +76,16 @@ class SettingsTab(Tab):
     # ── DNS ────────────────────────────────────────────────────────────────
     def build_dns(self) -> None:
         c = self.card("dns", "DNS lookups", "web")
-        c.note("In Activity and the Live Log each lookup shows the site looked up and which resolver answered.")
-        self.f_check(c, "dns_encrypted", "Encrypt the DNS lookups (DNS over TLS)",
-                     "Recommended (maximum DNS security). Lookups to the secure resolvers go over TLS on port 853 with the "
-                     "resolver's certificate checked, never in plain text; a resolver that cannot do that is swapped for one "
-                     "that can (Quad9 or Cloudflare, both validate DNSSEC). Onion visits never use your own DNS at all: the "
-                     "name is looked up by Tor.")
+        c.note("In Requests and the App log each lookup shows the site looked up and which resolver answered.")
+        c.note("Lookups on your normal DNS go exactly as your computer sends them (encrypted if you set it up that way), "
+               "so they look like your own. Every other lookup goes to the secure resolvers over TLS (port 853, certificate "
+               "checked), never in plain text. Onion visits never use DNS: Tor looks those up.")
         self.f_radios(c, "dns_mode", [
             ("system", "Your normal DNS", "Whatever your router, ISP, VPN or system already uses, so the noise lands exactly "
                                           "where your real lookups do."),
-            ("secure", "Secure resolvers only", "Only the resolvers listed below."),
-            ("mix", "Mix (recommended)", "Switch between the two in random 10-60 minute blocks.")])
+            ("secure", "Secure resolvers only", "Recommended, the default: only the resolvers listed below, always "
+                                                 "encrypted, so noise lookups never go to the DNS that sees your real browsing."),
+            ("mix", "Mix", "Switch between the two in random 10-60 minute blocks.")])
         r = c.row()
         c.lbl(r, "In mix mode, spend").pack(side="left")
         self.f_spin(r, "dns_share", 0, 100, 5, 5).pack(side="left", padx=6)
@@ -204,6 +203,14 @@ class SettingsTab(Tab):
             self.render_res()
             self.app.edited()
 
+    def _reset_all(self) -> None:
+        if not messagebox.askokcancel(
+                "Reset all settings", "Reset ALL settings to their defaults?\n\nYour list, sign-ins and the relay's identity "
+                "are kept, and Tor DNS goes off.", icon="warning", parent=self.app.root):
+            return
+        self.app.work(self.app.ctl.reset_to_recommended,
+                      done=lambda _r: (self.app.flash("All settings are back to their defaults."), self.app.poll_now()))
+
     def reset_resolvers(self) -> None:
         if not messagebox.askokcancel("Resolvers", "Replace the resolver list with the recommended one?", parent=self.app.root):
             return
@@ -220,7 +227,7 @@ class SettingsTab(Tab):
     def build_ua(self) -> None:
         c = self.card("ua", "User agent", "web", help="The user agent is the line every browser sends that says what browser "
                                                      "and system it is. Noise that claims a different browser than yours can "
-                                                     "stand out. This sets how the plain-HTTP noise sends it; the real "
+                                                     "stand out. This sets how the no-browser noise sends it; the real "
                                                      "browser always sends its own.")
         c.note("Mix (recommended) sends your own browser's user agent most of the time and a random one the rest, so the "
                "noise looks like you and also like other machines; it keeps working when your browser randomises its own "
@@ -303,20 +310,16 @@ class SettingsTab(Tab):
                      "Off until you switch it on. Everything else stays the same; this adds one more layer: bursts of fast DNS "
                      "lookups (names only, no page is loaded) for hundreds to thousands of different domains a minute, mostly "
                      "popular sites with a long tail of random ones, from big public lists that pass the same safety filter as "
-                     "the rest of the app. It follows your DNS settings (encrypted by default) and slows down if the resolver "
+                     "the rest of the app. It follows your DNS settings (always encrypted away from your normal DNS) and slows down if the resolver "
                      "stops answering. It runs only while the noise runs.")
-        self.f_radios(c, "spray_level", [("low", "Spray: low", "about 25 lookups a second"),
-                                         ("medium", "Spray: medium", "about 120 lookups a second"),
-                                         ("high", "Spray: high", "about 400 lookups a second")])
-        self.f_check(c, "geoban", "Stay away from Virginia and government addresses",
-                     "Recommended. Noise never visits a site, and Tor never uses a relay, whose address is in a US Department of "
-                     "Defense block or that a geolocation database places in Virginia; free proxies there are dropped too. "
-                     "Geolocation is a best guess, so this is broad rather than exact. Virginia list: IP Geolocation by DB-IP "
-                     "(db-ip.com), CC BY 4.0.")
-        self.f_check(c, "keep_alive", "Keep it running",
-                     "Recommended. If the noise stops on its own, pauses itself or gets stuck, it is started or woken again "
-                     "within about a minute, so it can run for weeks untouched. A pause you press yourself is never undone, "
-                     "and your daily data limit (if you set one) still holds until midnight.")
+        self.f_radios(c, "spray_level", [("low", "Spray: low", "about one lookup every 3-4 seconds"),
+                                         ("medium", "Spray: medium", "about one lookup a second"),
+                                         ("high", "Spray: high", "about three lookups a second")])
+        c.note("Always on: noise, free proxies and load tests never use an address in a US Department of Defense block, "
+               "and Tor never uses a relay in one or in Virginia (best-guess geolocation by DB-IP, db-ip.com, CC BY 4.0).")
+        c.note("Never stops: while the app is open the noise always runs. If it stops, pauses itself, gets stuck, goes "
+               "quiet or loses Tor, it is brought back by itself, again and again, and the window flashes red and beeps "
+               "until it is back. Stop and Pause last 3 seconds; Quit ends it. Only your daily data limit holds it until midnight.")
         self.f_check(c, "file_transfers", "File transfers",
                      "Recommended. Now and then the noise downloads a real public file and throws it away (mostly photos, sometimes "
                      "a video, zip, document or track) from the Internet Archive's free collections, or uploads a random-sized "
@@ -345,16 +348,10 @@ class SettingsTab(Tab):
         self.f_spin(r, "data_cap", 0, 100000, 10, 8, float).pack(side="left", padx=6)
         c.lbl(r, "MB  (0 = no cap, recommended unless your data is metered)", True).pack(side="left")
         c.heading("Your own activity", "reads only your computer's total traffic counters, never what is in it")
-        self.f_radios(c, "activity", [("off", "Ignore it (default)"),
-                                      ("backoff", "Pause while I'm busy", "Stop noise while you use more than the speed below, "
-                                                                          "so it never slows you down."),
-                                      ("follow", "Mostly when I'm active", "Not recommended: after 10 idle minutes most noise waits "
-                                                                           "until you are back, which also shows when "
-                                                                           "you are at the computer and when you are not.")])
-        r = c.row()
-        c.lbl(r, "Busy means more than").pack(side="left")
-        self.f_spin(r, "busy_kbps", 10, 100000, 50, 8).pack(side="left", padx=6)
-        c.lbl(r, "kbit/s  (400 recommended)", True).pack(side="left")
+        self.f_radios(c, "activity", [("balance", "Keep my total traffic steady (default)",
+                                       "The more you use the connection, the less noise, and the reverse, so "
+                                       "your traffic plus the noise stays about the same. Timing stays random."),
+                                      ("off", "Ignore me", "The noise keeps its own schedule whatever you do.")])
         self.f_check(c, "metrics", "Publish numbers for a monitoring dashboard",
                      "Off by default; most people never need this. For people who already run a tool such as "
                      "Prometheus or Grafana: adds a page at /metrics?t=<your dashboard token> in the web dashboard "
@@ -475,14 +472,15 @@ class SettingsTab(Tab):
         c = self.card("realism", "Realism and sources", "proof")
         r = c.row()
         c.lbl(r, "Browse with a real browser").pack(side="left")
-        self.f_combo(r, "browser", [("auto", "Auto (recommended)"), ("on", "Always"), ("off", "Off: plain HTTP")], 22).pack(side="left", padx=8)
+        self.f_combo(r, "browser", [("auto", "Auto (recommended)"), ("on", "Always"), ("off", "Off: no browser (direct HTTPS fetches)")], 22).pack(side="left", padx=8)
         self.browser_info = c.lbl(r, "", True)
         self.browser_info.pack(side="left")
         c.note("A real Chrome/Edge/Chromium scrolls, pauses to read, moves the mouse, clicks or taps search results and now "
-               "and then downloads a file (discarded). Plain HTTP cannot do any of that and is easier to spot.")
+               "and then downloads a file (discarded). A fetch without a browser cannot do any of that and is easier to spot.")
         r = c.row()
         c.lbl(r, "Browser engine").pack(side="left")
         self.f_combo(r, "engine", [("mine", "Your own Firefox, with your add-ons (recommended)"),
+                                   ("plugin", "Your Firefox, driven by the legalPrivacy plugin"),
                                    ("mix", "The app's own browsers, Chromium and Firefox mixed"),
                                    ("auto", "The app's own browser, the same kind as yours"),
                                    ("chromium", "The app's own Chromium only"), ("firefox", "The app's own Firefox only")],
@@ -533,7 +531,7 @@ class SettingsTab(Tab):
 
     # ── accounts ───────────────────────────────────────────────────────────
     def build_accounts(self) -> None:
-        c = self.card("accounts", "Accounts (optional, off by default)", "proof",
+        c = self.card("accounts", "Accounts", "proof",
                       help="Lets the noise browser browse while signed in to your own Google and Microsoft accounts, so the "
                            "noise looks like a logged-in person. You sign in yourself, in a normal browser window; "
                            "legalPrivacy never sees, stores or types your password or a code. Signed-in visits only load and "
@@ -581,6 +579,79 @@ class SettingsTab(Tab):
             self.acc_ui[pid] = {"pill": st, "msg": msg, "in": b_in, "rs": b_rs, "fg": b_fg, "en": en, "hr": hr, "dy": dy, "ch": ch,
                                 "cb": cb, "label": name}
 
+    # -- "go through every setting": one setting at a time in a small window, bound to the same controls' values
+    def _tour_items(self) -> list:
+        items = []
+        for t in getattr(self.app, "tabs", []):
+            items += [(t, it) for it in getattr(t, "_tour", [])]
+        return items
+
+    def _tour_start(self) -> None:
+        from .gui import load_prefs, save_prefs
+        items = self._tour_items()
+        if not items:
+            return
+        prefs = load_prefs()
+        state = {"i": min(int(prefs.get("tour_at", 0) or 0), len(items) - 1)}
+        win = tk.Toplevel(self.app.root)
+        win.title("Go through every setting")
+        win.transient(self.app.root)
+        win.geometry("560x330")
+        top = ttk.Frame(win, padding=14)
+        top.pack(fill="both", expand=True)
+        where = ttk.Label(top, foreground="#667")
+        where.pack(anchor="w")
+        q = ttk.Label(top, font=self.app.fonts["bold"], wraplength=520, justify="left")
+        q.pack(anchor="w", pady=(6, 4))
+        hint = ttk.Label(top, wraplength=520, justify="left")
+        hint.pack(anchor="w")
+        ctl = ttk.Frame(top)
+        ctl.pack(anchor="w", fill="x", pady=(10, 0))
+        bar = ttk.Frame(top)
+        bar.pack(side="bottom", fill="x")
+
+        def save_at(n):
+            p = load_prefs()
+            p["tour_at"] = n
+            save_prefs(p)
+
+        def show():
+            for w in ctl.winfo_children():
+                w.destroy()
+            tab, (kind, card, text, tip_text, var, opts) = items[state["i"]]
+            where.configure(text=f"{getattr(tab, 'title', '')}{' › ' + card.title() if card else ''} · "
+                                 f"{state['i'] + 1} of {len(items)}")
+            q.configure(text=(text.rstrip(':.') + ("?" if kind == "check" else ":")) if text else "This setting:")
+            hint.configure(text=tip_text or "Change it here if you like, or press Next to keep it as it is.")
+            if kind == "check":
+                ttk.Checkbutton(ctl, text="Yes", variable=var, command=self.app.edited).pack(anchor="w")
+            elif kind == "radio":
+                for o in opts:
+                    ttk.Radiobutton(ctl, text=o[1], value=o[0], variable=var, command=self.app.edited).pack(anchor="w")
+            else:
+                cb = ttk.Combobox(ctl, state="readonly", textvariable=var, values=[lab for _v, lab in opts], width=48)
+                cb.bind("<<ComboboxSelected>>", lambda _e: self.app.edited())
+                cb.pack(anchor="w")
+            nxt.configure(text="Finish" if state["i"] == len(items) - 1 else "Next")
+            save_at(state["i"])
+
+        def step(d):
+            n = state["i"] + d
+            if n >= len(items):
+                save_at(0)
+                win.destroy()
+                return
+            state["i"] = max(0, n)
+            show()
+
+        def stop():
+            win.destroy()
+        ttk.Button(bar, text="Back", command=lambda: step(-1)).pack(side="left")
+        ttk.Button(bar, text="Stop for now", command=stop).pack(side="right", padx=(6, 0))
+        nxt = ttk.Button(bar, text="Next", command=lambda: step(1))
+        nxt.pack(side="right")
+        show()
+
     def f_acc_combo(self, parent, var) -> None:
         opts = {"pause": "Pause for a random while (recommended)", "continue": "Keep going (not recommended)"}
         cb = ttk.Combobox(parent, state="readonly", width=36, values=list(opts.values()))
@@ -625,13 +696,41 @@ class SettingsTab(Tab):
         c.lbl(r, "Firefox path").pack(side="left")
         self.f_entry(r, "firefox_path", 46, "only if the app cannot find your Firefox: the full path to firefox").pack(side="left", padx=8)
         self.f_check(c, "clearnet_enabled", "Clearnet noise enabled")
-        self.f_check(c, "autostart", "Start the noise by itself when this app opens")
         self.f_check(c, "auto_update", "Keep legalPrivacy up to date by itself",
                      "On by default. The downloaded Linux program checks GitHub every six hours and, when a newer release exists, "
                      "downloads it, checks its SHA-256 against the digest GitHub publishes for that file, swaps it in (the old one "
                      "is kept as .previous) and restarts on it. The Tor the app runs is kept current the same way (signature "
                      "checked). Off for pip and git copies, which keep the update notice.")
-        self.f_check(c, "clear_logs_on_restart", "Each time noise starts, clear old Live Log and Activity entries",
+        self.f_check(c, "update_check", "Check GitHub for a newer legalPrivacy",
+                     "On by default. Asks GitHub when the app opens and every six hours whether a newer version is out, "
+                     "and shows a notice on the Dashboard when one is. It sends nothing about you, needs no GitHub account "
+                     "and installs nothing by itself.")
+        r = c.row()
+        self.b_upd = self.app.btn(r, "Check for updates now", "refresh", "secondary", self._check_updates,
+                                  "Asks GitHub right now. Sends nothing about you and installs nothing.")
+        self.b_upd.pack(side="left")
+        self.upd_msg = c.lbl(r, "", True)
+        self.upd_msg.pack(side="left", padx=8)
+        self.f_check(c, "alarm", "Alarm when the noise stops",
+                     "On by default. While the noise is down when it should be running, the window flashes red and beeps "
+                     "until it is back. The app brings the noise back by itself either way.")
+        self.f_check(c, "tor_exit_check", "Check the Tor exit (clearnet through Tor)",
+                     "Off by default. When on, Test Tor, the leak checks and a 10-minute watch each send one clearnet "
+                     "request to check.torproject.org through a Tor exit, to show the exit address and to catch your real "
+                     "IP showing through Tor. An exit relay sees that request's destination, so leave it off unless you "
+                     "want that check: the noise itself only ever visits .onion sites through Tor, never the open web. "
+                     "“Show Tor exit IP” on the Tor tab runs the check once, without switching this on.")
+        self.f_check(c, "keep_settings_on_update", "Keep my settings when legalPrivacy updates",
+                     "Off by default. After an update (a new version, or a git pull that changed the code) the app asks; with "
+                     "this off, no answer in 3 minutes means everything goes back to the new defaults (old settings saved as "
+                     "a backup file; history, My List, sign-ins and the relay's identity are always kept).")
+        r = c.row()
+        self.app.btn(r, "Reset all settings to defaults…", None, "danger", self._reset_all,
+                     "Asks first. Your list, sign-ins and the relay's identity are kept; Tor DNS goes off.").pack(side="left")
+        self.app.btn(r, "Go through every setting…", None, "secondary", self._tour_start,
+                     "One setting at a time, with what it does and its default. Stop any time; it carries on from there."
+                     ).pack(side="left", padx=(8, 0))
+        self.f_check(c, "clear_logs_on_restart", "Each time noise starts, clear old App log and Requests entries",
                      "Recommended. They are kept in memory only and always cleared when legalPrivacy quits.")
         r = c.row()
         c.lbl(r, "Clear entries older than").pack(side="left")
@@ -649,7 +748,8 @@ class SettingsTab(Tab):
 
     # ── panic ──────────────────────────────────────────────────────────────
     def build_panic(self) -> None:
-        c = self.card("panic", "Panic", "bolt", help="Stops the noise right away. Medium also clears the log and the noise "
+        c = self.card("panic", "Panic", "bolt", help="Stops the noise right away; like Stop, it starts again by itself 3 seconds later "
+                                                     "(only Quit ends it). Medium also clears the log and the noise "
                                                      "browser's cookies, and deletes any signed-in account sessions. Hard also "
                                                      "stops Tor and deletes what legalPrivacy recorded about connections and "
                                                      "its log files. Your settings are never deleted.")
@@ -665,7 +765,7 @@ class SettingsTab(Tab):
 
     def panic(self, level: str) -> None:
         what = {"soft": "Stop the noise now?",
-                "medium": "Stop the noise, clear the live log and delete the noise browser's cookies and any signed-in "
+                "medium": "Stop the noise, clear the app log and delete the noise browser's cookies and any signed-in "
                           "account sessions?",
                 "hard": "Stop the noise and Tor, and delete everything legalPrivacy recorded (Proof data, cookies, logs)? "
                         "Your settings stay."}[level]
@@ -715,15 +815,26 @@ class SettingsTab(Tab):
         self.ua_applies.configure(text=d.get("applies_to", ""))
         self._set_ua_pin(self.app.ctl.profile.identity.ua_pin)
 
+    def _check_updates(self) -> None:
+        self.b_upd.state(["disabled"])
+        self.upd_msg.configure(text="Checking GitHub…")
+
+        def done(u):
+            self.b_upd.state(["!disabled"])
+            self.upd_msg.configure(text=L.update_line(u))
+
+        def error(exc):
+            self.b_upd.state(["!disabled"])
+            self.upd_msg.configure(text=f"Could not check: {exc}")
+        self.app.work(self.app.ctl.update_check, done=done, error=error)
+
     def update_state(self, st: dict) -> None:
         dns = st.get("dns") or {}
         self.dns_report = dns
         self.render_res()
         self.b_check.configure(text="Checking…" if dns.get("checking") else "Check now")
         self.b_check.state(["disabled"] if dns.get("checking") else ["!disabled"])
-        sy = dns.get("system") or []
-        self.sys_note.configure(text=("Your normal DNS right now: " + ", ".join(x["ip"] + (f" ({x['what']})" if x.get("what") else "") for x in sy))
-                                if sy else "Your normal DNS: press “Check now” to see which servers this computer uses.")
+        self.sys_note.configure(text="\n".join(L.real_dns_lines(dns)))
         if dns.get("intercepted"):
             self.warn.configure(text="Your network appears to intercept DNS. Every resolver was really answered by the same "
                                      "machine, so lookups do not reach the servers listed. A VPN usually fixes this; until "
@@ -736,7 +847,7 @@ class SettingsTab(Tab):
                                          "(unencrypted) DNS, like most lookups; the encryption requirement is a quality bar "
                                          "for the servers.")
         b = st.get("browser") or {}
-        self.browser_info.configure(text=("✓ using " + str(b.get("detail", "")).replace("\\", "/").split("/")[-1]) if b.get("active")
+        self.browser_info.configure(text=("✓ in use: " + str(b["summary"]) if b.get("summary") else "✓ available") if b.get("active")
                                     else "off" if b.get("setting") == "off" else "⚠ " + str(b.get("detail", "")))
         rows = [L.feed_row(f) for f in st.get("feeds") or []]
         sig = repr(rows)

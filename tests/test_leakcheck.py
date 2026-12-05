@@ -13,6 +13,7 @@ def test_every_check_has_want_saw_status_and_plain_words():
     facts = {"running": True, "paused": False, "dns": {"mode": "mix", "resolvers": [
         {"ip": "1.1.1.1", "enabled": True, "verdict": "ok"}, {"ip": "9.9.9.9", "enabled": True, "verdict": "down"}]},
         "system_resolvers": [{"ip": "10.0.0.1", "what": "your router"}],
+        "system_real": {"ip": "9.9.9.9", "label": "Quad9 (AS19281, CH)", "flags": []},
         "tor": {"ready": True, "state": "ready", "pct": 100},
         "exit": {"direct_ip": "1.2.3.4", "tor_ip": "5.6.7.8", "is_tor": True},
         "real_browser": True, "own_ua": True}

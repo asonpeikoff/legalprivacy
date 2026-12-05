@@ -144,7 +144,7 @@ class SecurityTab(Tab):
         self.b_quar.pack(side="left", padx=(6, 0))
 
         # 5. self-test
-        c = add_card(self, app, "Self-test (EICAR)", "check")
+        c = add_card(self, app, "EICAR self-test", "check")
         c.note("Writes the standard, harmless EICAR antivirus test string to a temporary file, scans it with this app's "
                "signatures, shows whether it was detected, and deletes it. Your own antivirus may react to that file.")
         self.b_self = app.btn(c.row(), "Run the self-test", "play", "secondary", self.selftest)
@@ -165,6 +165,7 @@ class SecurityTab(Tab):
 
         # 7. log
         c = add_card(self, app, "Antivirus log", "log")
+        c.note("↓ Newest first — oldest at the bottom", pady=(0, 2))
         self.log = tk.Text(c.body, height=8, wrap="word", state="disabled", relief="flat", highlightthickness=1,
                            font=app.fonts["mono"], padx=8, pady=6)
         self.log.pack(fill="x")
@@ -331,11 +332,13 @@ class SecurityTab(Tab):
         if seq == self._log_seq:
             return
         self._log_seq = seq
+        at_top = self.log.yview()[0] <= 0.01
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
-        self.log.insert("end", "\n".join(f"{x['t']}  {x['text']}" for x in lines))
+        self.log.insert("end", "\n".join(f"{x['t']}  {x['text']}" for x in reversed(lines)))
         self.log.configure(state="disabled")
-        self.log.see("end")
+        if at_top:
+            self.log.see("1.0")
 
     def retheme(self) -> None:
         self._sigs.clear()

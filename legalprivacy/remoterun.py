@@ -64,6 +64,45 @@ AGENT_FILE = "agent.py"
 SETTINGS_FILE = "settings.json"
 
 
+
+KEY_ORDER = ("id_ed25519", "id_ecdsa", "id_rsa", "id_ed25519_sk", "id_ecdsa_sk", "id_dsa")
+
+
+def ssh_home() -> Path:
+    """Your home folder, also when the app was started with sudo (then the key files are yours, not root's)."""
+    import os
+    import pwd
+    user = os.environ.get("SUDO_USER") if hasattr(os, "geteuid") and os.geteuid() == 0 else None
+    if user and user != "root":
+        try:
+            return Path(pwd.getpwnam(user).pw_dir)
+        except KeyError:
+            pass
+    return Path.home()
+
+
+def find_ssh_keys(folder: Path | None = None) -> list[str]:
+    """Private key files in ~/.ssh, the usual ones first. Only the first line is read, to tell a private key from other
+    files; the key itself is never read, kept, logged or sent."""
+    d = folder or (ssh_home() / ".ssh")
+    found = []
+    try:
+        files = [f for f in d.iterdir() if f.is_file() and not f.name.endswith((".pub", ".old", ".bak"))
+                 and f.name not in ("known_hosts", "authorized_keys", "config", "environment")]
+    except OSError:
+        return []
+    for f in files:
+        try:
+            with f.open("rb") as fh:
+                head = fh.read(64)
+        except OSError:
+            continue
+        if head.startswith(b"-----BEGIN") and b"PRIVATE KEY" in head:
+            found.append(f)
+    found.sort(key=lambda f: (KEY_ORDER.index(f.name) if f.name in KEY_ORDER else len(KEY_ORDER), f.name))
+    home = str(ssh_home())
+    return [("~" + str(f)[len(home):]) if str(f).startswith(home + "/") else str(f) for f in found]
+
 class RemoteConfigError(SSHError, ConfigError):
     """A bad setting for a remote machine (the text is safe to show)."""
 
@@ -303,7 +342,7 @@ class RemoteManager:
     def snapshot(self) -> dict[str, Any]:
         with self._lock:
             return {"available": paramiko_available(), "authorised_note": AUTHORISED_NOTE, "secret_note": SECRET_NOTE,
-                    "machines": [self._snap(m) for m in self.machines.values()]}
+                    "keys": find_ssh_keys(), "machines": [self._snap(m) for m in self.machines.values()]}
 
     def _snap(self, m: RemoteMachine) -> dict:
         with m.lock:
@@ -434,7 +473,7 @@ class RemoteManager:
             with m.lock:
                 m.info, m.platform, m.state = info, plat, "idle"
             m.add_log(f"Test OK: {info['os']}, python {info['python_path']}, "
-                      f"browser {info['browser'] or 'none (plain HTTP lane)'}")
+                      f"browser {info['browser'] or 'none (no-browser lane, HTTPS)'}")
             return {"ok": True, "status": "ok", **info, "message": "Connected, and the machine can run the noise."}
         except HostKeyUnknown as exc:
             with m.lock:
@@ -562,7 +601,7 @@ class RemoteManager:
             self.log.warn("remote", f"{m.label}: {m.error}")
         except Exception as exc:                       # never lose a worker silently
             with m.lock:
-                m.state, m.error = "error", f"Unexpected {type(exc).__name__}; see the Live Log."
+                m.state, m.error = "error", f"Unexpected {type(exc).__name__}; see the App log."
             self.log.error("remote", f"{m.label}: unexpected {type(exc).__name__}")
         finally:
             with m.lock:
@@ -644,7 +683,7 @@ def facts_text(m: dict) -> str:
     if m.get("python"):
         bits.append("python: " + str(m["python"]))
     if m.get("os"):
-        bits.append("browser: " + (m.get("browser") or "none (plain HTTP)"))
+        bits.append("browser: " + (m.get("browser") or "none (direct HTTPS fetches)"))
     bits.append("host key: " + (m["host_key"] if m.get("host_key") else "not trusted yet"))
     bits.append(("key: " + (m.get("key_path") or "")) if m.get("auth") == "key" else "password login")
     if m.get("uptime"):

@@ -21,6 +21,8 @@ def _pause_on_windows_error() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .procname import set_name
+    set_name()                          # shows up as "legalprivacy": killall legalprivacy works
     ap = argparse.ArgumentParser(prog="legalprivacy-launch", description=__doc__)
     ap.add_argument("--text", action="store_true", help="terminal menu instead of the dashboard")
     ap.add_argument("--no-browser", action="store_true", help="don't open a browser automatically")
@@ -44,7 +46,11 @@ def main(argv: list[str] | None = None) -> int:
                 port = int((raw.get("app") or {}).get("port", 8765))
             except (OSError, ValueError, yaml.YAMLError):
                 port = 8765
-        print(f"http://127.0.0.1:{port}/?t={_load_token()}")
+        # Prefer the running server's own link when it answers with this install's token: the
+        # configured port can still belong to a dying older copy during a restart, or the server
+        # can have fallen back to another port, so the configured port is only the fallback.
+        from .webui import running_instance
+        print(running_instance(port) or f"http://127.0.0.1:{port}/?t={_load_token()}")
         return 0
     from .paths import ensure_utf8_console
     ensure_utf8_console()
