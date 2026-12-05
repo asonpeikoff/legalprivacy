@@ -416,7 +416,7 @@ def test_logo_easter_egg_needs_something_a_normal_user_would_not_do(tk_app, tmp_
     app = tk_app
     app._egg = False
     app._show_logo(0)
-    assert app._logo_now is app.logo_trad                       # the plain wordmark by default
+    assert app._logo_now is app.logo_main                       # the red-white-blue logo by default
     for _ in range(2):
         app._logo_click()
     assert not app._egg                                         # two clicks are nothing special
@@ -425,14 +425,14 @@ def test_logo_easter_egg_needs_something_a_normal_user_would_not_do(tk_app, tmp_
     app._logo_click()
     assert app._logo_now is app.logos[1]                        # now clicking switches versions
     app._show_logo(3)
-    assert app._logo_now is app.logos[3]                        # and tabs pick their own
+    assert app._logo_now is app.logos[1]                        # and tabs pick their own (3 wraps to the second version)
     app._logo_keys = gui.KONAMI[:-1]
 
     class Ev:
         keysym, widget = "a", app.root
 
     app._logo_key(Ev)                                           # the Konami code undoes it
-    assert not app._egg and not f.exists() and app._logo_now is app.logo_trad
+    assert not app._egg and not f.exists() and app._logo_now is app.logo_main
 
 
 def test_nudge_buttons_move_the_mix_and_save_it(tk_app):
@@ -475,15 +475,21 @@ def test_tor_tab_has_the_tor_browser_card_like_the_web_dashboard(tk_app, monkeyp
     assert F.FIELDS["tor_share_browser"][0] == ("transports", "tor", "share_browser")
 
 
-def test_trad_logo_choices_are_packaged():
-    """Every header logo variant has its PNG in the package, and the first (the default) is the fixed one."""
+def test_the_header_logo_is_the_red_white_and_blue_one_and_the_old_wordmark_files_are_gone():
+    """The header logo is the red, white and blue wordmark, the window icon is the square stacked logo,
+    and no file of the retired text-only wordmark still ships."""
     from pathlib import Path
 
     from legalprivacy import gui
-    assert gui.TRAD_LOGOS[0][0] == "" and gui.TRAD_LOGOS[0][2] == "logo_trad.png"
     web = Path(gui.__file__).parent / "web"
-    for _key, _label, fname in gui.TRAD_LOGOS:
-        assert (web / fname).is_file(), fname
+    assert (web / "logo-texas.png").is_file() and (web / "logo-texas.webp").is_file()
+    assert (web / "icon.png").is_file() and (web / "favicon.png").is_file()
+    assert not hasattr(gui, "TRAD_LOGOS")
+    for fname in ("logo.png", "logo_trad.png", "logo_trad_01-pop-type.png", "logo_trad_02-pop-shadow.png",
+                  "logo_trad_04-painted.png", "logo_trad_05-rope-two-tone.png", "logo_trad_07-terminal.png",
+                  "logo_v1.png", "logo_v2.png", "logo_v3.png", "logo_v4.png", "logo_v5.png", "logo_v6.png"):
+        assert not (web / fname).exists(), fname
+    assert not (web / "logos" / "trad").exists()
 
 
 def test_go_through_every_setting_window(tk_app, monkeypatch, tmp_path):
