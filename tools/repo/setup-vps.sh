@@ -14,7 +14,10 @@ if command -v apt-get >/dev/null; then
   apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y gnupg apt-utils createrepo-c rpm nginx curl jq
 elif command -v dnf >/dev/null; then
-  dnf install -y gnupg2 createrepo_c rpm-sign nginx curl jq dpkg
+  # apt-utils (from EPEL) provides apt-ftparchive, which publish.sh needs
+  # to build the apt metadata. Without it the publish step dies at
+  # "apt-ftparchive: command not found" after the packages are downloaded.
+  dnf install -y gnupg2 createrepo_c rpm-sign nginx curl jq dpkg apt-utils
 else
   echo "needs apt-get or dnf"; exit 1
 fi
