@@ -23,6 +23,7 @@ from typing import Any
 import yaml
 
 from . import __version__
+from . import core_logic as core
 from .config import (ConfigError, Profile, apply_overrides, profile_to_dict, valid_bridge_line)
 from .engines import ENGINE_NAMES, SEARCH_WEIGHTS, load_wordlist
 from .dnsplan import DnsPlan
@@ -2494,29 +2495,23 @@ class Controller:
         if t is None:
             return
         now = time.time()
-        fixes = getattr(self, "_tor_fix_times", None)
-        if fixes is None:
-            fixes = self._tor_fix_times = []
-        fixes[:] = [ts for ts in fixes if now - ts < 3600] + [now]
-        rate_10min = sum(1 for ts in fixes if now - ts < 600)
         last_err = ""
         r = getattr(self, "runner", None)
         if r is not None:
             lane = next((ln for ln in getattr(r, "lanes", []) if ln.name == "tor"), None)
             last_err = (getattr(lane, "last_error", None) or "") if lane else ""
-        unhealthy = rate_10min >= 3
-        if unhealthy:
-            self.log.warn("tor", f"Tor's health looks bad: it has needed fixing {rate_10min} times in the last 10 "
+        managed_tor = getattr(t, "mode", "") == "managed"
+        h = core.tor_health(getattr(self, "_tor_fix_times", []), now, last_err, managed_tor,
+                            getattr(t, "bridge_mode", "off") == "off", getattr(t, "state", "ready") == "ready", level)
+        self._tor_fix_times, level = h["fixes"], h["level"]
+        if h["unhealthy"]:
+            self.log.warn("tor", "Tor's health looks bad: it has needed fixing "
+                                 f"{sum(1 for ts in h['fixes'] if now - ts < 600)} times in the last 10 "
                                  "minutes (not counting any identity rotation done on purpose).")
-        want_bridges = (unhealthy or "introduction point" in last_err.lower()) \
-            and getattr(t, "mode", "") == "managed" and getattr(t, "bridge_mode", "off") == "off"
-        if want_bridges:
+        if h["bridges"]:
             self.log.warn("tor", "Switching on built-in bridges: direct connections keep failing"
                                  + (" (can't reach introduction points)." if "introduction point" in last_err.lower() else "."))
             t.configured_bridge_mode = t.bridge_mode = "obfs4"
-            level = max(level, 2)
-        if getattr(t, "state", "ready") != "ready":
-            level = max(level, 2)       # Tor never finished connecting: new circuits cannot help, restart it
         managed = getattr(t, "mode", "") == "managed" and not getattr(t, "share_browser", False)
         if level >= 3 and managed:
             way = t.switch_way()

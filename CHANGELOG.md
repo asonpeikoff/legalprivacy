@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The recovery and resolver rules now live in one file, with an R twin.** `legalprivacy/core_logic.py` holds the Tor ladder, the connecting ways, retries and backoff, the onion-failure streaks, the health check and the DNS server choice as plain functions with no threads, clocks or network. The keep-alive, Tor manager, scheduler, controller and DNS planner call it. `tools/core_logic.R` is the same rules in R, and `tests/core_vectors.json` (written by `tools/make_core_vectors.py`) holds inputs and answers; the R script matches all 2,490 of them.
+
 - **No more fixed minutes anywhere in the recovery.** The Tor ladder used exact times (test page at 5 minutes, new identity at 8, restart at 11, reset at 13, alarm at 15, restarts every 10, waits of 20, 30 and 120 seconds), and the DNS "too slow" cutoff was one exact number. Each is now only a centre: every Tor episode draws its own times (about 0.6 to 1.5 times the centre, always in the same order and at least 45 seconds apart), and the DNS cutoff gets a fresh random factor (0.75 to 1.5) at every server check. Nothing the app does to recover happens at a repeatable delay after something else.
 
 - **The fallback DNS server is used far less.** It took over whenever no main (OpenNIC) server answered within 250 ms on a single test, which volunteer servers in Germany often miss from far away or on a cold lookup. Now a main server counts as fast if its best answer out of the last three is under 700 ms, so one slow test no longer pushes it out. Saved settings that still had 250 are moved to 700 once.

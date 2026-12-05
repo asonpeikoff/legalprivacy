@@ -30,6 +30,7 @@ from typing import Any
 from .config import BANNED_RELAYS, valid_bridge_line
 from .events import EventLog
 from .paths import tor_dir
+from . import core_logic as core
 from . import tordns
 from .torcontrol import TorControl, TorControlError, split_hostport
 
@@ -338,7 +339,7 @@ class TorManager:
         (direct, then each built-in bridge type, then your own bridges). Returns the way chosen ("off" means direct)."""
         ladder = self.ladder()
         cur = self.bridge_mode
-        mode = ladder[(ladder.index(cur) + 1) % len(ladder)] if cur in ladder else ladder[0]
+        mode = core.next_way(ladder, cur)
 
         def _r():
             self.stop()
@@ -687,25 +688,16 @@ class TorManager:
         return f"ClientTransportPlugin {transport} exec {exe}" if exe else None
 
     # ── staying connected ────────────────────────────────────────────────
-    STALL_SECS = 90            # no bootstrap progress for this long (and not connected) = stuck
-    REFUSED_SECS = 20          # every bridge refused by the avoid list for this long = stuck (it will never change by itself)
-    MAX_BACKOFF = 600
-    RETRY_DELAY = 2            # seconds before the next way is tried
+    STALL_SECS = core.STALL_SECS            # no bootstrap progress for this long (and not connected) = stuck
+    REFUSED_SECS = core.REFUSED_SECS          # every bridge refused by the avoid list for this long = stuck (it will never change by itself)
+    MAX_BACKOFF = core.MAX_BACKOFF
+    RETRY_DELAY = core.RETRY_DELAY            # seconds before the next way is tried
 
     def ladder(self) -> list[str]:
-        """Ways to connect, in order: what you chose, then direct, then each built-in bridge type, then your own bridges.
-        A way whose bridges the avoid list rules out entirely is skipped. The avoid list is never part of what changes."""
-        order = [self.configured_bridge_mode]
-        if self.bridge_auto:
-            order += ["off", "obfs4", "snowflake", "meek", "custom"]
-        out = []
-        for m in order:
-            if m in out or (m == "custom" and not self.bridges):
-                continue
-            if m != "off" and not self.usable_bridges(m):
-                continue
-            out.append(m)
-        return out or ["off"]
+        """Ways to connect, in order (rules in core_logic.way_ladder). A way whose bridges the avoid list rules out
+        entirely is skipped. The avoid list is never part of what changes."""
+        usable = {m: bool(self.usable_bridges(m)) for m in ("obfs4", "snowflake", "meek", "custom")}
+        return core.way_ladder(self.configured_bridge_mode, bool(self.bridge_auto), bool(self.bridges), usable)
 
     def _watchdog(self, started: float) -> None:
         """Watches one start. Stuck (no progress, Tor exited, or every bridge refused) -> the next way on the ladder."""
@@ -721,10 +713,11 @@ class TorManager:
             now = time.time()
             if self.bootstrap_pct > last_pct:
                 last_pct, last_move = self.bootstrap_pct, now
-            refused = self._refused_since and now - self._refused_since > self.REFUSED_SECS and self.bootstrap_pct < 10
-            if self.state == "error" or now - last_move > self.STALL_SECS or refused:
-                why = ("Tor stopped" if self.state == "error" else "every bridge was refused by the avoid list" if refused
-                       else f"no progress for {int(now - last_move)} s at {self.bootstrap_pct}%")
+            why = core.stuck(self.state, now - last_move,
+                             (now - self._refused_since) if self._refused_since else None, self.bootstrap_pct)
+            if why is not None:
+                if why == "no progress":
+                    why = f"no progress for {int(now - last_move)} s at {self.bootstrap_pct}%"
                 self._recover(why, started)
                 return
 
@@ -736,11 +729,9 @@ class TorManager:
                 return
             self._recovering = started or self.started_at
             ladder = self.ladder()
-            self._attempt += 1
-            delay = self.RETRY_DELAY
-            if self._attempt >= len(ladder):
-                self._attempt, self._rounds = 0, self._rounds + 1
-                delay = min(30 * 2 ** (self._rounds - 1), self.MAX_BACKOFF)
+            self._attempt, self._rounds, delay, wipe = core.recover_step(self._attempt, self._rounds, len(ladder),
+                                                                         self.RETRY_DELAY, self.MAX_BACKOFF)
+            if wipe:
                 self._wipe_next = True
             mode = ladder[self._attempt]
         how = "directly" if mode == "off" else f"with the {'saved' if mode == 'custom' else 'built-in ' + mode} bridges"

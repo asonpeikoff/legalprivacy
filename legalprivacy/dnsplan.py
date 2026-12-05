@@ -27,6 +27,8 @@ import subprocess
 import threading
 import time
 
+from . import core_logic as core
+
 PROBE_NAME = "wikipedia.org"
 WHOAMI_NAME = "whoami.akamai.net"
 QUAD9 = [("9.9.9.9", "Quad9"), ("149.112.112.112", "Quad9")]   # docs.quad9.net/services (Secure)
@@ -258,7 +260,7 @@ class DnsPlan:
         # no-logs servers count 3x, anonymized-logs 1x (only matters when the whole directory is on)
         self._opennic_w = {p[0]: (3.0 if len(p) > 3 and p[3] == "none" else 1.0) for p in self.directory}
         self.health: dict[str, dict] = {}
-        self._slow_factor = 1.0
+        self._slow_u = 1 / 3     # until the first check: cutoff = the setting
         self._rtts: dict[str, list[int]] = {}      # each server's last few answer times, for _smoothed
         self.system: list[str] = []
         self.system_egress: str | None = None
@@ -292,38 +294,27 @@ class DnsPlan:
         return [(r["ip"], r["name"]) for r in self.configured()]
 
     def _usable(self, servers: list[dict], fast_only: bool) -> list[dict]:
+        cutoff = self._slow_now()
         out = []
         for r in servers:
-            if self.verdict(r["ip"]) in ("hijack", "disagrees"):
-                continue                        # caught lying: out of rotation until it behaves
             h = self.health.get(r["ip"])
-            if h is None:                       # not checked yet: usable until a check says otherwise
-                if not fast_only or not self.health:
-                    out.append(r)
-                continue
-            if h["ok"] and (not fast_only or (h["rtt_ms"] or 0) <= self._slow_now()):
+            if core.is_usable(self.verdict(r["ip"]), h is not None, bool(h and h["ok"]), (h or {}).get("rtt_ms"),
+                              fast_only, cutoff, bool(self.health)):
                 out.append(r)
         return out
 
     def secure_choice(self) -> dict | None:
-        """Fast primaries; else fallbacks; else slow-but-answering primaries."""
+        """Fast primaries; else fallbacks; else slow-but-answering primaries (rules in core_logic)."""
         prim, fb = self.configured("primary"), self.configured("fallback")
-        for pool in (self._usable(prim, True), self._usable(fb, False), self._usable(prim, False)):
-            if pool:
-                pool = self._cap_share(pool)
-                w = [r.get("weight", 1.0) * (0.3 if r["ip"] in self.disputed else 1.0) for r in pool]
-                pick = self.rng.choices(pool, weights=w)[0]
-                self._recent = (self._recent + [pick["ip"]])[-40:]
-                return pick
-        return None
-
-    def _cap_share(self, pool: list[dict]) -> list[dict]:
-        """No single server answers more than about half of the lookups (when there are others to use),
-        so a compromised server never sees more than a thin slice of what you look up."""
-        if len(pool) < 3 or len(self._recent) < 10:
-            return pool
-        keep = [r for r in pool if self._recent.count(r["ip"]) / len(self._recent) <= 0.50]
-        return keep or pool
+        pool = core.first_pool(self._usable(prim, True), self._usable(fb, False), self._usable(prim, False))
+        if not pool:
+            return None
+        keep = set(core.cap_share([r["ip"] for r in pool], self._recent))
+        pool = [r for r in pool if r["ip"] in keep]
+        w = core.choice_weights([r.get("weight", 1.0) for r in pool], [r["ip"] in self.disputed for r in pool])
+        pick = self.rng.choices(pool, weights=w)[0]
+        self._recent = (self._recent + [pick["ip"]])[-40:]
+        return pick
 
     def current_mode(self) -> str:
         mode = self.cfg.mode
@@ -354,7 +345,7 @@ class DnsPlan:
         """Probe every configured resolver plus your normal DNS. Blocking; run in a thread."""
         with self._lock:
             self.checking = True
-            self._slow_factor = self.rng.uniform(0.75, 1.5)
+            self._slow_u = self.rng.random()
             try:
                 self.system = system_resolvers()
                 sysr = next((x for x in self.system if not x.startswith("127.")), None)
@@ -367,19 +358,14 @@ class DnsPlan:
                 self.checking = False
 
     def _slow_now(self) -> float:
-        """The 'too slow' cutoff for this check: the setting, scaled by a fresh random factor each time the servers are
-        checked, so which resolver gets used never flips at one exact, repeatable number of milliseconds."""
-        return self.cfg.slow_ms * self._slow_factor
+        """The 'too slow' cutoff for this check (the setting, scaled by a fresh random draw: core_logic.dns_cutoff)."""
+        return core.dns_cutoff(self.cfg.slow_ms, self._slow_u)
 
     def _smoothed(self, ip: str, h: dict) -> dict:
-        """One slow probe (a cold lookup, a busy moment) must not push a good server out of use: the speed that counts is
-        the best of its last three answers. A server that does not answer stays down at once."""
-        hist = self._rtts.setdefault(ip, [])
-        if h["ok"] and h["rtt_ms"] is not None:
-            hist[:] = (hist + [h["rtt_ms"]])[-3:]
-            h["rtt_ms"] = min(hist)
-        else:
-            hist.clear()
+        """One slow probe must not push a good server out of use: its speed is the best of its last three answers."""
+        hist, rtt = core.smooth_rtt(self._rtts.get(ip, []), bool(h["ok"]), h["rtt_ms"])
+        self._rtts[ip] = hist
+        h["rtt_ms"] = rtt
         return h
 
     def _who_is_who(self) -> None:

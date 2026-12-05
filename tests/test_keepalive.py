@@ -225,7 +225,7 @@ def _ladder_setup(probe_ok=False):
     now = [10_000.0]
     ka = K.KeepAlive(ctl, clock=lambda: now[0])
     ka.wall = lambda: wall[0]
-    ka._jit = lambda base: base                                     # exact times, so the order can be checked
+    ka._draw_u = lambda: 4 / 9                                      # the centre of every range: exact times, so the order can be checked
     ka._lad_draw()
 
     ka.tick()                                                       # the watchdog is already ticking before the quiet starts

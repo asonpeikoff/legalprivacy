@@ -20,29 +20,29 @@ import random
 import threading
 import time
 
+from . import core_logic as core
+
 STALL_SECONDS = 20 * 60
 SILENT_SECONDS = 30 * 60          # nothing sent although some of this hour's plan is still to do
 SILENT_ANYWAY_SECONDS = 90 * 60   # nothing sent at all: every hour gets a new plan, so this is never right
 # The Tor ladder: how long (seconds) the Tor lane may go without ONE successful onion page before each step. These are only
 # the centres: every episode draws its own times around them (see KeepAlive._lad_draw), so nothing happens at exact,
 # repeatable minutes after anything else.
-TOR_PROBE_AT = 5 * 60             # 1. load a test page now, whatever the pacing says
-TOR_NEWID_AT = 8 * 60             # 2. still nothing: ask for a new identity, then test again
-TOR_RESTART_AT = 11 * 60          # 3. still nothing: restart Tor completely, then test again
-TOR_RESET_AT = 13 * 60            # 4. still nothing: wipe Tor's saved state and try the next way of connecting
-TOR_ALARM_AT = 15 * 60            # 5. still nothing: the alarm (red bar and whine); the restarts go on
-TOR_RESTART_AGAIN = 10 * 60       # while the alarm is on, Tor is restarted again this often
-TOR_RETEST_AFTER_NEWID = 20.0     # seconds to let the new circuits build before the test page
-TOR_RETEST_AFTER_RESTART = 30.0   # seconds before the test page after a restart (it also waits for Tor to be ready)
+TOR_PROBE_AT = core.PROBE_AT              # 1. load a test page now, whatever the pacing says
+TOR_NEWID_AT = core.NEWID_AT              # 2. still nothing: ask for a new identity, then test again
+TOR_RESTART_AT = core.RESTART_AT           # 3. still nothing: restart Tor completely, then test again
+TOR_RESET_AT = core.RESET_AT             # 4. still nothing: wipe Tor's saved state and try the next way of connecting
+TOR_ALARM_AT = core.ALARM_AT             # 5. still nothing: the alarm (red bar and whine); the restarts go on
+TOR_RESTART_AGAIN = core.AGAIN        # while the alarm is on, Tor is restarted again this often
+TOR_RETEST_AFTER_NEWID = core.RETEST_NEWID      # seconds to let the new circuits build before the test page
+TOR_RETEST_AFTER_RESTART = core.RETEST_RESTART    # seconds before the test page after a restart (it also waits for Tor to be ready)
 TICK_SECONDS = 5
 PAUSE_SECONDS = 3                 # how long Stop and Pause last
-BACKOFF_FIRST, BACKOFF_MAX = 5.0, 300.0
+BACKOFF_FIRST, BACKOFF_MAX = core.BACKOFF_FIRST, core.BACKOFF_MAX
 ALARM_AFTER = 15                  # seconds down before the alarm goes off (a normal restart takes a few)
 
 
-def backoff(tries: int) -> float:
-    """Seconds to wait before try number `tries` + 1: 0 for the first, then 5, 10, 20 ... at most 300."""
-    return 0.0 if tries <= 0 else min(BACKOFF_MAX, BACKOFF_FIRST * 2 ** (tries - 1))
+backoff = core.backoff
 
 
 IP_CHECK_EVERY = 600              # while Tor is up: check every 10 minutes that it does not show your real IP
@@ -59,7 +59,7 @@ class KeepAlive:
         self.wall = time.time              # wall clock for "last onion page" (the runner stamps it with time.time())
         self._expected_since: float | None = None   # since when onion pages have been expected (the lane open, budget left)
         self.rng = random.Random()
-        self._jit = lambda base: base * self.rng.uniform(0.6, 1.5)     # tests replace this with an exact one
+        self._draw_u = self.rng.random                                  # tests replace this with a fixed number
         self._lad_draw()
         self._lad_step = 0                 # 0 nothing done yet, 1 test page, 2 new identity, 3 restart, 4 reset + next way of connecting
         self._lad_last_ok = 0.0            # the last_onion_ok this episode started from
@@ -201,7 +201,7 @@ class KeepAlive:
         if now < self._tor_next:
             return None
         self._tor_tries += 1
-        self._tor_next = now + max(60.0, backoff(self._tor_tries))
+        self._tor_next = now + core.tor_start_wait(self._tor_tries)
         ctl.log.warn("tor", f"Tor is not running ({getattr(tm, 'error', None) or tm.state}). Starting it again.")
         try:
             tm.start()
@@ -258,38 +258,38 @@ class KeepAlive:
                 self._lad_probe_at = now + 60
                 self.ctl.log.info("tor", "The Tor test page still did not load: trying it again in a minute.")
         busy = self._lad_probe is not None
-        if idle >= self._lad_t["alarm"]:
+        if core.alarm_on(idle, self._lad_t):
             if self._tor_alarm_since is None:
                 self._tor_alarm_since = wall - (idle - self._lad_t["alarm"])
                 self.ctl.log.warn("tor", f"No Tor page has loaded for {int(idle // 60)} minutes: alarm.")
-            if self._lad_step >= 4 and wall - self._lad_restart_at >= self._lad_t["again"] and not busy:
-                self._lad_step = 2                       # go round again: restart Tor, then reset on the next way
+        since = wall - self._lad_restart_at
         if self._lad_probe_at is not None and now >= self._lad_probe_at and not busy:
+            action = "probe-due"                        # a scheduled test page goes first; the ladder waits a tick
+        else:
+            action, self._lad_step = core.ladder_decide(self._lad_step, idle, self._lad_t, busy,
+                                                        self._lad_probe_at is not None, since)
+        if action == "probe-due":
             self._lad_probe_at = None
             self._start_probe()
             did = "tor"
-        elif idle >= self._lad_t["reset"] and self._lad_step == 3 and not busy \
-                and wall - self._lad_restart_at >= self._lad_t["reset_gap"]:
-            self._lad_step = 4
+        elif action == "reset":
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes and a restart did not help: "
                                      "deleting Tor's saved state and trying the next way of connecting.")
             self._tor_fix(3)
             self._lad_probe_at = now + self._lad_t["retest_restart"]
             did = "tor"
-        elif idle >= self._lad_t["restart"] and self._lad_step < 3 and not busy and self._lad_probe_at is None:
-            self._lad_step, self._lad_restart_at = 3, wall
+        elif action == "restart":
+            self._lad_restart_at = wall
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes and a new identity did not help: restarting Tor.")
             self._tor_fix(2)
             self._lad_probe_at = now + self._lad_t["retest_restart"]
             did = "tor"
-        elif idle >= self._lad_t["newid"] and self._lad_step < 2 and not busy and self._lad_probe_at is None:
-            self._lad_step = 2
+        elif action == "newid":
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes: asking for a new identity.")
             self._tor_fix(1)
             self._lad_probe_at = now + self._lad_t["retest_newid"]
             did = "tor"
-        elif idle >= self._lad_t["probe"] and self._lad_step < 1 and not busy and self._lad_probe_at is None:
-            self._lad_step = 1
+        elif action == "probe":
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes: loading a test page now.")
             self._start_probe()
             did = "tor"
@@ -328,16 +328,8 @@ class KeepAlive:
         threading.Thread(target=go, daemon=True, name="tor-probe").start()
 
     def _lad_draw(self) -> None:
-        """Draw this episode's own times for each ladder step, in the same order but never at fixed minutes."""
-        gap = 45.0
-        t = sorted(self._jit(b) for b in (TOR_PROBE_AT, TOR_NEWID_AT, TOR_RESTART_AT, TOR_RESET_AT, TOR_ALARM_AT))
-        for i in range(1, len(t)):
-            t[i] = max(t[i], t[i - 1] + gap)
-        self._lad_t = dict(zip(("probe", "newid", "restart", "reset", "alarm"), t))
-        self._lad_t["again"] = self._jit(TOR_RESTART_AGAIN)
-        self._lad_t["retest_newid"] = self._jit(TOR_RETEST_AFTER_NEWID)
-        self._lad_t["retest_restart"] = self._jit(TOR_RETEST_AFTER_RESTART)
-        self._lad_t["reset_gap"] = self._jit(120.0)
+        """Draw this episode's own times for each ladder step (the rules are in core_logic.draw_ladder_times)."""
+        self._lad_t = core.draw_ladder_times([self._draw_u() for _ in range(core.LAD_DRAWS)])
 
     # ── the check ─────────────────────────────────────────────────────────────
     def tick(self) -> str | None:

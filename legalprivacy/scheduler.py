@@ -12,6 +12,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from collections.abc import Callable
 
+from . import core_logic as core
 from .config import Profile
 from .identity import Identity, make_identity
 from .useragents import UaChooser
@@ -470,7 +471,7 @@ class Runner:
         The 10-second cap is the only guard here, and it caps identity requests, not visits: visits never wait."""
         now = self.clock()
         last = self.__dict__.get("_tor_recover_at")
-        if last is not None and now - last < 10.0:
+        if not core.may_ask_for_identity(now, last):
             return
         self.__dict__["_tor_recover_at"] = now
         ok = False
@@ -603,16 +604,12 @@ class Runner:
         """Several different onion sites in a row could not be looked up ("no HSDir available"). Retry quickly instead of
         waiting for the slower general rule: 2 in a row = fresh circuits (new identity); 4 in a row, and 90 s after that, =
         restart Tor. At most one step every 90 s. Never stops the noise."""
-        self.nodesc_streak += 1
-        if self.on_tor_trouble is None or self.nodesc_streak < 2:
-            return
         now = self.clock()
-        if now - self._nodesc_fix_at < 90:
+        level, streak, fix_at = core.nodesc(self.nodesc_streak, now, self._nodesc_fix_at)
+        self.nodesc_streak = streak
+        if level is None or self.on_tor_trouble is None:
             return
-        level = 2 if self.nodesc_streak >= 4 and self._nodesc_fix_at else 1
-        self._nodesc_fix_at = now
-        if level == 2:
-            self.nodesc_streak = 0
+        self._nodesc_fix_at = fix_at
         self._emit("warn", "tor", f"{self.nodesc_streak or 4} onion sites in a row could not be looked up (no hidden-service "
                    f"directory answered): {'restarting Tor' if level == 2 else 'asking Tor for fresh circuits'}.")
         try:
@@ -623,15 +620,12 @@ class Runner:
     def _onion_trouble(self) -> None:
         """Many onion hits failing in a row: one dead site is normal (the walk simply moves to another), but a long run of
         them may mean Tor itself is stuck. Ask for fresh circuits first, then restart Tor if that does not help. Never stops."""
-        self.onion_streak += 1
-        if self.onion_streak < 4 or self.on_tor_trouble is None:
+        if self.on_tor_trouble is None:
+            self.onion_streak += 1
             return
-        now = self.clock()
-        if self._tor_fix_at and now - self._tor_fix_at[-1] < 300:        # at most one fix every five minutes
+        level, self.onion_streak, self._tor_fix_at = core.onion_trouble(self.onion_streak, self.clock(), self._tor_fix_at)
+        if level is None:
             return
-        self.onion_streak = 0
-        level = 2 if sum(1 for t in self._tor_fix_at if now - t < 3600) >= 1 else 1
-        self._tor_fix_at = [t for t in self._tor_fix_at if now - t < 3600] + [now]
         try:
             self.on_tor_trouble(level)
         except Exception as exc:

@@ -61,6 +61,7 @@ ruff check .                    # CI runs this too; rules in pyproject.toml
 | Settings | `config.py`: dataclasses (`Profile`, `TrafficConfig`, `TransportConfig`, ...), validation, YAML round-trip (`apply_overrides`, `profile_to_dict`). `ConfigError` is the error users see. |
 | Scheduling | `scheduler.py` (`Runner`, lanes, hourly mix and pattern), `rate.py` (how much per hour), `pacing.py`, `humanize.py`, `engines.py` (search, crawl, DNS... engines) |
 | Transports | `transports.py` (plain HTTP), `browser.py` (Playwright real browser), `realfirefox.py` (your own Firefox via Selenium), `torlane.py` |
+| Decision rules | `core_logic.py`: Tor ladder, connecting ways, backoff, onion streaks, health, DNS server choice (pure functions); twin in `tools/core_logic.R`, shared answers in `tests/core_vectors.json` |
 | Tor | `tormanager.py` (install, run or attach, monitor), `torcontrol.py` (control-port client), `tordns.py`, `relay.py`/`relayrun.py`, `torbrowser.py`, `anonos.py` (Whonix/Qubes detection) |
 | Web API | `webui.py`: routes `/api/...` to controller methods |
 | Tk UI | `gui.py` (window, tabs), `gui_tabs.py` (Dashboard, Tor...), `gui_settings.py`, `gui_more.py` (Tools, Help), `gui_security.py`, `gui_remote.py`, `gui_logic.py` (pure helpers, testable without Tk), `gui_theme.py`, `gui_fields.py` |
