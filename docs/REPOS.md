@@ -10,10 +10,9 @@ both install and run the program. The maintainer's one remaining job is to back 
 `/var/lib/legalprivacy-repo/gnupg` (the signing key has no passphrase, so signing can run
 unattended — if the key is lost, every user has to re-trust a new one).
 
-The packages run on old and new systems alike: the bundled program carries its own Python and is built
-against glibc 2.28, so it runs on RHEL/AlmaLinux 8 and 9, Fedora 37+, Debian bookworm+, and Ubuntu
-22.04+. (The first v2.26.1 packages were built on Ubuntu 22.04, needed glibc 2.35, and would not start
-on AlmaLinux 9; they have been rebuilt the same way as the current packages.)
+One limit, worth knowing: the bundled program carries its own Python and needs glibc 2.35 or
+newer, so it installs but will not start on RHEL/AlmaLinux 9 (glibc 2.34). It runs on Fedora
+37+, Debian bookworm+, and Ubuntu 22.04+.
 
 Users:
 
@@ -38,15 +37,6 @@ sudo dnf install legalprivacy
 1. On a Debian/Ubuntu or Fedora server: `sudo ./tools/repo/setup-vps.sh repo.example.com`
 2. Point DNS for that name at the server, then `certbot --nginx -d repo.example.com` (TLS).
 3. Back up `/var/lib/legalprivacy-repo/gnupg` (the key has no passphrase so signing can run unattended).
-
-The Linux bundle is built against old glibc on purpose: the release workflow builds it inside an
-AlmaLinux 8 container (glibc 2.28, Python 3.12), so the program runs on old and new systems alike —
-RHEL/AlmaLinux 8 and 9, Debian bookworm and newer, Ubuntu 22.04 and newer, Fedora 37 and newer.
-A bundle built on a newer system would not start on an older one (the glibc it was built against
-becomes the lowest glibc it runs on); that is what happened to the first v2.26.1 packages, which
-were built on Ubuntu 22.04, needed glibc 2.35, and would not start on AlmaLinux 9. The publish
-script only re-publishes when a newer release appears, so a fixed rebuild of the same version
-placed in the pool by hand is not overwritten by the daily timer (`--force` overrides that).
 
 Users (replace the host):
 
