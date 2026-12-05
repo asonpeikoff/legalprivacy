@@ -80,7 +80,8 @@ def test_the_chat_noise_is_on_by_default_and_a_heavy_user():
     assert Runner.DUCK_AI_CHANCE >= 0.5
 
 
-def test_the_easter_egg_logos_have_no_white_box_in_dark_mode():
+def test_logo_easter_egg_and_trad_switcher_are_removed():
     html = (Path(__file__).parent.parent / "legalprivacy" / "web" / "index.html").read_text(encoding="utf-8")
-    assert "if(grp==='egg')e.classList.add('egg')" in html
-    assert html.count(".logos img:not(.egg)") >= 2 and ".logos img,.logos video{background:#fff}" not in html
+    assert "if(grp==='egg')" not in html
+    assert "lpLogoPick" not in html
+    assert "lpLogoFollow" not in html

@@ -518,7 +518,7 @@ class ToolsTab(Tab):
         c.note("Downloads about 10 MB and uploads 2 MB once, over the normal internet (not Tor), through your clearnet proxy if "
                "you set one. Runs only when you click.")
         self.speed = self._tool(c, "Run speed test", self.speedtest)
-        c = add_card(self, app, "Load test (your own target)")
+        c = add_card(self, app, "Load test")
         c.note("Generates load from THIS computer against a target you run, and reports it. L7 sends real HTTP requests; L4 "
                "opens TCP connections. It never spoofs addresses, cannot drive other machines, and will not aim at government "
                "address ranges. Capped. Only use it on infrastructure you own or are authorised to test.")

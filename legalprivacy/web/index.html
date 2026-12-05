@@ -616,7 +616,6 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
 
 <!-- SETTINGS -->
 <section id="t-set" class="tab">
-  <div class="card"><h3>Logo</h3><div class="row"><label class="small" for="logoPick">Header logo</label><select id="logoPick"><option value="">Red, white and blue (default)</option><option value="01-pop-type">Pop colours</option><option value="04-painted">Painted</option><option value="07-terminal">Terminal</option><option value="02-pop-shadow">Pop, shadowed</option></select></div><label class="chk"><input type="checkbox" id="logoFollow"><span>Change the logo as I change tabs</span></label></div>
   <div class="card"><h3>Setup questions</h3>
     <div class="row"><span class="small mute">The questions from first-time setup (how much noise, Tor, start automatically). Your current answers are filled in.</span><span class="sp"></span><button id="sSetup">Review setup questions…</button></div>
   </div>
@@ -1073,7 +1072,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div id="toolMacOut" class="small" style="margin-top:8px"></div>
     <div class="small mute" style="margin-top:6px"><code>sudo legalprivacy mac randomize --all</code> &nbsp; <code>sudo legalprivacy mac restore --all</code></div>
   </div>
-  <div class="card"><h3>Load test (your own target)</h3>
+  <div class="card"><h3>Load test</h3>
     <p class="small mute">Generates load from <b>this one computer</b> against a target you run, and graphs it. L7 sends real HTTP requests; L4 opens TCP connections. It never spoofs addresses or forges packets, there is no way to drive other machines from here (run the app on each of your own boxes to load from several), and it will not aim at government address ranges. Capped (shown below); raise the caps with the LEGALPRIVACY_LOADTEST_* environment variables. Only use it on infrastructure you own or are authorised to test — unauthorised load testing is illegal.</p>
     <div class="row"><input type="text" id="ltTarget" placeholder="https://your-host/path  (L7)  ·  10.0.0.5:8080  (L4)" style="flex:1"></div>
     <div class="row" style="flex-wrap:wrap;gap:10px;margin-top:6px">
@@ -2394,35 +2393,7 @@ if(wiz){wiz.setAttribute('role','dialog');wiz.setAttribute('aria-modal','true');
 
 function fixWhy(){document.querySelectorAll('details.why>summary:not([data-f])').forEach(s=>{s.dataset.f=1;const d=s.parentNode.querySelector('div');s.innerHTML='<span class="ibtn" aria-hidden="true">i</span>';s.setAttribute('aria-label','More information');if(d)s.title=d.textContent.trim().slice(0,400)})}
 
-// Header logo: the red, white and blue one, fixed. Settings > Logo can pick another traditional one, or let it change with the
-// tab. Three quick clicks on the logo (or the Konami code) switch the Easter egg set on; three quick clicks again put it away.
-(()=>{const box=document.querySelector('.logos'),base=box&&box.querySelector('img');if(!base)return;
-  const st={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-  const TRAD=['05-rope-two-tone','01-pop-type','04-painted','07-terminal','02-pop-shadow'];
-  const EGG=['00-classic-1','00-classic-2','00-classic-3','00-classic-4','00-classic-5','00-classic-6','01-green-animated.mp4','02-green-supine-skirt','03-green-supine-pants','04-green-supine-sheer','05-green-prone-skirt','06-green-prone-pants','07-green-kneel','08-green-wink','09-green-back','10-purple-supine','11-purple-prone','12-purple-kneel','13-purple-wink','14-pink-prone','15-pink-back','16-yellow-back','17-purple-back','18-purple-anim-white.mp4','19-purple-anim-grey.mp4','20-purple-anim-dark-a.mp4','21-purple-anim-dark-b.mp4','22-purple-anim-duo.mp4'];
-  const T=new URLSearchParams(location.search).get('t')||sessionStorage.getItem('legalprivacy_t')||'';
-  const media=(grp,n)=>{const v=n.endsWith('.mp4'),e=document.createElement(v?'video':'img');e.src='/logo/'+grp+'/'+(v?n:n+'.webp')+'?t='+encodeURIComponent(T);
-    e.alt='legalPrivacy';if(grp==='egg')e.classList.add('egg');if(v){e.muted=true;e.loop=true;e.autoplay=true;e.playsInline=true;e.setAttribute('aria-hidden','true')}box.appendChild(e);return e};
-  const made={};const get=(g,n)=>made[g+n]||(made[g+n]=n==='05-rope-two-tone'&&g==='trad'?base:media(g,n));
-  let on=st.get('lp_egg')==='1',i=0,clicks=[],keys=[];
-  const mode=()=>st.get('lp_logo_follow')==='1';
-  const pick=()=>{const k=st.get('lp_trad');return TRAD.includes(k)?k:'05-rope-two-tone'};
-  const set=()=>on?EGG.map(n=>get('egg',n)):(mode()?TRAD.map(n=>get('trad',n)):[get('trad',pick())]);
-  const show=n=>{const s=set();[...box.children].forEach(x=>{x.classList.remove('on');if(x.pause)x.pause()});i=((n%s.length)+s.length)%s.length;
-    s[i].classList.add('on');if(s[i].play){try{s[i].play().catch(()=>{})}catch(e){}}};
-  const sync=()=>{box.style.cursor=on?'pointer':'';if(on){box.title='Click to switch the logo';box.setAttribute('role','button');box.tabIndex=0}
-    else{box.removeAttribute('title');box.removeAttribute('role');box.removeAttribute('tabindex')}};
-  const toggle=()=>{on=!on;st.set('lp_egg',on?'1':'0');sync();show(0)};
-  box.addEventListener('click',()=>{const t=Date.now();clicks=clicks.filter(c=>t-c<900);clicks.push(t);
-    if(clicks.length>=3){clicks=[];toggle();return}if(on)show(i+1)});
-  box.addEventListener('keydown',e=>{if(on&&(e.key==='Enter'||e.key===' ')){e.preventDefault();show(i+1)}});
-  const code=['ArrowUp','ArrowUp','ArrowDown','ArrowDown','ArrowLeft','ArrowRight','ArrowLeft','ArrowRight','b','a'];
-  document.addEventListener('keydown',e=>{if(/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName||''))||e.target.isContentEditable)return;
-    keys.push(e.key.length===1?e.key.toLowerCase():e.key);keys=keys.slice(-code.length);if(keys.join()===code.join()){keys=[];toggle()}});
-  document.querySelectorAll('#nav button[data-t]').forEach((b,k)=>b.addEventListener('click',()=>{if(on||mode())show(k)}));
-  window.lpLogoPick=k=>{st.set('lp_trad',k);if(!on)show(0)};
-  window.lpLogoFollow=f=>{st.set('lp_logo_follow',f?'1':'0');if(!on)show(0)};
-  sync();show(0)})();
+// Header logo: the red, white and blue wordmark, fixed (the inline image in the header).
 // remote machines (SSH): same features as the native Remote tab
 let RM=null;
 const rmPill={idle:['Stopped',''],testing:['Testing…','warn'],needs_trust:['Confirm fingerprint','warn'],starting:['Starting…','warn'],running:['Running','ok'],stopping:['Stopping…','warn'],error:['Error','bad']};

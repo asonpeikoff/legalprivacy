@@ -123,17 +123,16 @@ def test_shipped_snapshot_works_offline_without_fetching():
     assert all(s["origin"] == "shipped snapshot" for s in st.status())
 
 
-def test_the_header_logo_is_the_red_white_and_blue_one_and_the_egg_is_a_triple_click():
+def test_the_header_logo_is_the_red_white_and_blue_one():
     import re
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent
     web = root / "legalprivacy" / "web"
     html = (web / "index.html").read_text(encoding="utf-8")
-    box = html.split('class="logos"', 1)[1].split("</span>", 1)[0]
-    assert len(re.findall(r"<img[^>]*>", box)) == 1 and (web / "logo_trad.png").exists()
-    assert "clicks.length>=3" in html and "'ArrowUp','ArrowUp','ArrowDown'" in html            # the egg: three quick clicks, or Konami
-    assert (web / "logos" / "egg" / "02-green-supine-skirt.webp").exists()
-    assert not (web / "logos" / "trad" / "03-art-deco.webp").exists() and not (web / "logos" / "trad" / "06-rope-blue.webp").exists()
+    assert (web / "logo.png").exists()
+    # Only the fixed red/white/blue wordmark: no egg JS, no Konami code
+    assert "clicks.length>=3" not in html
+    assert "'ArrowUp','ArrowUp','ArrowDown'" not in html
 
 
 def test_nudges_keep_the_mix_at_100_and_never_go_negative():

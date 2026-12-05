@@ -1,6 +1,7 @@
 """Tor must connect with a country on the avoid list (the US by default) and recover by itself, never by loosening the list."""
 import io
 import json
+import threading
 import time
 
 import pytest
@@ -237,3 +238,30 @@ def test_recover_restarts_tor_after_an_exit(bundle, monkeypatch):
     while not started and time.time() < deadline:
         time.sleep(0.02)
     assert started == [1] and tm.exclude_nodes == ["{us}"]        # recovered without touching the avoid list
+
+
+def test_watchdog_tries_newnym_then_recovers_when_circuits_die_post_ready(bundle, monkeypatch):
+    """After connecting, if circuits stay at 0 (SOCKS failures, dead bridge), try NEWNYM first, then recover."""
+    tm = _tm(bundle, bridge_mode="off", bridge_auto=True)
+    tm.POST_READY_DEAD_SECS = 0
+    tm.NEWNYM_GRACE_SECS = 0
+    tm.RETRY_DELAY = 0
+    tm._CHECK_SECS = 0.05    # fast poll so the test doesn't take 10 s
+    tm.started_at = time.time()
+    tm.state = "ready"
+    tm.stats["circuits_built"] = 0
+
+    newnyms, recovered = [], []
+    monkeypatch.setattr(tm, "new_identity", lambda: newnyms.append(1) or True)
+    monkeypatch.setattr(tm, "_recover", lambda why, *a, **k: recovered.append(why))
+
+    # Run the watchdog for this started_at
+    t = threading.Thread(target=tm._watchdog, args=(tm.started_at,), daemon=True)
+    t.start()
+    deadline = time.time() + 5
+    while not recovered and time.time() < deadline:
+        time.sleep(0.02)
+    tm._stop_evt.set()
+    t.join(timeout=2)
+    assert newnyms == [1], "NEWNYM should be tried before recovery"
+    assert recovered and "circuits" in recovered[0]
