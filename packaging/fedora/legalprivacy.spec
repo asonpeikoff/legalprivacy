@@ -91,5 +91,5 @@ fi
 %{_datadir}/polkit-1/rules.d/49-legalprivacy.rules
 
 %changelog
-* Thu Dec 04 2026 Ason Peikoff <ason@peikoff.net> - 2.26.1-1
+* Fri Dec 04 2026 Ason Peikoff <ason@peikoff.net> - 2.26.1-1
 - First version, for COPR. Builds the PyInstaller bundle like the release workflow.
