@@ -225,6 +225,8 @@ def _ladder_setup(probe_ok=False):
     now = [10_000.0]
     ka = K.KeepAlive(ctl, clock=lambda: now[0])
     ka.wall = lambda: wall[0]
+    ka._jit = lambda base: base                                     # exact times, so the order can be checked
+    ka._lad_draw()
 
     ka.tick()                                                       # the watchdog is already ticking before the quiet starts
 
@@ -380,3 +382,14 @@ def test_a_failed_post_restart_probe_is_retried_in_a_minute_not_at_the_next_rest
     assert steps == [1, 2] and len(probes) == 3
     advance(70)                                                      # the retry: a minute, not the 10-minute restart loop
     assert len(probes) == 4, "a failed test page must schedule the next test page, not a long silence"
+
+
+def test_the_ladder_times_are_drawn_afresh_never_fixed_minutes_but_always_in_order():
+    from legalprivacy import keepalive as K
+    seen = set()
+    for _ in range(20):
+        ka = K.KeepAlive(_Ctl(_runner({})))
+        t = ka._lad_t
+        assert t["probe"] < t["newid"] < t["restart"] < t["reset"] < t["alarm"]
+        seen.add(round(t["probe"]))
+    assert len(seen) > 5

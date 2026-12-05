@@ -16,13 +16,16 @@ is not mistaken for a hang.
 """
 from __future__ import annotations
 
+import random
 import threading
 import time
 
 STALL_SECONDS = 20 * 60
 SILENT_SECONDS = 30 * 60          # nothing sent although some of this hour's plan is still to do
 SILENT_ANYWAY_SECONDS = 90 * 60   # nothing sent at all: every hour gets a new plan, so this is never right
-# The Tor ladder: how long (seconds) the Tor lane may go without ONE successful onion page before each step.
+# The Tor ladder: how long (seconds) the Tor lane may go without ONE successful onion page before each step. These are only
+# the centres: every episode draws its own times around them (see KeepAlive._lad_draw), so nothing happens at exact,
+# repeatable minutes after anything else.
 TOR_PROBE_AT = 5 * 60             # 1. load a test page now, whatever the pacing says
 TOR_NEWID_AT = 8 * 60             # 2. still nothing: ask for a new identity, then test again
 TOR_RESTART_AT = 11 * 60          # 3. still nothing: restart Tor completely, then test again
@@ -55,6 +58,9 @@ class KeepAlive:
         self._grace_until = 0.0
         self.wall = time.time              # wall clock for "last onion page" (the runner stamps it with time.time())
         self._expected_since: float | None = None   # since when onion pages have been expected (the lane open, budget left)
+        self.rng = random.Random()
+        self._jit = lambda base: base * self.rng.uniform(0.6, 1.5)     # tests replace this with an exact one
+        self._lad_draw()
         self._lad_step = 0                 # 0 nothing done yet, 1 test page, 2 new identity, 3 restart, 4 reset + next way of connecting
         self._lad_last_ok = 0.0            # the last_onion_ok this episode started from
         self._lad_restart_at = -1e9
@@ -120,7 +126,7 @@ class KeepAlive:
         """The Tor lane is up but no onion page has loaded for TOR_ALARM_AT seconds (the ladder keeps trying meanwhile)."""
         if self._tor_alarm_since is None:
             return None
-        mins = int((self.wall() - self._tor_alarm_since) // 60) + TOR_ALARM_AT // 60
+        mins = int((self.wall() - self._tor_alarm_since) // 60) + int(self._lad_t["alarm"] // 60)
         return {"reason": f"No Tor page has loaded for {mins} minutes", "since": self._tor_alarm_since, "next_try": 0.0,
                 "kind": "tor", "message": f"\u26a0  No Tor page has loaded for {mins} minutes. Restarting Tor by itself and "
                                           "testing again. This bar goes away once a Tor page loads."}
@@ -252,37 +258,37 @@ class KeepAlive:
                 self._lad_probe_at = now + 60
                 self.ctl.log.info("tor", "The Tor test page still did not load: trying it again in a minute.")
         busy = self._lad_probe is not None
-        if idle >= TOR_ALARM_AT:
+        if idle >= self._lad_t["alarm"]:
             if self._tor_alarm_since is None:
-                self._tor_alarm_since = wall - (idle - TOR_ALARM_AT)
+                self._tor_alarm_since = wall - (idle - self._lad_t["alarm"])
                 self.ctl.log.warn("tor", f"No Tor page has loaded for {int(idle // 60)} minutes: alarm.")
-            if self._lad_step >= 4 and wall - self._lad_restart_at >= TOR_RESTART_AGAIN and not busy:
+            if self._lad_step >= 4 and wall - self._lad_restart_at >= self._lad_t["again"] and not busy:
                 self._lad_step = 2                       # go round again: restart Tor, then reset on the next way
         if self._lad_probe_at is not None and now >= self._lad_probe_at and not busy:
             self._lad_probe_at = None
             self._start_probe()
             did = "tor"
-        elif idle >= TOR_RESET_AT and self._lad_step == 3 and not busy \
-                and wall - self._lad_restart_at >= 120:
+        elif idle >= self._lad_t["reset"] and self._lad_step == 3 and not busy \
+                and wall - self._lad_restart_at >= self._lad_t["reset_gap"]:
             self._lad_step = 4
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes and a restart did not help: "
                                      "deleting Tor's saved state and trying the next way of connecting.")
             self._tor_fix(3)
-            self._lad_probe_at = now + TOR_RETEST_AFTER_RESTART
+            self._lad_probe_at = now + self._lad_t["retest_restart"]
             did = "tor"
-        elif idle >= TOR_RESTART_AT and self._lad_step < 3 and not busy and self._lad_probe_at is None:
+        elif idle >= self._lad_t["restart"] and self._lad_step < 3 and not busy and self._lad_probe_at is None:
             self._lad_step, self._lad_restart_at = 3, wall
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes and a new identity did not help: restarting Tor.")
             self._tor_fix(2)
-            self._lad_probe_at = now + TOR_RETEST_AFTER_RESTART
+            self._lad_probe_at = now + self._lad_t["retest_restart"]
             did = "tor"
-        elif idle >= TOR_NEWID_AT and self._lad_step < 2 and not busy and self._lad_probe_at is None:
+        elif idle >= self._lad_t["newid"] and self._lad_step < 2 and not busy and self._lad_probe_at is None:
             self._lad_step = 2
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes: asking for a new identity.")
             self._tor_fix(1)
-            self._lad_probe_at = now + TOR_RETEST_AFTER_NEWID
+            self._lad_probe_at = now + self._lad_t["retest_newid"]
             did = "tor"
-        elif idle >= TOR_PROBE_AT and self._lad_step < 1 and not busy and self._lad_probe_at is None:
+        elif idle >= self._lad_t["probe"] and self._lad_step < 1 and not busy and self._lad_probe_at is None:
             self._lad_step = 1
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes: loading a test page now.")
             self._start_probe()
@@ -293,6 +299,8 @@ class KeepAlive:
         """End a ladder episode. loaded: a real onion page loaded — only then does the alarm go off, and the
         log says so. When onion pages are simply no longer expected (loaded=False), the alarm is cleared
         silently: nothing loaded, so claiming a page loaded would be a lie."""
+        if self._lad_step or self._tor_alarm_since is not None:
+            self._lad_draw()                               # the next episode gets its own times
         self._lad_step, self._lad_probe_at = 0, None
         if loaded and self._tor_alarm_since is not None:
             self.ctl.log.info("tor", "A Tor page has loaded: the Tor alarm is off.")
@@ -318,6 +326,18 @@ class KeepAlive:
                 res["done"] = True
         import threading
         threading.Thread(target=go, daemon=True, name="tor-probe").start()
+
+    def _lad_draw(self) -> None:
+        """Draw this episode's own times for each ladder step, in the same order but never at fixed minutes."""
+        gap = 45.0
+        t = sorted(self._jit(b) for b in (TOR_PROBE_AT, TOR_NEWID_AT, TOR_RESTART_AT, TOR_RESET_AT, TOR_ALARM_AT))
+        for i in range(1, len(t)):
+            t[i] = max(t[i], t[i - 1] + gap)
+        self._lad_t = dict(zip(("probe", "newid", "restart", "reset", "alarm"), t))
+        self._lad_t["again"] = self._jit(TOR_RESTART_AGAIN)
+        self._lad_t["retest_newid"] = self._jit(TOR_RETEST_AFTER_NEWID)
+        self._lad_t["retest_restart"] = self._jit(TOR_RETEST_AFTER_RESTART)
+        self._lad_t["reset_gap"] = self._jit(120.0)
 
     # ── the check ─────────────────────────────────────────────────────────────
     def tick(self) -> str | None:

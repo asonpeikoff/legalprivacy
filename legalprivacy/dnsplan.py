@@ -258,6 +258,7 @@ class DnsPlan:
         # no-logs servers count 3x, anonymized-logs 1x (only matters when the whole directory is on)
         self._opennic_w = {p[0]: (3.0 if len(p) > 3 and p[3] == "none" else 1.0) for p in self.directory}
         self.health: dict[str, dict] = {}
+        self._slow_factor = 1.0
         self._rtts: dict[str, list[int]] = {}      # each server's last few answer times, for _smoothed
         self.system: list[str] = []
         self.system_egress: str | None = None
@@ -300,7 +301,7 @@ class DnsPlan:
                 if not fast_only or not self.health:
                     out.append(r)
                 continue
-            if h["ok"] and (not fast_only or (h["rtt_ms"] or 0) <= self.cfg.slow_ms):
+            if h["ok"] and (not fast_only or (h["rtt_ms"] or 0) <= self._slow_now()):
                 out.append(r)
         return out
 
@@ -353,6 +354,7 @@ class DnsPlan:
         """Probe every configured resolver plus your normal DNS. Blocking; run in a thread."""
         with self._lock:
             self.checking = True
+            self._slow_factor = self.rng.uniform(0.75, 1.5)
             try:
                 self.system = system_resolvers()
                 sysr = next((x for x in self.system if not x.startswith("127.")), None)
@@ -363,6 +365,11 @@ class DnsPlan:
                 self._integrity_checks()
             finally:
                 self.checking = False
+
+    def _slow_now(self) -> float:
+        """The 'too slow' cutoff for this check: the setting, scaled by a fresh random factor each time the servers are
+        checked, so which resolver gets used never flips at one exact, repeatable number of milliseconds."""
+        return self.cfg.slow_ms * self._slow_factor
 
     def _smoothed(self, ip: str, h: dict) -> dict:
         """One slow probe (a cold lookup, a busy moment) must not push a good server out of use: the speed that counts is
