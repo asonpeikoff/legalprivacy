@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The fallback DNS server is used far less.** It took over whenever no main (OpenNIC) server answered within 250 ms on a single test, which volunteer servers in Germany often miss from far away or on a cold lookup. Now a main server counts as fast if its best answer out of the last three is under 700 ms, so one slow test no longer pushes it out. Saved settings that still had 250 are moved to 700 once.
+
 - **The Tor alarm now tries everything before it sounds.** Steps, counted from the last onion page that loaded: a test page at 5 minutes, a new identity at 8, a full Tor restart at 11, then (new) at 13 Tor's saved state is deleted and Tor starts again by the next way of connecting (direct, then each built-in bridge type, then your own bridges), and the alarm at 15. While the alarm is on, the restart-and-reset round repeats. If Tor never finished connecting, a "new identity" is skipped because it cannot help; Tor is restarted instead. Tor's log no longer shows the odd `192.0.2.x:80` address for snowflake and meek bridges (a reserved address that is no real server: the helper program makes the real connection); it says "the built-in snowflake bridge" and so on. The word "placeholder" is gone from the code for this.
 - **"Now" lists every visit running at once.** The Requests tab (and the desktop Dashboard) showed only the newest visit. It now lists all of them, one line each with its lane (browser, no browser, Tor): the main stream, the lanes and the side streams.
 

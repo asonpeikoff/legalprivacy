@@ -258,6 +258,7 @@ class DnsPlan:
         # no-logs servers count 3x, anonymized-logs 1x (only matters when the whole directory is on)
         self._opennic_w = {p[0]: (3.0 if len(p) > 3 and p[3] == "none" else 1.0) for p in self.directory}
         self.health: dict[str, dict] = {}
+        self._rtts: dict[str, list[int]] = {}      # each server's last few answer times, for _smoothed
         self.system: list[str] = []
         self.system_egress: str | None = None
         self.system_real: dict | None = None      # who really answers your normal DNS (external IP, owner, flags)
@@ -358,10 +359,21 @@ class DnsPlan:
                 self.system_egress = probe(sysr)["egress"] if sysr else None
                 self._who_is_who()
                 for r in self.configured():
-                    self.health[r["ip"]] = probe(r["ip"])
+                    self.health[r["ip"]] = self._smoothed(r["ip"], probe(r["ip"]))
                 self._integrity_checks()
             finally:
                 self.checking = False
+
+    def _smoothed(self, ip: str, h: dict) -> dict:
+        """One slow probe (a cold lookup, a busy moment) must not push a good server out of use: the speed that counts is
+        the best of its last three answers. A server that does not answer stays down at once."""
+        hist = self._rtts.setdefault(ip, [])
+        if h["ok"] and h["rtt_ms"] is not None:
+            hist[:] = (hist + [h["rtt_ms"]])[-3:]
+            h["rtt_ms"] = min(hist)
+        else:
+            hist.clear()
+        return h
 
     def _who_is_who(self) -> None:
         """Your public IP and the resolver that really answers your normal DNS: their external address, who runs it,

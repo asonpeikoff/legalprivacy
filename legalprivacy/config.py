@@ -212,7 +212,7 @@ class DnsConfig:
     mode: str = "secure"          # secure (default: only the secure resolvers, never your normal DNS) | mix | system
     encrypted: bool = True        # always on: every lookup that is not on your normal DNS goes over TLS (kept so old settings load)
     resolvers: list[dict] = field(default_factory=lambda: [dict(r) for r in RECOMMENDED_RESOLVERS])
-    slow_ms: int = 250            # a primary slower than this counts as "not working fast"
+    slow_ms: int = 700            # a primary whose best recent answer is slower than this counts as "not working fast"
     opennic: bool = False         # extra: the whole OpenNIC no-log directory as primaries
     quad9: bool = False           # extra: Quad9 (9.9.9.9 / 149.112.112.112) as primaries
     custom: list[str] = field(default_factory=list)   # extra resolver IPs, your choice

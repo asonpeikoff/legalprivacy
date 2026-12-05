@@ -56,7 +56,7 @@ APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": F
                 "clear_logs_on_restart": True,   # on start, clear App log and Requests entries older than…
                 "log_keep_days": 7,              # …this many days (0 = clear everything)
                 "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False, "migrated_defaults_v9": False,
-                "migrated_anon_off": False, "migrated_tor_dns_off": False, "migrated_dns_secure": False,
+                "migrated_anon_off": False, "migrated_tor_dns_off": False, "migrated_dns_secure": False, "migrated_dns_slow": False,
                 "alarm": True,                    # on: the page flashes red and whines while the noise is down when it should run
                 "tor_exit_check": False,          # off: checking the Tor exit means one clearnet request through a Tor exit
                                                 # (to check.torproject.org). The noise itself only ever visits .onion sites
@@ -455,6 +455,11 @@ class Controller:
                                          "secure resolvers only, so the noise never asks your normal DNS anything. "
                                          "Put it back to Mix in Settings if you want the old mix.")
                 self.app["migrated_dns_secure"] = True
+            if not self.app.get("migrated_dns_slow"):
+                dns = self.profile.dns
+                if dns is not None and dns.slow_ms == 250:
+                    dns.slow_ms = 700                      # 250 ms was too strict for volunteer servers far away
+                self.app["migrated_dns_slow"] = True
         except Exception as exc:
             self.log.error("app", f"Could not read config ({exc}); using defaults.")
 
