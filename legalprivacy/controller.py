@@ -1973,12 +1973,15 @@ class Controller:
         # (useragents.UaChooser, 60–85% of them, re-drawn every run).
         return MixedBrowserTransport(make("chromium"), ff)
 
-    def _plain_transport(self):
+    def _plain_transport(self, proxy=None):
         """The plain lane: curl_cffi when it is installed, so the visit's TLS handshake and
         HTTP/2 settings are a real browser's instead of Python's. When curl_cffi is not
         installed there is no plain lane at all — page visits go through the browser lane
         only, instead of going out with a handshake that gives them away. (Install it with
-        `pip install curl-cffi` and the plain lane comes back on the next start.)"""
+        `pip install curl-cffi` and the plain lane comes back on the next start.)
+        `proxy` overrides the clearnet proxy — the packet shaper passes its local proxy URL
+        here when shaping is on, so the plain lane is shaped and still shakes hands like a
+        real browser; without it the profile's clearnet proxy is used."""
         from .transports import curl_cffi_available
         if not curl_cffi_available():
             self.log.warn("browser", "The plain lane is off: it needs the 'curl-cffi' package to look like a "
@@ -1986,7 +1989,7 @@ class Controller:
                                     "lane only until it is installed (`pip install curl-cffi`).")
             return None
         from .transports import CurlCffiTransport
-        return CurlCffiTransport(proxy=self.profile.transports["clearnet"].proxy)
+        return CurlCffiTransport(proxy=proxy if proxy is not None else self.profile.transports["clearnet"].proxy)
 
     def _interest_share(self) -> float:
         ex = self.profile.extras
@@ -2085,7 +2088,8 @@ class Controller:
                 self.log.info("browser", "Noise browser: " + browser_summary(describe_transport(browser_tr)))
             plain_tr = None
             if browser_tr is not None and prof.traffic.plain > 0:      # both kinds of clearnet noise
-                plain_tr = self._plain_transport()
+                shaped_url = self._start_packet_shaper(prof)
+                plain_tr = self._plain_transport(proxy=shaped_url or prof.transports["clearnet"].proxy)
             from . import browser as _bw
             _bw.MULTI_TAB = bool(getattr(prof.extras, "multi_tab", True))
             lanes = build_lanes(prof, words, tor_gate=gate, clearnet_transport=browser_tr,
@@ -2539,6 +2543,38 @@ class Controller:
         except FileNotFoundError:
             return False
 
+    def _start_packet_shaper(self, prof) -> str | None:
+        """Start the local shaping proxy when packet shaping is on, and return its URL for the
+        plain transport to use. Returns None when shaping is off or the proxy could not start —
+        a proxy that fails to start never stops the noise; the run continues unshaped and the
+        log says so (never fail silently). The mode and block size come from settings; the
+        gaps and pad randomness are drawn fresh for each run."""
+        cfg = prof.transports["clearnet"]
+        if not cfg.packet_shaping:
+            return None
+        self._stop_packet_shaper()  # never leave an earlier run's proxy behind
+        import random as _r
+        from .packetshaper import ShapingProfile, ShapingProxy
+        profile = ShapingProfile.for_session(_r.Random(), mode=cfg.packet_shaping_mode)
+        profile.block_bytes = cfg.packet_block_bytes
+        proxy = ShapingProxy(profile, upstream_proxy=cfg.proxy, port=cfg.packet_shaping_port,
+                             on_event=lambda lvl, msg: self.log.add(lvl, "app", msg))
+        try:
+            url = proxy.start()
+        except OSError as exc:
+            self.log.warn("app", "Packet shaping is on but the local shaping proxy could not start "
+                                 f"({exc}); the plain lane runs unshaped.")
+            return None
+        self._shaping_proxy = proxy
+        return url
+
+    def _stop_packet_shaper(self) -> None:
+        """Stop the shaping proxy, if one is running. Safe to call when none is."""
+        proxy = getattr(self, "_shaping_proxy", None)
+        self._shaping_proxy = None
+        if proxy is not None:
+            proxy.stop()
+
     def stop(self, stop_tor: bool = False, quitting: bool = False) -> None:
         """Stop the noise. Unless `quitting` (the app is closing), it stays wanted: the watchdog starts it again, so a
         restart whose start half fails is never mistaken for an end."""
@@ -2556,6 +2592,7 @@ class Controller:
             t.join(timeout=20)
             if t.is_alive():
                 self.log.warn("app", "The noise is taking a while to wind down; it will stop on its own.")
+        self._stop_packet_shaper()  # the plain lane's shaping proxy ends with the run
         self.log.info("app", "Stopped.")
         if stop_tor and self.tor:
             self.tor.stop()
