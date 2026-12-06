@@ -206,11 +206,10 @@ def summarize(checks: list[dict]) -> dict:
 
 def _exit_test(tm) -> dict:
     import requests
-    from .transports import explain_tor_error
+    from .transports import TOR_BROWSER_HEADERS, explain_tor_error, tor_request_kwargs
     try:
-        direct = requests.get(TOR_API, timeout=15).json()
-        proxies = {"http": f"socks5h://leak:check@{tm.socks_addr}", "https": f"socks5h://leak:check@{tm.socks_addr}"}
-        via = requests.get(TOR_API, proxies=proxies, timeout=60).json()
+        direct = requests.get(TOR_API, timeout=15, headers=dict(TOR_BROWSER_HEADERS)).json()
+        via = requests.get(TOR_API, timeout=60, **tor_request_kwargs(tm.socks_addr)).json()
         return {"direct_ip": direct.get("IP"), "tor_ip": via.get("IP"), "is_tor": bool(via.get("IsTor"))}
     except Exception as exc:
         return {"error": explain_tor_error(str(exc), tm.socks_addr)[:160]}

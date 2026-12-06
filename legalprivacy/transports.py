@@ -642,6 +642,16 @@ TOR_BROWSER_HEADERS = {
 }
 
 
+def tor_request_kwargs(socks_addr: str) -> dict:
+    """proxies + headers for a request the app makes through Tor itself (a check, not the noise): a fresh random
+    SOCKS login, so it gets a circuit of its own (never a fixed login like "test:test" that ties every check together),
+    and Tor Browser's headers instead of "python-requests", which would mark the request as this app's."""
+    import secrets
+    login = f"{secrets.token_hex(6)}:{secrets.token_hex(6)}"
+    px = f"socks5h://{login}@{socks_addr}"
+    return {"proxies": {"http": px, "https": px}, "headers": dict(TOR_BROWSER_HEADERS)}
+
+
 def _tor_subresource_headers(page_url: str, url: str, kind: str) -> dict[str, str]:
     """Tor Browser's headers for one subresource of an onion page: the lane's fixed Tor Browser base,
     with the file type's own Accept and fetch metadata, and the page as Referer — never the navigation's

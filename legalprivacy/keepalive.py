@@ -153,8 +153,8 @@ class KeepAlive:
             if lookup is None:
                 from .ipintel import public_ip as lookup
             real = lookup()
-            px = f"socks5h://ipwatch:{int(self.wall())}@{tm.socks_addr}"
-            via = lookup(timeout=60, proxies={"http": px, "https": px})
+            from .transports import tor_request_kwargs
+            via = lookup(timeout=60, proxies=tor_request_kwargs(tm.socks_addr)["proxies"])
             if real.get("ip") and via.get("ip") == real["ip"]:
                 if not self.ip_exposed:
                     self.ip_exposed = {"since": self.wall(), "ip": real["ip"]}
@@ -216,11 +216,21 @@ class KeepAlive:
         Any page that loads (a normal visit or a test) ends the episode. Never stops the noise."""
         wall = self.wall()
         lane = next((ln for ln in r.lanes if ln.name == "tor"), None)
-        expected = lane is not None and lane.open and "onion" in lane.engines and not lane.budgets["onion"].exhausted \
-            and bool(getattr(r, "hour_target", 0))
         tm = getattr(self.ctl, "tor", None)
-        if not expected or tm is None or getattr(tm, "state", "ready") in ("stopped", "error"):
-            self._expected_since = None                   # nothing is expected now (or Tor is down: _tor_down handles that)
+        if lane is None or "onion" not in lane.engines or tm is None or getattr(self.ctl, "tor_user_stopped", False):
+            self._expected_since = None                   # onion noise is off (or you stopped Tor): no episode
+            self._lad_reset(loaded=False)
+            return None
+        unplanned = (getattr(r, "rate", None) is not None and getattr(r, "hour", 0) is None
+                     and not getattr(r, "hour_target", 0))          # a fresh run, its first hour not planned yet
+        if getattr(tm, "state", "ready") in ("stopped", "error") or not lane.open or unplanned:
+            # Tor is (re)starting — very often the ladder's own fix — or a fresh run has not planned its hour yet.
+            # That is a wait, not the end of the episode: the ladder keeps its place and an alarm stays on. Ending
+            # the episode here made every restart start the ladder over, so it never got past the restart step,
+            # never tried the next way of connecting, and a restart switched the alarm off with nothing loaded.
+            return None
+        if lane.budgets["onion"].exhausted or not getattr(r, "hour_target", 0):
+            self._expected_since = None                   # nothing is due this hour: no episode
             self._lad_reset(loaded=False)
             return None
         just_back = self._expected_since is None        # Tor has just become usable (a (re)connect)
@@ -230,14 +240,18 @@ class KeepAlive:
         if ok_at > self._lad_last_ok:                     # a real page loaded since: all clear
             self._lad_last_ok = ok_at
             self._lad_reset(loaded=True)
-        idle = wall - max(ok_at, float(getattr(r, "started_at", 0.0) or 0.0), self._expected_since)
+        since = float(getattr(r, "tor_since", None) or getattr(r, "started_at", 0.0) or 0.0)   # kept across restarts
+        idle = wall - max(ok_at, since, self._expected_since)
         did = None
-        if just_back and wall - ok_at > 60 and self._lad_probe is None and self._lad_probe_at is None:
-            # Tor just (re)connected and no onion page has loaded in the last minute: try one Tor address
-            # right now, instead of waiting up to 5 minutes for the ladder's first step. If it loads, the
-            # alarm clears at once; if it doesn't, the ladder takes over from step 1.
-            self.ctl.log.info("tor", "Tor connected: loading a test page right away to check it works.")
-            self._start_probe()
+        if just_back and wall - max(ok_at, since) > 60 and self._lad_probe is None and self._lad_probe_at is None:
+            # Tor just (re)connected and no onion page has loaded in the last minute: check one onion page soon,
+            # instead of waiting up to 5 minutes for the ladder's first step. Soon, not at once: a fetch seconds
+            # after every Tor connect would be a timing pattern of its own, so the wait is drawn (15-120 s). The
+            # check proves Tor works; only a real onion visit by the noise ends an alarm.
+            wait = 15.0 + 105.0 * self._draw_u()
+            self._lad_probe_at = now + wait
+            self.ctl.log.info("tor", f"Tor connected: an automatic check with one onion page follows in about "
+                                     f"{wait:.0f} s (listed in Requests).")
             did = "tor"
         probe = self._lad_probe
         if probe is not None and probe["done"]:
@@ -248,15 +262,21 @@ class KeepAlive:
                 # the ladder keeps its place and the alarm stays, so a Tor lane that visits nothing is
                 # never reported as healthy by its own test page.
                 self._last_probe_ok = wall
-                self.ctl.log.info("tor", "The Tor test page loaded: Tor itself is working, but no onion "
-                                  "visit has loaded yet — the alarm stays until a real onion page loads.")
+                self.ctl.log.info("tor", "Tor itself is working (the automatic check loaded), but no onion visit "
+                                  "by the noise has loaded yet: the alarm stays until one does.")
+                r = getattr(self.ctl, "runner", None)
+                if r is not None and getattr(r, "onion_streak", 0):   # Tor works, the lane's visits fail: the lane
+                    try:                                                # is what's stuck, so it gets a fresh start
+                        self.ctl._reset_tor_lanes()
+                    except Exception:
+                        pass
                 return "tor"
             if self._lad_step >= 3 and self._lad_probe_at is None:
                 # The post-restart test page failed: before this fix nothing was scheduled next, so the ladder
                 # sat idle until the 10-minute restart loop came round again. Try the test page again in a
                 # minute instead — a failed probe must schedule the next probe, not a long silence.
                 self._lad_probe_at = now + self._lad_t["retest_failed"]
-                self.ctl.log.info("tor", "The Tor test page still did not load: trying it again in about a minute.")
+                self.ctl.log.info("tor", "The automatic Tor check still did not load: trying again in about a minute.")
         busy = self._lad_probe is not None
         if core.alarm_on(idle, self._lad_t):
             if self._tor_alarm_since is None:
@@ -321,7 +341,7 @@ class KeepAlive:
             try:
                 res["ok"] = bool(self.ctl.tor_probe())
             except Exception as exc:
-                self.ctl.log.warn("tor", f"The Tor test page failed: {exc}")
+                self.ctl.log.warn("tor", f"The automatic Tor check failed: {exc}")
             finally:
                 res["done"] = True
         import threading

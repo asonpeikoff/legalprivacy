@@ -364,11 +364,12 @@ class TorManager:
         except Exception:
             return False
 
-    def new_identity(self) -> bool:
-        """SIGNAL NEWNYM: fresh circuits for new connections."""
-        if self.browser_open():      # it would turn over the circuits under the pages you have open in Tor Browser
-            self.log.info("tor", "New identity skipped: Tor Browser is open on this Tor. Close it (or use its own "
-                                 "New Identity) so the app can fix Tor.")
+    def new_identity(self, spare_browser: bool = True) -> bool:
+        """SIGNAL NEWNYM: fresh circuits for new connections. With spare_browser, while a Tor Browser window someone is
+        using is open on this Tor, the signal is not sent (it would turn over that browser's circuits too) and False
+        is returned: the caller then gives the noise fresh circuits through new logins and a new hidden browser
+        (Controller.new_identity), which needs no signal. Nothing is ever just skipped."""
+        if spare_browser and self.browser_open():
             return False
         try:
             with TorControl(self.control_host, self.control_port,
@@ -753,7 +754,7 @@ class TorManager:
                         newnym_sent = True
                         self.log.warn("tor", f"Tor is connected but has had no active circuits for "
                                              f"{int(dead_secs)} s; requesting a new identity to build fresh circuits.")
-                        self.new_identity()
+                        self.new_identity(spare_browser=False)     # with no circuits, no browser has anything to lose
                     elif step == "recover":
                         self._recover(f"no active circuits for {int(dead_secs)} s; new identity did not help", started)
                         return

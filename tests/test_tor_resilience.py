@@ -261,7 +261,7 @@ def test_watchdog_tries_newnym_then_recovers_when_circuits_die_post_ready(bundle
     tm.stats["circuits_built"] = 0
 
     newnyms, recovered = [], []
-    monkeypatch.setattr(tm, "new_identity", lambda: newnyms.append(1) or True)
+    monkeypatch.setattr(tm, "new_identity", lambda **k: newnyms.append(k) or True)
     monkeypatch.setattr(tm, "_recover", lambda why, *a, **k: recovered.append(why))
 
     # Run the watchdog for this started_at
@@ -272,7 +272,7 @@ def test_watchdog_tries_newnym_then_recovers_when_circuits_die_post_ready(bundle
         time.sleep(0.02)
     tm._stop_evt.set()
     t.join(timeout=2)
-    assert newnyms == [1], "NEWNYM should be tried before recovery"
+    assert newnyms == [{"spare_browser": False}], "NEWNYM should be tried before recovery, even with Tor Browser open"
     assert recovered and "circuits" in recovered[0]
 
 
@@ -283,7 +283,21 @@ def test_sharing_with_tor_browser_skips_a_new_identity_only_while_tor_browser_is
     assert t.browser_open() is False          # sharing is just a setting: nothing open, nothing to protect
     monkeypatch.setattr(torbrowser, "running", lambda for_people_only=False: for_people_only)
     assert t.browser_open() is True
-    assert t.new_identity() is False          # a Tor Browser someone is using: its circuits are left alone
+    assert t.new_identity() is False          # a Tor Browser someone is using: Tor's signal spares its circuits
+
+
+def test_a_new_identity_is_never_skipped_the_noise_gets_new_logins_when_tor_browser_is_open():
+    from types import SimpleNamespace
+
+    from legalprivacy.controller import Controller
+    resets, log = [], EventLog()
+    tor = SimpleNamespace(new_identity=lambda spare_browser=True: not spare_browser, browser_open=lambda: True)
+    ctl = SimpleNamespace(tor=tor, log=log, _reset_tor_lanes=lambda: resets.append(1))
+    assert Controller.new_identity(ctl) is False              # Tor's signal spared Tor Browser's circuits...
+    assert resets == [1]                                      # ...but the noise got new logins and a new browser
+    msgs = [e["message"] for e in log.since(0)]
+    assert any("New identity for the noise" in m for m in msgs) and not any("skipped" in m for m in msgs)
+    assert Controller.new_identity(ctl, spare_browser=False) is True    # the New identity button always sends it
 
 
 def test_every_tor_fix_gives_the_noise_tor_lane_a_fresh_start():

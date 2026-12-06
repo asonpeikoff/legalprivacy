@@ -363,7 +363,7 @@ class UIServer:
                     elif path == "/api/tor/getbridges":
                         return self._json(ctl.get_bridges(str(body.get("country", ""))))
                     elif path == "/api/tor/selftest":
-                        ctl.tor_selftest()
+                        ctl.tor_selftest(site=str(body.get("site") or "") or None)
                     elif path == "/api/tor/exit":
                         return self._json(ctl.tor_exit_check())
                     elif path == "/api/tor/dns/test":

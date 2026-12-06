@@ -160,9 +160,30 @@ def test_crash_becomes_error_with_plain_message(home, tmp_path):
     from legalprivacy.controller import Controller
     c = Controller(str(home / "config.yaml"))
     c.relay._find_binary = lambda: make_fake(tmp_path, "crash")
+    c.relay.auto_restart = False                      # (restarting is tested on its own below)
     c.relay_start({"checklist": ALL_TICKED, "or_port": free_port()})
     assert wait_for(lambda: c.relay_state()["status"]["state"] == "error")
-    assert "stopped on its own" in c.relay_state()["status"]["error"]
+    err = c.relay_state()["status"]["error"]
+    assert "refused to keep running (exit code 1)" in err and "Could not bind to the ORPort" in err   # its own words
+
+
+def test_a_clean_exit_is_not_called_a_crash_and_the_relay_is_started_again(monkeypatch):
+    from legalprivacy.events import EventLog
+    from legalprivacy.relayrun import RelayManager
+    why = RelayManager.stop_reason(0, ["[notice] Interrupt: exiting cleanly."])
+    assert "told to stop and exited cleanly" in why and "Interrupt: exiting cleanly." in why
+    m, started = RelayManager(EventLog()), []
+    import legalprivacy.relayrun as rr
+    monkeypatch.setattr(rr.time, "sleep", lambda s: None)
+    monkeypatch.setattr(m, "start", lambda spec: started.append(spec))
+    m._proc = proc = object()
+    for _ in range(5):
+        m._maybe_restart(proc, "spec")
+    import time as _t
+    deadline = _t.time() + 2
+    while len(started) < 3 and _t.time() < deadline:
+        _t.sleep(0.01)
+    assert started == ["spec"] * 3                    # started again, but never more than 3 times an hour
 
 
 def test_no_tor_installed_is_a_plain_error(ctl):

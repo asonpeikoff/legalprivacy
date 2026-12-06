@@ -205,7 +205,12 @@ class Runner:
         self.day_failures = 0           # counted for the statistics only: failures never pause or stop the noise
         self.day_onion_failures = 0
         self.last_beat = time.time()    # the main loop's heartbeat, for the keep-alive watchdog
-        self.last_onion_ok = time.time()  # the last successful onion visit, for the keep-alive watchdog
+        self.last_onion_ok = 0.0        # the last successful onion visit (0 = none yet), for the keep-alive watchdog.
+        # Never "now" at start: the watchdog takes a newer time for a page that loaded, so a restart of the noise
+        # used to switch the Tor alarm off and send the Tor ladder back to its first step with nothing loaded.
+        self.tor_since = self.started_at        # the Tor ladder's clock; a restart of the noise keeps it (carry_over)
+        self.session_started = self.started_at  # "Running for": a restart (settings, Max traffic, keep-alive) keeps it
+        self._carry_hour: dict | None = None    # this hour's spending from the run before, applied by plan_hour
         self.onion_streak = 0           # onion hits failed in a row (across different sites)
         self.nodesc_streak = 0          # of those, how many in a row could not fetch the site's descriptor (no HSDir)
         self._nodesc_fix_at: float = 0.0
@@ -305,7 +310,7 @@ class Runner:
                             for e, b in lane.budgets.items()},
             })
         ex = getattr(self.profile, "extras", None)
-        return {"lanes": lanes, "paused": self.paused, "uptime": int(time.time() - self.started_at),
+        return {"lanes": lanes, "paused": self.paused, "uptime": int(time.time() - self.session_started),
                 "current": self._current_snapshot(), "current_all": self._current_all(),
                 "bytes_today": self.bytes_today, "data_cap_mb": ex.daily_data_mb if ex else 0}
 
@@ -426,6 +431,14 @@ class Runner:
                 b.per_day = int(x) + (1 if self.rng.random() < x - int(x) else 0)   # unbiased rounding
                 b.spent = b.failures = 0          # failures are this hour's, not the day's: yesterday's failures
                                                   # used to feed the backoff all day (see the Tor lane fix)
+        carry, self._carry_hour = self._carry_hour, None
+        if carry and carry.get("day") == self.day and carry.get("hour") == hour:
+            # The noise was restarted this hour (settings applied, Max traffic, keep-alive): what was already sent
+            # counts, so a restart never hands out a fresh hour's allowance on top.
+            for lane in self.lanes:
+                for e, b in lane.budgets.items():
+                    spent, fails = carry["spent"].get((lane.name, e), (0, 0))
+                    b.spent, b.failures = spent, fails
         gap = 3600.0 / max(total, 0.25)
         # The hour's base delay range only: each lane draws its own shaping profile around
         # it when its identity rotates (see _identity_pacer_for), so lanes never share one
@@ -659,6 +672,7 @@ class Runner:
                 b.spent = b.failures = 0
                 b.history.clear()
             lane.hits_by_identity = lane.consecutive_failures = 0
+            lane.hits_total = lane.failures_total = 0          # "Hits today" and "Failures" start again at midnight
         self.day_failures = self.day_onion_failures = 0
         self.bytes_today = 0
         self._emit("info", "scheduler", "New day — daily budgets reset.")
@@ -1137,6 +1151,40 @@ class Runner:
                     align_to=self._next_shared_window() + self.rng.uniform(-20.0, 20.0))
                 pacer.sleep_fn(gap)
         return True
+
+    def carry_over(self, prev: "Runner") -> None:
+        """A restart of the noise inside the same run of the app (settings applied, Max traffic, the keep-alive) is the
+        same day, the same session and the same Tor. Today's counts and data, this hour's spending, "Running for", the
+        request numbers and Tor's health all carry over: "Hits today" means today, a restart is no way round the daily
+        limits, and the Tor ladder and alarm do not forget how long no onion page has loaded."""
+        with prev._rec_lock:
+            self._hit_seq = max(self._hit_seq, prev._hit_seq)
+            self.session_started = prev.session_started
+            self.tor_since = prev.tor_since
+            self.last_onion_ok = prev.last_onion_ok
+            self.onion_streak, self.nodesc_streak = prev.onion_streak, prev.nodesc_streak
+            self._nodesc_fix_at, self._tor_fix_at = prev._nodesc_fix_at, list(prev._tor_fix_at)
+            for k in ("_onion_dead", "_tor_recover_at", "_tor_state"):
+                if k in prev.__dict__:
+                    self.__dict__[k] = prev.__dict__[k]
+            if prev.day != self.day:
+                return                                  # a new day: today's counts start at zero, as they should
+            self.bytes_today = prev.bytes_today
+            self.day_failures, self.day_onion_failures = prev.day_failures, prev.day_onion_failures
+            old = {ln.name: ln for ln in prev.lanes}
+            spent = {}
+            for ln in self.lanes:
+                o = old.get(ln.name)
+                if o is None:
+                    continue
+                for a in ("hits_total", "failures_total", "last_error", "last_hit_ts", "last_result_ok",
+                          "last_result_ts", "err_kept", "err_kept_ts", "last_latency_ms"):
+                    setattr(ln, a, getattr(o, a))
+                ln.err_times = list(o.err_times)
+                for e, b in o.budgets.items():
+                    spent[(ln.name, e)] = (b.spent, b.failures)
+            if prev.hour is not None:
+                self._carry_hour = {"day": prev.day, "hour": prev.hour, "spent": spent}
 
     def adopt_hits(self, recs) -> None:
         """Add hits made elsewhere (a test visit's own runner) to this runner's list, so Requests shows them."""

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **The log and Requests no longer freeze after an update, a restart keeps today's numbers, and the Tor ladder
+  finally climbs.** A dashboard page left open across an update or restart asked for entries newer than the last
+  number it had seen, and the restarted app numbers from 1 again, so nothing new ever showed (the App log and
+  Requests looked frozen while the counters moved); the page now notices a new run of the app and reloads itself.
+  Every restart of the noise (settings applied, Max traffic, the keep-alive) built a fresh runner that zeroed "Hits
+  today", "Data today", this hour's allowance and "Running for", and stamped "an onion page just loaded", which
+  switched the Tor alarm off and sent the Tor ladder back to its first step with nothing loaded. Today's counts, this
+  hour's spending and Tor's health now carry over (a restart is no way round the daily limits), and "Hits today" now
+  starts again at midnight. Tor restarting (usually the ladder's own fix) is now a wait, not the end of the episode:
+  the ladder used to start over at every restart, so it never reached "next way of connecting" or kept an alarm on.
+  A new identity is never skipped: with a Tor Browser window open on the app's Tor, the noise gets new logins and a
+  new hidden browser instead of Tor's signal (the New identity button always sends it), and a needed restart goes
+  ahead. The automatic Tor check loads a random built-in onion site (two if the first is down) with Tor Browser's
+  headers and its own login, instead of always the Tor Project's page with "python-requests" as its user agent; it
+  is listed in Requests, the log says it was automatic, and after Tor connects it waits a random 15-120 s instead of
+  firing within seconds of every connect. Test Tor has a page picker (random by default) and the dashboard's buttons
+  are "Test clearnet" and "Test Tor". The exit check, leak check and IP watch use a fresh Tor login and a browser's
+  headers instead of fixed logins like "test:test". A relay that stops by itself is started again (at most 3 times an
+  hour) and the log says why in plain words: exit code 0 means it was told to stop, not that it crashed. "Newest
+  first" arrows point up, as the newest entry is at the top.
+
 - **Tor recovery really runs now, the alarm makes a sound, and the relay is no longer stopped by the app itself.**
   "Share Tor with Tor Browser" is on by default, and it made every new identity "skipped" and every restart refused,
   even with no Tor Browser open, so the whole recovery ladder did nothing and the alarm stayed on. Now only a Tor
