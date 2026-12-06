@@ -127,6 +127,13 @@ class KeepAlive:
         if self._tor_alarm_since is None:
             return None
         mins = int((self.wall() - self._tor_alarm_since) // 60) + int(self._lad_t["alarm"] // 60)
+        if self._last_probe_ok >= self._tor_alarm_since:      # the check loaded: Tor works, the noise's own visits do not
+            import time as _t
+            at = _t.strftime("%H:%M", _t.localtime(self._last_probe_ok))
+            return {"reason": f"Tor works, but no noise onion visit has loaded for {mins} minutes",
+                    "since": self._tor_alarm_since, "next_try": 0.0, "kind": "tor",
+                    "message": f"\u26a0  Tor itself works (a check loaded at {at}), but none of the noise's own onion visits has "
+                               f"loaded for {mins} minutes. This bar goes away once one does."}
         return {"reason": f"No Tor page has loaded for {mins} minutes", "since": self._tor_alarm_since, "next_try": 0.0,
                 "kind": "tor", "message": f"\u26a0  No Tor page has loaded for {mins} minutes. Restarting Tor by itself and "
                                           "testing again. This bar goes away once a Tor page loads."}

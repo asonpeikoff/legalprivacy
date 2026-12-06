@@ -279,7 +279,7 @@ def test_a_successful_test_page_does_not_clear_the_alarm_only_a_real_visit_does(
     assert ka._last_probe_ok == wall[0]
     advance(11 * 60)                                                # 16+ min, still no real visit: the alarm fires
     al = ka.alarm()
-    assert al and al["kind"] == "tor" and "No Tor page has loaded" in al["message"]
+    assert al and al["kind"] == "tor" and "Tor itself works" in al["message"]
     r.last_onion_ok = wall[0]                                       # a normal visit loaded
     advance(5)
     assert ka.alarm() is None
