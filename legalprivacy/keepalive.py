@@ -210,10 +210,10 @@ class KeepAlive:
         return "tor"
 
     def _tor_check(self, r, now: float) -> str | None:
-        """The Tor ladder. Tor says it is connected but no onion page loads. Measured from the last page that loaded:
-        after 5 minutes load one test page at once (ignoring the pacing); after 8 ask for a new identity and test again;
-        after 11 restart Tor completely and test again; at 15 raise the alarm, and keep restarting every 10 minutes.
-        Any page that loads (a normal visit or a test) ends the episode. Never stops the noise."""
+        """The Tor ladder: Tor is up, no onion page loads. From the noise's last onion page: ~5 min an automatic check;
+        ~8 a new identity; ~11 a restart; ~13 delete Tor's state, next way; ~15 the alarm; then round again (times drawn
+        per episode). Only an onion page the noise loads ends the episode: a check that loads proves Tor works, no more,
+        and a Tor restart is a wait, not an end. Never stops the noise."""
         wall = self.wall()
         lane = next((ln for ln in r.lanes if ln.name == "tor"), None)
         tm = getattr(self.ctl, "tor", None)
