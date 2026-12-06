@@ -1278,7 +1278,7 @@ function alarmSound(on){
     whine();alarmAudio={c,o,g,t:setInterval(whine,2200)}}catch(e){}
   alarmBlockedNote()
 }
-$('#alarmOff').onclick=async()=>{try{await api('/api/app',{alarm:false});alarmSound(false);toast('Alarm off. Turn it back on in Settings > General.');poll()}catch(e){toast(e.message,1)}};
+$('#alarmOff').onclick=async()=>{try{await api('/api/app',{alarm:false});if(S&&S.app)S.app.alarm=false;const sa=$('#sAlarm');if(sa)sa.checked=false;alarmSound(false);toast('Alarm off. Turn it back on in Settings > General.');poll()}catch(e){toast(e.message,1)}};
 $('#alarmMute').onclick=()=>{alarmMuted=true;alarmSound(false);$('#alarmMute').textContent='Sound silenced'};
 function renderAlarm(s){
   const a=s&&s.alarm,bar=$('#alarmBar');bar.hidden=!a;document.body.classList.toggle('alarming',!!a);
