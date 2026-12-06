@@ -204,7 +204,7 @@ service worker background) comes later.
 ## 7. Tor
 
 - The app runs its own private Tor (installs the official bundle by itself), with **obfs4 bridges** by default and an
-  automatic fallback to bridges.
+  automatic fallback to bridges. Bridges switched on automatically last for that run; your saved choice never changes.
 - **Use a real Tor browser** (off): onion visits run in the real Tor Browser through the app's Tor (scrolling and
   reading like a person; opens a window). Off: onion pages are fetched over Tor with Tor Browser's headers.
 - **Relay** (on): a public middle relay that starts with the app; never an exit.

@@ -310,3 +310,28 @@ def test_every_tor_fix_gives_the_noise_tor_lane_a_fresh_start():
     ctl = SimpleNamespace(runner=SimpleNamespace(lanes=[lane, other]), log=EventLog())
     Controller._reset_tor_lanes(ctl)
     assert resets == [1]                      # only the Tor lane: clearnet is left alone
+
+
+def test_switching_bridges_on_by_itself_keeps_your_choice_and_does_not_start_tor_over_without_them(tmp_path, monkeypatch):
+    """Bridges switched on by the trouble handler are for this run only. Overwriting your saved choice in the manager made
+    the next tor_manager() call (Test Tor, any restart of the noise) see changed settings and start a new Tor without the
+    bridges, so a Tor that needed bridges kept losing them."""
+    import os
+    from types import SimpleNamespace
+
+    from legalprivacy.controller import Controller
+    c = Controller(os.path.join(str(tmp_path), "config.yaml"))
+    c._tor_cfg().bridge_mode = "off"                       # you chose to connect directly
+    monkeypatch.setattr(c, "anon_os", lambda: None)
+    tm = c.tor_manager()
+    restarts = []
+    monkeypatch.setattr(tm, "restart", lambda: restarts.append(tm.bridge_mode))
+    monkeypatch.setattr(tm, "browser_open", lambda: False)
+    tm.state = "ready"
+    lane = SimpleNamespace(name="tor", last_error="Can't reach the introduction point",
+                           transport=SimpleNamespace(reconnect=lambda: True))
+    c.runner = SimpleNamespace(lanes=[lane])
+    c._tor_trouble(1)
+    assert restarts == ["obfs4"]                           # restarted on the bridges
+    assert tm.configured_bridge_mode == "off"              # your choice is untouched
+    assert c.tor_manager() is tm                           # so nothing starts Tor over again without the bridges

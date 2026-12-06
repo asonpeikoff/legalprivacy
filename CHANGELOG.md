@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Bridges switched on by the app stay on.** When onion visits kept failing, the app switched on bridges and restarted
+  Tor on them, but it also overwrote your saved bridge choice in memory, so the next Test Tor or restart of the noise
+  saw "changed settings", stopped that Tor and started a new one without the bridges. The automatic switch now holds
+  for this run and your own choice is never changed.
+
 - **The log and Requests no longer freeze after an update, a restart keeps today's numbers, and the Tor ladder
   finally climbs.** A dashboard page left open across an update or restart asked for entries newer than the last
   number it had seen, and the restarted app numbers from 1 again, so nothing new ever showed (the App log and

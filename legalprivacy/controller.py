@@ -2560,7 +2560,10 @@ class Controller:
         if h["bridges"]:
             self.log.warn("tor", "Switching on built-in bridges: direct connections keep failing"
                                  + (" (can't reach introduction points)." if "introduction point" in last_err.lower() else "."))
-            t.configured_bridge_mode = t.bridge_mode = "obfs4"
+            # This run only: what you chose (configured_bridge_mode) stays as it is. Changing it too made the next
+            # tor_manager() call (Test Tor, any restart of the noise) see different settings, stop this Tor and start
+            # one again without the bridges, so a Tor that needed bridges kept losing them.
+            t.bridge_mode = "obfs4"
         tb_open = bool(getattr(t, "browser_open", lambda: False)())
         managed = getattr(t, "mode", "") == "managed"
         if level >= 2 and managed and tb_open:
