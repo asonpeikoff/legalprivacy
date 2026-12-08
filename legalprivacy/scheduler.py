@@ -159,6 +159,16 @@ def build_lanes(profile: Profile, wordlist: list[str],
     return [lane for lane in lanes if lane.engines]
 
 
+def _shown(target) -> str:
+    """How a request is shown to people: a DNS lookup by its name (not dns://server/name), a package or upload by
+    what was run, anything else by its address."""
+    if target.kind == "dns":
+        return target.url.split("/", 3)[-1]
+    if target.kind in ("pkg", "upload"):
+        return target.note or target.url
+    return target.url
+
+
 @dataclass
 class Runner:
     profile: Profile
@@ -195,12 +205,19 @@ class Runner:
         self.day_failures = 0           # counted for the statistics only: failures never pause or stop the noise
         self.day_onion_failures = 0
         self.last_beat = time.time()    # the main loop's heartbeat, for the keep-alive watchdog
-        self.last_onion_ok = time.time()  # the last successful onion visit, for the keep-alive watchdog
+        self.last_onion_ok = 0.0        # the last successful onion visit (0 = none yet), for the keep-alive watchdog.
+        # Never "now" at start: the watchdog takes a newer time for a page that loaded, so a restart of the noise
+        # used to switch the Tor alarm off and send the Tor ladder back to its first step with nothing loaded.
+        self.tor_since = self.started_at        # the Tor ladder's clock; a restart of the noise keeps it (carry_over)
+        self.session_started = self.started_at  # "Running for": a restart (settings, Max traffic, keep-alive) keeps it
+        self._carry_hour: dict | None = None    # this hour's spending from the run before, applied by plan_hour
         self.onion_streak = 0           # onion hits failed in a row (across different sites)
         self.nodesc_streak = 0          # of those, how many in a row could not fetch the site's descriptor (no HSDir)
         self._nodesc_fix_at: float = 0.0
         self.on_tor_trouble = None      # callback(level): 1 = ask Tor for fresh circuits, 2 = restart Tor
         self._tor_fix_at: list[float] = []
+        self._onion_gap = core.ONION_FIX_EVERY * core.scale(self.rng.random())   # least time between fixes, drawn
+        self._nodesc_gap = core.NODESC_EVERY * core.scale(self.rng.random())
         self.hour: int | None = None
         self.hour_target = 0.0
         self._pace: tuple[float, float] | None = None   # (min_delay, max_delay) for this hour
@@ -293,7 +310,7 @@ class Runner:
                             for e, b in lane.budgets.items()},
             })
         ex = getattr(self.profile, "extras", None)
-        return {"lanes": lanes, "paused": self.paused, "uptime": int(time.time() - self.started_at),
+        return {"lanes": lanes, "paused": self.paused, "uptime": int(time.time() - self.session_started),
                 "current": self._current_snapshot(), "current_all": self._current_all(),
                 "bytes_today": self.bytes_today, "data_cap_mb": ex.daily_data_mb if ex else 0}
 
@@ -414,6 +431,14 @@ class Runner:
                 b.per_day = int(x) + (1 if self.rng.random() < x - int(x) else 0)   # unbiased rounding
                 b.spent = b.failures = 0          # failures are this hour's, not the day's: yesterday's failures
                                                   # used to feed the backoff all day (see the Tor lane fix)
+        carry, self._carry_hour = self._carry_hour, None
+        if carry and carry.get("day") == self.day and carry.get("hour") == hour:
+            # The noise was restarted this hour (settings applied, Max traffic, keep-alive): what was already sent
+            # counts, so a restart never hands out a fresh hour's allowance on top.
+            for lane in self.lanes:
+                for e, b in lane.budgets.items():
+                    spent, fails = carry["spent"].get((lane.name, e), (0, 0))
+                    b.spent, b.failures = spent, fails
         gap = 3600.0 / max(total, 0.25)
         # The hour's base delay range only: each lane draws its own shaping profile around
         # it when its identity rotates (see _identity_pacer_for), so lanes never share one
@@ -502,31 +527,30 @@ class Runner:
         fails twice in a row is rested instead (see _onion_seen_dead), so it is not retried while it is resting."""
         now = self.clock()
         st = self.__dict__.setdefault("_tor_state", {"streak": 0, "retried": set(),
-                                                     "next_newnym": now + self.rng.uniform(600, 2400)})
-        st.setdefault("limit", self.rng.randint(2, 5))
+                                                     "next_newnym": now + self.rng.uniform(*core.ROUTINE_NEWNYM)})
+        st.setdefault("limit", self.rng.randint(*core.FAIL_LIMIT))
         if result.ok:
             st["streak"] = 0
         else:
-            st["streak"] += 1
             # People don't react the same way every time: usually reload a bit later, sometimes just
-            # go elsewhere, sometimes ask for a new identity first and then reload.
-            r = self.rng.random()
-            if eng_name == "onion" and target.url not in st["retried"] and len(st["retried"]) < 500 \
-                    and r < 0.80 and not self._onion_is_dead(target.url):
+            # go elsewhere, sometimes ask for a new identity first and then reload (rules: core.patience).
+            p = core.patience(self.rng.random(), eng_name == "onion", target.url in st["retried"],
+                              eng_name == "onion" and self._onion_is_dead(target.url), len(st["retried"]),
+                              st["streak"], st["limit"])
+            st["streak"] = p["streak"]
+            if p["retry"]:
                 st["retried"].add(target.url)
-                lane.__dict__["onion_retry"] = (target.url, now + self.rng.uniform(30, 180))
-                if r < 0.15:                             # new identity first, then the reload
-                    st["streak"] = st["limit"]
-            if st["streak"] >= st["limit"]:
+                lane.__dict__["onion_retry"] = (target.url, now + self.rng.uniform(*core.RETRY_WAIT))
+            if p["reconnect"]:
                 st["streak"] = 0
-                st["limit"] = self.rng.randint(2, 5)
+                st["limit"] = self.rng.randint(*core.FAIL_LIMIT)
                 ok = getattr(lane.transport, "reconnect", lambda: False)()
                 self._emit("info", "tor", "Several Tor requests failed in a row; asked Tor for a new identity "
                            f"(fresh circuits){'' if ok else ' — control port unavailable, new circuits only'}.")
-                st["next_newnym"] = now + self.rng.uniform(600, 2400)
+                st["next_newnym"] = now + self.rng.uniform(*core.ROUTINE_NEWNYM)
                 return
         if now >= st["next_newnym"]:
-            st["next_newnym"] = now + self.rng.uniform(600, 2400)
+            st["next_newnym"] = now + self.rng.uniform(*core.ROUTINE_NEWNYM)
             if getattr(lane.transport, "renew_circuits", lambda: False)():
                 self._emit("info", "tor", "Switched to new Tor circuits (routine, every 10-40 minutes).")
 
@@ -609,11 +633,12 @@ class Runner:
         waiting for the slower general rule: 2 in a row = fresh circuits (new identity); 4 in a row, and 90 s after that, =
         restart Tor. At most one step every 90 s. Never stops the noise."""
         now = self.clock()
-        level, streak, fix_at = core.nodesc(self.nodesc_streak, now, self._nodesc_fix_at)
+        level, streak, fix_at = core.nodesc(self.nodesc_streak, now, self._nodesc_fix_at, self._nodesc_gap)
         self.nodesc_streak = streak
         if level is None or self.on_tor_trouble is None:
             return
         self._nodesc_fix_at = fix_at
+        self._nodesc_gap = core.NODESC_EVERY * core.scale(self.rng.random())     # the next gap is its own
         self._emit("warn", "tor", f"{self.nodesc_streak or 4} onion sites in a row could not be looked up (no hidden-service "
                    f"directory answered): {'restarting Tor' if level == 2 else 'asking Tor for fresh circuits'}.")
         try:
@@ -627,9 +652,11 @@ class Runner:
         if self.on_tor_trouble is None:
             self.onion_streak += 1
             return
-        level, self.onion_streak, self._tor_fix_at = core.onion_trouble(self.onion_streak, self.clock(), self._tor_fix_at)
+        level, self.onion_streak, self._tor_fix_at = core.onion_trouble(self.onion_streak, self.clock(), self._tor_fix_at,
+                                                                         self._onion_gap)
         if level is None:
             return
+        self._onion_gap = core.ONION_FIX_EVERY * core.scale(self.rng.random())   # the next gap is its own
         try:
             self.on_tor_trouble(level)
         except Exception as exc:
@@ -645,6 +672,7 @@ class Runner:
                 b.spent = b.failures = 0
                 b.history.clear()
             lane.hits_by_identity = lane.consecutive_failures = 0
+            lane.hits_total = lane.failures_total = 0          # "Hits today" and "Failures" start again at midnight
         self.day_failures = self.day_onion_failures = 0
         self.bytes_today = 0
         self._emit("info", "scheduler", "New day — daily budgets reset.")
@@ -973,7 +1001,7 @@ class Runner:
         elif lane.linger and lane.linger["mode"] == "away" and target.role != "linger" \
                 and self.clock() >= lane.linger.get("other_at", math.inf):
             lane.linger["other_at"] = self.clock() + self._away_detour_gap()    # a detour while away, then quiet again
-        self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": target.url,
+        self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": _shown(target),
                                  "started": time.time(), "role": target.role})
         try:
             result = self._probe(lane, identity, target)
@@ -1124,15 +1152,56 @@ class Runner:
                 pacer.sleep_fn(gap)
         return True
 
+    def carry_over(self, prev: "Runner") -> None:
+        """A restart of the noise inside the same run of the app (settings applied, Max traffic, the keep-alive) is the
+        same day, the same session and the same Tor. Today's counts and data, this hour's spending, "Running for", the
+        request numbers and Tor's health all carry over: "Hits today" means today, a restart is no way round the daily
+        limits, and the Tor ladder and alarm do not forget how long no onion page has loaded."""
+        with prev._rec_lock:
+            self._hit_seq = max(self._hit_seq, prev._hit_seq)
+            self.session_started = prev.session_started
+            self.tor_since = prev.tor_since
+            self.last_onion_ok = prev.last_onion_ok
+            self.onion_streak, self.nodesc_streak = prev.onion_streak, prev.nodesc_streak
+            self._nodesc_fix_at, self._tor_fix_at = prev._nodesc_fix_at, list(prev._tor_fix_at)
+            for k in ("_onion_dead", "_tor_recover_at", "_tor_state"):
+                if k in prev.__dict__:
+                    self.__dict__[k] = prev.__dict__[k]
+            if prev.day != self.day:
+                return                                  # a new day: today's counts start at zero, as they should
+            self.bytes_today = prev.bytes_today
+            self.day_failures, self.day_onion_failures = prev.day_failures, prev.day_onion_failures
+            old = {ln.name: ln for ln in prev.lanes}
+            spent = {}
+            for ln in self.lanes:
+                o = old.get(ln.name)
+                if o is None:
+                    continue
+                for a in ("hits_total", "failures_total", "last_error", "last_hit_ts", "last_result_ok",
+                          "last_result_ts", "err_kept", "err_kept_ts", "last_latency_ms"):
+                    setattr(ln, a, getattr(o, a))
+                ln.err_times = list(o.err_times)
+                for e, b in o.budgets.items():
+                    spent[(ln.name, e)] = (b.spent, b.failures)
+            if prev.hour is not None:
+                self._carry_hour = {"day": prev.day, "hour": prev.hour, "spent": spent}
+
+    def adopt_hits(self, recs) -> None:
+        """Add hits made elsewhere (a test visit's own runner) to this runner's list, so Requests shows them."""
+        for rec in recs:
+            with self._rec_lock:
+                self._hit_seq += 1
+                self.hit_log.append(dict(rec, seq=self._hit_seq))
+
     def _record_hit(self, lane: Lane, eng_name: str, identity: Identity,
                     target: Target, result: HitResult) -> dict:
         with self._rec_lock:
             self._hit_seq += 1
+            seq = self._hit_seq                 # read inside the lock: two lanes must never share a number
         status = f"HTTP {result.status}" if result.status else (result.error or "ERROR")
-        shown = (target.url.split("/", 3)[-1] if target.kind == "dns"                # dns: just the name
-                 else target.note if target.kind in ("pkg", "upload") else target.url)     # pkg: "pip install numpy"
+        shown = _shown(target)
         rec = {
-            "seq": self._hit_seq, "ts": time.time(), "lane": lane.name, "engine": eng_name,
+            "seq": seq, "ts": time.time(), "lane": lane.name, "engine": eng_name,
             "url": shown, "status": result.status, "ok": result.ok,
             "error": result.error, "latency_ms": getattr(result, "latency_ms", None),
             "identity": getattr(identity, "id", None),
@@ -1575,7 +1644,7 @@ class Runner:
                 continue
             ident = lane.identity or self._identity_pacer_for(lane)[0]
             target = self._make_target(lane, eng_name, ident)
-            self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": target.url,
+            self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": _shown(target),
                                      "started": time.time(), "role": target.role})
             try:
                 result = self._probe(lane, ident, target)

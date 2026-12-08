@@ -240,6 +240,16 @@ def test_recover_restarts_tor_after_an_exit(bundle, monkeypatch):
     assert started == [1] and tm.exclude_nodes == ["{us}"]        # recovered without touching the avoid list
 
 
+def test_tor_log_names_a_built_in_bridge_instead_of_its_reserved_address():
+    from legalprivacy.tormanager import _name_transport_only
+    out = _name_transport_only("Problem bootstrapping. Stuck at 10%: handshaking (proxy). (192.0.2.18:80)", "meek")
+    assert "192.0.2" not in out and "built-in meek bridge" in out
+
+
+def test_the_ladder_resets_tor_and_tries_the_next_way_before_the_alarm():
+    from legalprivacy import keepalive as K
+    assert K.TOR_RESET_AT < K.TOR_ALARM_AT and K.TOR_RESTART_AT < K.TOR_RESET_AT
+
 def test_watchdog_tries_newnym_then_recovers_when_circuits_die_post_ready(bundle, monkeypatch):
     """After connecting, if circuits stay at 0 (SOCKS failures, dead bridge), try NEWNYM first, then recover."""
     tm = _tm(bundle, bridge_mode="off", bridge_auto=True)
@@ -252,7 +262,7 @@ def test_watchdog_tries_newnym_then_recovers_when_circuits_die_post_ready(bundle
     tm.stats["circuits_built"] = 0
 
     newnyms, recovered = [], []
-    monkeypatch.setattr(tm, "new_identity", lambda: newnyms.append(1) or True)
+    monkeypatch.setattr(tm, "new_identity", lambda **k: newnyms.append(k) or True)
     monkeypatch.setattr(tm, "_recover", lambda why, *a, **k: recovered.append(why))
 
     # Run the watchdog for this started_at
@@ -263,16 +273,64 @@ def test_watchdog_tries_newnym_then_recovers_when_circuits_die_post_ready(bundle
         time.sleep(0.02)
     tm._stop_evt.set()
     t.join(timeout=2)
-    assert newnyms == [1], "NEWNYM should be tried before recovery"
+    assert newnyms == [{"spare_browser": False}], "NEWNYM should be tried before recovery, even with Tor Browser open"
     assert recovered and "circuits" in recovered[0]
+def test_sharing_with_tor_browser_skips_a_new_identity_only_while_tor_browser_is_really_open(monkeypatch):
+    from legalprivacy import torbrowser
+    t = TorManager(EventLog(), auto_install=False, share_browser=True)
+    monkeypatch.setattr(torbrowser, "running", lambda for_people_only=False: False)
+    assert t.browser_open() is False          # sharing is just a setting: nothing open, nothing to protect
+    monkeypatch.setattr(torbrowser, "running", lambda for_people_only=False: for_people_only)
+    assert t.browser_open() is True
+    assert t.new_identity() is False          # a Tor Browser someone is using: Tor's signal spares its circuits
 
 
-def test_tor_log_names_a_built_in_bridge_instead_of_its_reserved_address():
-    from legalprivacy.tormanager import _name_transport_only
-    out = _name_transport_only("Problem bootstrapping. Stuck at 10%: handshaking (proxy). (192.0.2.18:80)", "meek")
-    assert "192.0.2" not in out and "built-in meek bridge" in out
+def test_a_new_identity_is_never_skipped_the_noise_gets_new_logins_when_tor_browser_is_open():
+    from types import SimpleNamespace
+
+    from legalprivacy.controller import Controller
+    resets, log = [], EventLog()
+    tor = SimpleNamespace(new_identity=lambda spare_browser=True: not spare_browser, browser_open=lambda: True)
+    ctl = SimpleNamespace(tor=tor, log=log, _reset_tor_lanes=lambda: resets.append(1))
+    assert Controller.new_identity(ctl) is False              # Tor's signal spared Tor Browser's circuits...
+    assert resets == [1]                                      # ...but the noise got new logins and a new browser
+    msgs = [e["message"] for e in log.since(0)]
+    assert any("New identity for the noise" in m for m in msgs) and not any("skipped" in m for m in msgs)
+    assert Controller.new_identity(ctl, spare_browser=False) is True    # the New identity button always sends it
 
 
-def test_the_ladder_resets_tor_and_tries_the_next_way_before_the_alarm():
-    from legalprivacy import keepalive as K
-    assert K.TOR_RESET_AT < K.TOR_ALARM_AT and K.TOR_RESTART_AT < K.TOR_RESET_AT
+def test_every_tor_fix_gives_the_noise_tor_lane_a_fresh_start():
+    from types import SimpleNamespace
+
+    from legalprivacy.controller import Controller
+    resets = []
+    lane = SimpleNamespace(name="tor", transport=SimpleNamespace(reconnect=lambda: resets.append(1) or True))
+    other = SimpleNamespace(name="clearnet", transport=SimpleNamespace(reconnect=lambda: resets.append(2) or True))
+    ctl = SimpleNamespace(runner=SimpleNamespace(lanes=[lane, other]), log=EventLog())
+    Controller._reset_tor_lanes(ctl)
+    assert resets == [1]                      # only the Tor lane: clearnet is left alone
+
+
+def test_switching_bridges_on_by_itself_keeps_your_choice_and_does_not_start_tor_over_without_them(tmp_path, monkeypatch):
+    """Bridges switched on by the trouble handler are for this run only. Overwriting your saved choice in the manager made
+    the next tor_manager() call (Test Tor, any restart of the noise) see changed settings and start a new Tor without the
+    bridges, so a Tor that needed bridges kept losing them."""
+    import os
+    from types import SimpleNamespace
+
+    from legalprivacy.controller import Controller
+    c = Controller(os.path.join(str(tmp_path), "config.yaml"))
+    c._tor_cfg().bridge_mode = "off"                       # you chose to connect directly
+    monkeypatch.setattr(c, "anon_os", lambda: None)
+    tm = c.tor_manager()
+    restarts = []
+    monkeypatch.setattr(tm, "restart", lambda: restarts.append(tm.bridge_mode))
+    monkeypatch.setattr(tm, "browser_open", lambda: False)
+    tm.state = "ready"
+    lane = SimpleNamespace(name="tor", last_error="Can't reach the introduction point",
+                           transport=SimpleNamespace(reconnect=lambda: True))
+    c.runner = SimpleNamespace(lanes=[lane])
+    c._tor_trouble(1)
+    assert restarts == ["obfs4"]                           # restarted on the bridges
+    assert tm.configured_bridge_mode == "off"              # your choice is untouched
+    assert c.tor_manager() is tm                           # so nothing starts Tor over again without the bridges

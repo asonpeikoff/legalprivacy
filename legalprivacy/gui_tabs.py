@@ -82,11 +82,11 @@ class DashboardTab(Tab):
         self.max_banner = Banner(head, "", "warn", host=head)
         self.max_banner.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.max_banner.grid_remove()
-        self.b_test = app.btn(qa, "Send a test visit (clearnet)", "play", "secondary", lambda: self.test_hit("clearnet"),
+        self.b_test = app.btn(qa, "Test clearnet", "play", "secondary", lambda: self.test_hit("clearnet"),
                               "Sends one clearnet noise request right now and says here whether it worked (and why not). "
                               "It is listed in Requests too.")
         self.b_test.pack(side="left", padx=(0, 6))
-        self.b_test_tor = app.btn(qa, "Send a test visit (Tor)", "play", "secondary", lambda: self.test_hit("tor"),
+        self.b_test_tor = app.btn(qa, "Test Tor", "play", "secondary", lambda: self.test_hit("tor"),
                                   "Sends one onion noise request through Tor right now and says here whether it worked "
                                   "(and why not). It is listed in Requests too.")
         self.b_test_tor.pack(side="left", padx=(0, 6))
@@ -707,7 +707,7 @@ class TorTab(Tab):
         # without scrolling past the controls.
         lg = Card(f, app, "Tor log", "log")
         lg.grid(row=2, column=0, sticky="ew", pady=(0, GAP))
-        lg.note("↓ Newest first — oldest at the bottom", pady=(0, 2))
+        lg.note("↑ Newest first — oldest at the bottom", pady=(0, 2))
         self.log = tk.Text(lg.body, height=8, wrap="none", state="disabled", relief="flat", borderwidth=0, highlightthickness=1,
                            font=app.fonts["mono"], padx=8, pady=6)
         self.log.pack(fill="x")
@@ -733,6 +733,12 @@ class TorTab(Tab):
                               "automatic — it does not switch the exit check on.")
         for b in (self.b_start, self.b_stop, self.b_restart, self.b_new, self.b_install, self.b_test, self.b_exit):
             b.pack(side="left", padx=(0, 6))
+        # Which page Test Tor loads: a random built-in onion site each time (no pattern of its own), or one you pick.
+        from .onion import BUILTIN_ONION_SEEDS
+        self._test_sites = {"a random onion site (recommended)": ""} | {n: u for n, u in BUILTIN_ONION_SEEDS}
+        self.test_site = tk.StringVar(value="a random onion site (recommended)")
+        ts = ttk.Combobox(r, state="readonly", width=30, textvariable=self.test_site, values=list(self._test_sites))
+        ts.pack(side="left", padx=(0, 6), after=self.b_test)
         self.install_note = cc.note("", pady=(6, 0))
         self.test_note = cc.note("", muted=False, pady=(2, 6))
         self.mix_note = cc.note("", muted=False, pady=(2, 8))
@@ -1044,7 +1050,7 @@ class TorTab(Tab):
         rc.check(self.r_auto, "Start the relay when this app opens",
                  "On by default: a public middle relay (it never exits anything).", command=self.relay_autostart)
         self.r_note = rc.note("", pady=(2, 2))
-        rc.note("Relay log — ↓ Newest first", pady=(0, 2))
+        rc.note("Relay log — ↑ Newest first", pady=(0, 2))
         self.r_log = tk.Text(rc.body, height=7, wrap="none", state="disabled", relief="flat", borderwidth=0,
                              highlightthickness=1, font=app.fonts["mono"], padx=8, pady=6)
         self.r_log.pack(fill="x", pady=(4, 0))
@@ -1232,7 +1238,9 @@ class TorTab(Tab):
 
     def selftest(self) -> None:
         self.test_note.configure(text="Testing Tor… this takes up to a minute.")
-        self.app.work(self.app.ctl.tor_selftest, done=lambda _r: self.app.poll_now(), error=lambda e: self.app.error("Tor test", e))
+        site = self._test_sites.get(self.test_site.get()) or None
+        self.app.work(lambda: self.app.ctl.tor_selftest(site=site), done=lambda _r: self.app.poll_now(),
+                      error=lambda e: self.app.error("Tor test", e))
 
     def exit_check(self) -> None:
         self.test_note.configure(text="Asking check.torproject.org through Tor for the exit address…")

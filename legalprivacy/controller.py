@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import platform
 import queue
 import re
@@ -210,6 +211,8 @@ def move_old_defaults_v4(profile) -> list[str]:
 MIX_HOLD_S = 2 * 3600        # how long a nudged traffic mix is held exactly as set
 TEST_VISIT_FIELDS = ("url", "lane", "engine", "status", "error", "latency_ms", "site", "detail")
 TEST_VISIT_MAX_S = 180        # a test visit with no answer by then is reported as having none
+BOOT_ID = f"{os.getpid():x}-{time.time_ns():x}"   # this run of the app: a page left open across an update or restart
+                                                 # sees it change and starts its log and Requests afresh (numbers restart)
 MAX_TRAFFIC_RATE = {"mode": "steady", "level": 10.0, "auto_correct": False}   # what Max traffic sets (see set_max_traffic)
 FILE_MANAGERS = ("xdg-open", "gio", "nautilus", "thunar", "dolphin", "nemo", "caja", "pcmanfm", "pcmanfm-qt")
 
@@ -871,11 +874,10 @@ class Controller:
         as part of the noise: the noise only ever visits .onion sites through Tor, never the open web. Callers are
         the explicit "Show Tor exit IP" button and, when opted in, Test Tor / the leak checks."""
         import requests
-        from .transports import explain_tor_error
-        proxies = {"http": f"socks5h://test:test@{tm.socks_addr}", "https": f"socks5h://test:test@{tm.socks_addr}"}
+        from .transports import explain_tor_error, tor_request_kwargs
         try:
             t0 = time.time()
-            j = requests.get("https://check.torproject.org/api/ip", proxies=proxies, timeout=60).json()
+            j = requests.get("https://check.torproject.org/api/ip", timeout=60, **tor_request_kwargs(tm.socks_addr)).json()
             return {"ok": bool(j.get("IsTor")), "ip": j.get("IP"), "ms": round((time.time() - t0) * 1000)}
         except Exception as exc:
             return {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
@@ -899,44 +901,37 @@ class Controller:
                      + (res.get("ip") or res.get("error") or "not via Tor"))
         return res
 
-    def tor_selftest(self, check_exit: bool | None = None) -> None:
+    def tor_selftest(self, check_exit: bool | None = None, site: str | None = None) -> None:
         """User-initiated check: does an onion site load through Tor? Onion-only by default — proving Tor works
         for this app needs no clearnet request at all, because the noise never uses a Tor exit. The exit check
         (one clearnet request to check.torproject.org through an exit) runs only when opted in
-        (Settings → Tor exit check) or when `check_exit` is passed True. A successful onion load also clears the
-        Tor alarm: it stamps the runner's last-onion-ok, the same as a normal onion visit does."""
+        (Settings → Tor exit check) or when `check_exit` is passed True. It does NOT clear the Tor alarm: it proves
+        Tor works, not that the noise's onion visits do, and only a real onion visit by the noise ends the alarm. When
+        it works while the alarm is on, the Tor lane is given a fresh start, since then the lane is what is stuck."""
         tm = self.tor_manager()
         self.tor_test = {"running": True, "ts": time.time()}
         want_exit = self.app.get("tor_exit_check", False) if check_exit is None else bool(check_exit)
 
         def go():
-            import requests
-            from .onion import BUILTIN_ONION_SEEDS
             from .transports import explain_tor_error
             res = {"running": False, "ts": time.time(), "exit_checked": bool(want_exit)}
             if not tm.ready:
                 res["summary"] = "Tor isn't ready yet — start it and wait for 100%."
                 self.tor_test = res
                 return
-            proxies = {"http": f"socks5h://test:test@{tm.socks_addr}", "https": f"socks5h://test:test@{tm.socks_addr}"}
             if want_exit:
                 res["exit"] = self._tor_exit_check(tm)
-            url = next(u for n, u in BUILTIN_ONION_SEEDS if n == "Tor Project")
-            try:
-                t0 = time.time()
-                r = requests.get(url, proxies=proxies, timeout=90)
-                res["onion"] = {"ok": r.status_code < 400, "status": r.status_code, "ms": round((time.time() - t0) * 1000)}
-            except Exception as exc:
-                res["onion"] = {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
-            if res["onion"].get("ok"):
-                # A Tor page has loaded: the Tor alarm is off, the same as after a normal onion visit.
-                try:
-                    if self.runner is not None:
-                        self.runner.last_onion_ok = time.time()
-                        self.runner.onion_streak = 0
-                    self._keepalive._lad_reset()
-                except Exception:
-                    pass
+            # The page: one you picked from the built-in onion sites, or (the default) a random one each time, so
+            # pressing Test Tor never makes a pattern of its own (always the same page at each press).
+            chosen = next(((n, u) for n, u in BUILTIN_ONION_SEEDS if site and u == site), None)
+            name, url = chosen or self._probe_sites()[0]
+            ok1, status, ms, err = self._probe_one(tm, url)
+            res["onion"] = {"ok": ok1, "status": status, "ms": ms, "site": name}
+            if err:
+                res["onion"]["error"] = explain_tor_error(err, tm.socks_addr)
+            self._list_check(url, ok1, status, ms, err, "Test Tor")
+            if ok1 and self.runner is not None and getattr(self.runner, "onion_streak", 0):
+                self._reset_tor_lanes()      # Tor works but the noise's onion visits fail: the lane is what's stuck
             ok = res["onion"].get("ok") and (not want_exit or res.get("exit", {}).get("ok"))
             res["summary"] = ("Tor works: onion sites load through Tor."
                               if ok and not want_exit else
@@ -1532,7 +1527,7 @@ class Controller:
         elif action == "restart":
             tm.restart()
         elif action == "newnym":
-            tm.new_identity()
+            self.new_identity(spare_browser=False)           # you asked for it: sent even with Tor Browser open
         elif action == "install":
             tm.install()
         else:
@@ -2120,8 +2115,8 @@ class Controller:
                                  mix=True, side_streams=("dns", "packages", "files"))
             self.runner.on_tor_trouble = self._tor_trouble
             self.runner.mix_hold_until = float(self.app.get("mix_hold_until", 0) or 0)
-            if prev is not None:                  # request numbers keep counting across restarts
-                self.runner._hit_seq = prev._hit_seq
+            if prev is not None:                  # same day, same session, same Tor: see Runner.carry_over
+                self.runner.carry_over(prev)
                 if not clearing:
                     self.runner.hit_log.extend(prev.hit_log)
                 elif keep_s:
@@ -2446,17 +2441,13 @@ class Controller:
         self.stop()
         self.start(reason="it looked stuck (keep-alive)")
 
-    def tor_probe(self, ready_wait: float = 120.0) -> bool:
-        """Load one onion page through Tor right now (the keep-alive ladder's test page; it ignores the pacing and the
-        budgets). Always the Tor Project's own onion site — one fixed, well-run test page, so a failure means Tor
-        (or that site) is down, not that a random seed site happened to be offline that day. True if it answered;
-        onion-to-onion redirects are followed, anything that leaves the onion network is refused, the same as the
-        lane does."""
-        import urllib.parse as up
-
-        import requests
-
-        from .onion import is_banned_onion, is_onion_url
+    def tor_probe(self, ready_wait: float = 120.0, why: str = "automatic keep-alive check") -> bool:
+        """Load one onion page through Tor right now (the keep-alive ladder's check; it ignores the pacing and the
+        budgets). The page is drawn at random from the built-in onion sites (plain-http ones, none that is resting), so
+        the check makes no pattern of its own; if that site does not answer, one other is tried, so a single site that
+        is down is not taken for Tor being down. It goes out with Tor Browser's headers and its own login (own
+        circuit), is listed in Requests, and the log says it was an automatic check. True if a page answered;
+        onion-to-onion redirects are followed, anything that leaves the onion network is refused, as in the lane."""
         tm = self.tor
         if tm is None:
             return False
@@ -2465,24 +2456,81 @@ class Controller:
             time.sleep(2)
         if not tm.ready:
             return False
-        proxies = {"http": f"socks5h://probe:{random.random():.12f}@{tm.socks_addr}",
-                   "https": f"socks5h://probe:{random.random():.12f}@{tm.socks_addr}"}
-        url = "http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/"   # the Tor Project's own onion site
+        sites = self._probe_sites()
+        for name, url in sites[:2]:
+            ok, status, ms, err = self._probe_one(tm, url)
+            self._list_check(url, ok, status, ms, err, "keep-alive check" if why.startswith("automatic") else why)
+            if ok:
+                self.log.info("tor", f"Tor check ({why}): {name} loaded through Tor ({status}, {ms / 1000:.1f} s).")
+                return True
+            self.log.info("tor", f"Tor check ({why}): {name} did not load ({err or status}).")
+        return False
+
+    def _probe_sites(self) -> list[tuple[str, str]]:
+        """Built-in onion sites for a check, in a random order: plain http only (the check is not a browser, so it
+        should not show a TLS handshake of its own), none that the noise is resting because it kept failing."""
+        r = getattr(self, "runner", None)
+        try:
+            dead = r._dead_sites() if r is not None else {}
+        except Exception:
+            dead = {}
+        now = time.time()
+        import urllib.parse as up
+        out = [(n, u) for n, u in BUILTIN_ONION_SEEDS
+               if u.startswith("http://") and dead.get(up.urlparse(u).hostname or "", (0, 0.0))[1] <= now]
+        random.shuffle(out)
+        return out or [("Tor Project", "http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/")]
+
+    def _probe_one(self, tm, url: str) -> tuple[bool, int | None, int, str | None]:
+        """One onion page through Tor, the way Tor Browser asks for it: (ok, status, milliseconds, error)."""
+        import urllib.parse as up
+
+        import requests
+
+        from .onion import is_banned_onion, is_onion_url
+        from .transports import tor_request_kwargs
+        kw = tor_request_kwargs(tm.socks_addr)                                     # its own circuit, Tor Browser's headers
+        t0 = time.time()
         try:
             for _hop in range(4):
-                r = requests.get(url, proxies=proxies, timeout=45, allow_redirects=False)
+                r = requests.get(url, timeout=45, allow_redirects=False, **kw)
                 if 300 <= r.status_code < 400 and r.headers.get("Location"):
                     url = up.urljoin(url, r.headers["Location"])
                     if not is_onion_url(url) or is_banned_onion(url):
-                        break                           # leaves the onion network: refused
+                        return False, r.status_code, int((time.time() - t0) * 1000), "it led off the onion network"
                     continue
-                if r.status_code < 400:
-                    self.log.info("tor", f"Tor Project test page loaded ({r.status_code}).")
-                    return True
-                break
+                return r.status_code < 400, r.status_code, int((time.time() - t0) * 1000), None
+            return False, None, int((time.time() - t0) * 1000), "too many redirects"
         except Exception as exc:
-            self.log.info("tor", f"Tor Project test page did not load: {str(exc)[:80]}")
-        return False
+            return False, None, int((time.time() - t0) * 1000), str(exc)[:120]
+
+    def _list_check(self, url: str, ok: bool, status, ms, err, note: str) -> None:
+        """Put a check made outside the noise (keep-alive check, Test Tor) in Requests, so everything sent is listed."""
+        r = getattr(self, "runner", None)
+        if r is None:
+            return
+        try:
+            r.adopt_hits([{"ts": time.time(), "lane": "tor", "engine": "check", "url": url, "status": status,
+                           "ok": bool(ok), "error": err, "latency_ms": ms, "identity": None, "note": note,
+                           "role": None, "detail": "Tor check", "on_page_s": 0}])
+        except Exception:
+            pass
+
+    def _reset_tor_lanes(self) -> None:
+        """Every Tor fix also gives the noise's Tor lane a fresh start: its hidden browser is closed (the next onion
+        visit opens a new one) and its connections get a new login. A lane stuck on a hung browser or dead connections
+        kept failing while Tor itself was fine; a test visit, which builds its own lane, worked at once."""
+        r = getattr(self, "runner", None)
+        for ln in getattr(r, "lanes", []) if r is not None else []:
+            if ln.name != "tor":
+                continue
+            try:
+                fn = getattr(ln.transport, "reconnect", None)
+                if fn is not None:
+                    fn()
+                    self.log.info("tor", "The Tor lane was given a fresh start (new browser, new connections).")
+            except Exception as exc:
+                self.log.warn("tor", f"Could not give the Tor lane a fresh start: {exc}")
 
     def _tor_trouble(self, level: int) -> None:
         """Many onion visits failed in a row. Level 1: ask Tor for fresh circuits. Level 2: restart Tor, if this app runs it.
@@ -2494,6 +2542,7 @@ class Controller:
         t = self.tor
         if t is None:
             return
+        self._reset_tor_lanes()
         now = time.time()
         last_err = ""
         r = getattr(self, "runner", None)
@@ -2511,8 +2560,15 @@ class Controller:
         if h["bridges"]:
             self.log.warn("tor", "Switching on built-in bridges: direct connections keep failing"
                                  + (" (can't reach introduction points)." if "introduction point" in last_err.lower() else "."))
-            t.configured_bridge_mode = t.bridge_mode = "obfs4"
-        managed = getattr(t, "mode", "") == "managed" and not getattr(t, "share_browser", False)
+            # This run only: what you chose (configured_bridge_mode) stays as it is. Changing it too made the next
+            # tor_manager() call (Test Tor, any restart of the noise) see different settings, stop this Tor and start
+            # one again without the bridges, so a Tor that needed bridges kept losing them.
+            t.bridge_mode = "obfs4"
+        tb_open = bool(getattr(t, "browser_open", lambda: False)())
+        managed = getattr(t, "mode", "") == "managed"
+        if level >= 2 and managed and tb_open:
+            self.log.warn("tor", "Tor needs a restart to get the noise going again. A Tor Browser window is open on this "
+                                 "Tor: its pages pause for a moment and carry on once Tor is back.")
         if level >= 3 and managed:
             way = t.switch_way()
             self.log.warn("tor", "Nothing else worked: Tor's saved state was deleted and it is starting again "
@@ -2522,7 +2578,22 @@ class Controller:
             t.restart()
         else:
             self.log.warn("tor", "Many onion visits failed in a row: asking Tor for fresh circuits.")
-            t.new_identity()
+            self.new_identity(reset_lanes=False)            # the lane was given its fresh start above
+
+    def new_identity(self, spare_browser: bool = True, reset_lanes: bool = True) -> bool:
+        """A new identity for the noise, always. Tor's NEWNYM signal is sent unless a Tor Browser window someone is
+        using is open on this Tor (spare_browser); either way the noise's Tor lane gets new logins (so new circuits,
+        Tor keeps different logins apart) and a new hidden browser with no cookies or history, so the noise never
+        waits on anyone. Returns whether the NEWNYM signal itself went out."""
+        t = self.tor
+        sent = bool(t is not None and t.new_identity(spare_browser=spare_browser))
+        if reset_lanes:
+            self._reset_tor_lanes()
+        if not sent and t is not None and spare_browser and getattr(t, "browser_open", lambda: False)():
+            self.log.info("tor", "New identity for the noise: new logins and a new hidden browser, so its next "
+                                 "connections use fresh circuits. A Tor Browser window is open on this Tor, so its "
+                                 "tabs keep their own circuits.")
+        return sent
 
     def export_troubleshooting_log(self, dest_dir: str | Path | None = None) -> Path:
         """Write the in-memory app log (never stored on disk otherwise) to one timestamped text file, for sharing when
@@ -2688,6 +2759,12 @@ class Controller:
                 return
             finally:
                 if r is not None:
+                    live = getattr(self, "runner", None)
+                    if live is not None and live is not r:      # Requests lists the test visit too, as it promises
+                        try:
+                            live.adopt_hits([dict(h, note=h.get("note") or "test visit") for h in r.hit_log])
+                        except Exception:
+                            pass
                     try:
                         r.close()
                     except Exception:
@@ -2776,7 +2853,8 @@ class Controller:
             if what == "onion" and not mix["tor"]:
                 raise ConfigError("Tor is off, so there are no .onion sites to nudge. Turn Tor on first.")
             kinds = KINDS if mix["tor"] else ("browser", "plain")
-            new = nudge_shares({"browser": tc.browser, "plain": tc.plain, "onion": tc.onion}, what, d, kinds)
+            before_shares = {"browser": tc.browser, "plain": tc.plain, "onion": tc.onion}
+            new = nudge_shares(before_shares, what, d, kinds)
             raw = {"traffic": new}
         else:
             raise ConfigError(f"traffic mix: unknown part '{what}'")
@@ -2828,7 +2906,7 @@ class Controller:
             "paused": stats.get("paused", False), "uptime": stats.get("uptime", 0) if self.running else 0,
             "current": stats.get("current") if self.running else None,
             "current_all": stats.get("current_all", []) if self.running else [],
-            "log_epoch": getattr(self, "log_epoch", 0),
+            "log_epoch": getattr(self, "log_epoch", 0), "boot": BOOT_ID,
             "lanes": stats["lanes"], "app": self.app,
             "bytes_today": stats.get("bytes_today", 0) if self.running else 0,
             "data_cap_mb": self.profile.extras.daily_data_mb,

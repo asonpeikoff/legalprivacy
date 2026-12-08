@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- **Bridges switched on by the app stay on.** When onion visits kept failing, the app switched on bridges and restarted
+  Tor on them, but it also overwrote your saved bridge choice in memory, so the next Test Tor or restart of the noise
+  saw "changed settings", stopped that Tor and started a new one without the bridges. The automatic switch now holds
+  for this run and your own choice is never changed.
+
+- **The log and Requests no longer freeze after an update, a restart keeps today's numbers, and the Tor ladder
+  finally climbs.** A dashboard page left open across an update or restart asked for entries newer than the last
+  number it had seen, and the restarted app numbers from 1 again, so nothing new ever showed (the App log and
+  Requests looked frozen while the counters moved); the page now notices a new run of the app and reloads itself.
+  Every restart of the noise (settings applied, Max traffic, the keep-alive) built a fresh runner that zeroed "Hits
+  today", "Data today", this hour's allowance and "Running for", and stamped "an onion page just loaded", which
+  switched the Tor alarm off and sent the Tor ladder back to its first step with nothing loaded. Today's counts, this
+  hour's spending and Tor's health now carry over (a restart is no way round the daily limits), and "Hits today" now
+  starts again at midnight. Tor restarting (usually the ladder's own fix) is now a wait, not the end of the episode:
+  the ladder used to start over at every restart, so it never reached "next way of connecting" or kept an alarm on.
+  A new identity is never skipped: with a Tor Browser window open on the app's Tor, the noise gets new logins and a
+  new hidden browser instead of Tor's signal (the New identity button always sends it), and a needed restart goes
+  ahead. The automatic Tor check loads a random built-in onion site (two if the first is down) with Tor Browser's
+  headers and its own login, instead of always the Tor Project's page with "python-requests" as its user agent; it
+  is listed in Requests, the log says it was automatic, and after Tor connects it waits a random 15-120 s instead of
+  firing within seconds of every connect. Test Tor has a page picker (random by default) and the dashboard's buttons
+  are "Test clearnet" and "Test Tor". The exit check, leak check and IP watch use a fresh Tor login and a browser's
+  headers instead of fixed logins like "test:test". A relay that stops by itself is started again (at most 3 times an
+  hour) and the log says why in plain words: exit code 0 means it was told to stop, not that it crashed. "Newest
+  first" arrows point up, as the newest entry is at the top.
+
+- **Tor recovery really runs now, the alarm makes a sound, and the relay is no longer stopped by the app itself.**
+  "Share Tor with Tor Browser" is on by default, and it made every new identity "skipped" and every restart refused,
+  even with no Tor Browser open, so the whole recovery ladder did nothing and the alarm stayed on. Now only a Tor
+  Browser window someone is actually using (not the hidden one the app drives for onion visits) holds back a new
+  identity or restart, and the log says to close it. Every Tor fix also gives the noise's Tor lane a fresh start (new
+  hidden browser, new connections): Tor could be fine while the lane was stuck. Restarting the app's Tor no longer
+  stops the app's own relay as if it were left over from an earlier run (that was the "relay stopped on its own, exit
+  code 0"). Test Tor no longer switches the Tor alarm off (it proves Tor works, not that the noise's onion visits do),
+  uses a random login instead of a fixed one, gives a stuck Tor lane a fresh start, and is listed in Requests, as are
+  test visits. The web alarm unlocks its sound on your first click (browsers kept it silent before), and the desktop
+  app plays the system alarm sound instead of the Tk bell, which is silent on most Linux desktops. DNS lookups in the
+  "Now" box show the name instead of dns://server/name.
+
+- **Review fixes: the last fixed delays in recovery are random too, and bridges are no longer skipped.** A failed Tor test page after a restart was retried exactly 60 s later; Tor's reconnect waits (2 s, then 30 s doubling) were exact; the "at most one fix" gaps after onion failures (5 min) and directory-lookup failures (90 s) were exact. Each is now a centre with its own random draw (0.6 to 1.5 times). When the app switches built-in bridges on by itself it now restarts Tor on them, instead of skipping straight past them to the next way of connecting. The scheduler's reaction to a failed Tor visit (retry 80% of the time, sometimes a new identity first) now runs through `core_logic.patience`, so the R twin describes the code that actually runs.
+
+- **Tor that says "connected" but has no circuits is now caught.** Once Tor is ready, the watchdog watches its circuit count: after about 90 seconds with none it asks for a new identity, and about 20 seconds after that it starts Tor over by the next way of connecting. Both waits are drawn at random around those centres, not fixed (the rule is `post_ready_step` in `core_logic.py`, with its R twin). Tor warnings about the proxy, handshake, SOCKS, circuits or streams after it is ready are counted too. (From #237, merged with the new rules; #240's old-glibc build change is merged as well.)
 - **The Linux packages now run on AlmaLinux/RHEL 9 and other older systems.** The bundled program carries its own Python, and the glibc it is built against becomes the lowest glibc it runs on — the first v2.26.1 packages were built on Ubuntu 22.04 (glibc 2.35) and would not start on AlmaLinux 9 (glibc 2.34), dying with "version `GLIBC_2.35' not found" while loading Python. The release workflow now builds the Linux program inside an AlmaLinux 8 container (glibc 2.28), so it runs on old and new systems alike, and the v2.26.1 packages in the apt/DNF repository at https://repo.peikoff.net were rebuilt the same way and verified to install and run on clean AlmaLinux 9, Debian bookworm, and Fedora 40. The repository's publish script now only re-publishes when a newer release appears, so a fixed rebuild of the same version is not overwritten by the daily timer.
 
 - **The recovery and resolver rules now live in one file, with an R twin.** `legalprivacy/core_logic.py` holds the Tor ladder, the connecting ways, retries and backoff, the onion-failure streaks, the health check and the DNS server choice as plain functions with no threads, clocks or network. The keep-alive, Tor manager, scheduler, controller and DNS planner call it. `tools/core_logic.R` is the same rules in R, and `tests/core_vectors.json` (written by `tools/make_core_vectors.py`) holds inputs and answers; the R script matches all 2,490 of them.

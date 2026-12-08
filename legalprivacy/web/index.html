@@ -462,8 +462,8 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
       <span class="sp"></span>
       <button id="qMax" aria-pressed="false" title="One press: the most noise your settings allow, steady every hour. Press again to go back to your own settings.">Max traffic</button>
       <button id="qUpd" title="Asks GitHub whether a newer legalPrivacy is out. Sends nothing about you and installs nothing.">Check for updates</button>
-      <button id="bTestClear" title="Sends one clearnet noise request right now and says here whether it worked (and why not). It is listed in Requests too.">Send a test visit (clearnet)</button>
-      <button id="bTestTor" title="Sends one onion noise request through Tor right now and says here whether it worked (and why not). It is listed in Requests too.">Send a test visit (Tor)</button>
+      <button id="bTestClear" title="Sends one clearnet noise request right now and says here whether it worked (and why not). It is listed in Requests too.">Test clearnet</button>
+      <button id="bTestTor" title="Sends one onion noise request through Tor right now and says here whether it worked (and why not). It is listed in Requests too.">Test Tor</button>
     </div>
     <div class="note small" id="qTestTx" role="status" aria-live="polite" hidden></div>
     <div class="note warn small" id="qMaxTx" hidden></div>
@@ -525,7 +525,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-tor"/></svg>Status</h3><div class="big" id="tState">—</div><div class="bar tor" style="margin:8px 0"><i id="tBar" style="width:0"></i></div><div class="small mute" id="tSum"></div></div>
     <div class="card"><h3>Details</h3><div class="kv" id="tKv"></div></div>
   </div>
-  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Tor log <span class="pill">↓ Newest first</span><button id="tLogClear" class="ghost" style="float:right;font-size:12px" title="Empty this box so you can see only what comes next">Clear</button></h3><div class="scroll" style="max-height:260px"><div id="tLog" class="logbox"></div><div class="small mute" style="text-align:center">· oldest ·</div></div></div>
+  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Tor log <span class="pill">↑ Newest first</span><button id="tLogClear" class="ghost" style="float:right;font-size:12px" title="Empty this box so you can see only what comes next">Clear</button></h3><div class="scroll" style="max-height:260px"><div id="tLog" class="logbox"></div><div class="small mute" style="text-align:center">· oldest ·</div></div></div>
   <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-power"/></svg>Control</h3>
     <div class="row">
       <button id="tStart" class="torb"><svg class="ic sm" aria-hidden="true"><use href="#i-play"/></svg>Start Tor</button>
@@ -533,7 +533,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
       <button id="tRestart" title="Stop and start the Tor program: it reconnects to the Tor network from scratch (10–30 seconds)"><svg class="ic sm" aria-hidden="true"><use href="#i-refresh"/></svg>Restart</button>
       <button id="tNym" title="Tor keeps running and uses fresh circuits (a new path and exit) for new connections. Takes a second.">🔀 New identity (new circuits)</button>
       <button id="tInstall"><svg class="ic sm" aria-hidden="true"><use href="#i-dl"/></svg>Install / update Tor</button>
-      <button id="tTest" title="Checks that an onion site loads through Tor. It does not browse the open web through Tor."><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg>Test Tor</button>
+      <button id="tTest" title="Checks that an onion site loads through Tor. It does not browse the open web through Tor."><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg>Test Tor</button><select id="tTestSite" title="Which onion page Test Tor loads. A random one each time (recommended) makes no pattern of its own; pick one to check a particular site." aria-label="Page Test Tor loads"><option value="">a random onion site (recommended)</option></select>
       <button id="tExit" title="One clearnet request to check.torproject.org through a Tor exit, to show the exit address. An exit relay sees that request's destination, so this is a button you press, never automatic — it does not switch the exit check on."><svg class="ic sm" aria-hidden="true"><use href="#i-tor"/></svg>Show Tor exit IP</button>
     </div>
     <div class="small mute"><b>Restart</b> stops and starts Tor itself, reconnecting to the network from scratch (use it if Tor seems stuck). <b>New identity</b> keeps Tor running and switches to fresh circuits, so new connections take a different path. <b>Ready</b> means Tor is connected; individual .onion sites are often offline, and those show in Requests as “site offline” and are skipped for a while.</div>
@@ -606,7 +606,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
       <span class="pill" id="rPill">Stopped</span><span class="small" id="rMsg"></span></div>
     <label class="chk"><input type="checkbox" id="rAuto"><span>Start the relay when this app opens <span class="mute">(on by default: a public non-exit relay; untick this to keep it off)</span></span></label>
     <div class="small mute" id="rNote"></div>
-    <div class="small mute" style="margin-top:6px">Relay log <span class="pill">↓ Newest first</span></div>
+    <div class="small mute" style="margin-top:6px">Relay log <span class="pill">↑ Newest first</span></div>
     <div class="scroll" style="max-height:200px;margin-top:6px"><div id="rLog" class="logbox"><span class="mute">Nothing yet. The relay's own log appears here once it starts.</span></div><div class="small mute" style="text-align:center">· oldest ·</div></div>
     <details class="small" style="margin-top:6px"><summary>Router and firewall notes</summary><div class="mute">
       <p><b>All systems:</b> a public relay must be reachable from the internet on its ORPort (TCP). Forward that port on your router to this computer, then allow it in the computer's firewall. Router menus differ; look for "port forwarding" or "virtual server".</p>
@@ -1060,7 +1060,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <table><thead><tr><th>Original place</th><th>Signature</th><th>When</th><th></th></tr></thead><tbody id="avQ"></tbody></table>
     <div class="note small" id="avQEmpty">Nothing in quarantine.</div>
   </div>
-  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Antivirus log <span class="pill">↓ Newest first</span></h3>
+  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-log"/></svg>Antivirus log <span class="pill">↑ Newest first</span></h3>
     <div class="logbox" id="avLog" style="max-height:200px;overflow:auto" role="log"></div><div class="small mute" style="text-align:center">· oldest ·</div>
     <p class="small mute">The scanner's results, and freshclam's output while an update runs. Panic (hard) deletes the quarantine and scan results; your own files and the signature files stay.</p>
   </div>
@@ -1217,7 +1217,7 @@ const fmtB=n=>n>1e9?(n/1e9).toFixed(2)+' GB':n>1e6?(n/1e6).toFixed(1)+' MB':n>1e
 // tabs
 $$('#nav button').forEach(b=>b.onclick=()=>{$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('.tab').forEach(t=>t.classList.toggle('on',t.id==='t-'+b.dataset.t));if(b.dataset.t==='log')renderLog(true);if(b.dataset.t==='set')fillSettings(true);if(b.dataset.t==='tor')fillTor(true);if(b.dataset.t==='tools')$('#toolCfg').textContent=S?S.config_path:'';if(b.dataset.t==='mylist')loadML();if(b.dataset.t==='ml')loadMLTab();if(b.dataset.t==='proof'){pollProof();loadLeak()}});
 
-let logEpoch=null;
+let logEpoch=null,bootId=null;
 let S=null, hits=[], hitAfter=0, logs=[], logAfter=0, errCount=0, srcOn=new Set(), srcAll=new Set(['app','scheduler','clearnet','browser','tor','onion','tools','mylist']);
 let dirty={set:false,tor:false};
 
@@ -1255,20 +1255,31 @@ $('#bQuit').onclick=async()=>{if(confirm('Stop everything and quit legalPrivacy?
 ['tStart','tStop','tRestart','tNym','tInstall'].forEach(id=>$('#'+id).onclick=()=>act('/api/tor/'+{tStart:'start',tStop:'stop',tRestart:'restart',tNym:'newnym',tInstall:'install'}[id]));
 
 // ---------- the alarm: while the noise is down when it should be running, the page flashes red and whines
-let alarmAudio=null,alarmMuted=false,alarmWas=false;
+let alarmAudio=null,alarmMuted=false,alarmWas=false,alarmCtx=null;
+// One audio context, unlocked by your first click or key press: browsers keep a context made later (by the poll, with
+// no click behind it) silent, which left the bar flashing with no sound.
+function alarmContext(){
+  if(!alarmCtx){try{alarmCtx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return null}}
+  if(alarmCtx.state==='suspended')alarmCtx.resume().catch(()=>{});
+  return alarmCtx}
+['pointerdown','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,()=>{alarmContext();alarmBlockedNote()},{capture:true,passive:true}));
+function alarmBlockedNote(){
+  const b=$('#alarmMute');if(!b||alarmMuted)return;
+  b.textContent=(alarmAudio&&alarmCtx&&alarmCtx.state!=='running')?'Click to hear the alarm':'Silence sound'}
 function alarmSound(on){
-  if(!on||alarmMuted){if(alarmAudio){const audio=alarmAudio;alarmAudio=null;try{audio.g.gain.setTargetAtTime(0,audio.c.currentTime,0.05);clearInterval(audio.t)}catch(e){}setTimeout(()=>{try{audio.c.close()}catch(e){}},200)}return}
-  if(alarmAudio)return;
-  try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator(),g=c.createGain();
+  if(!on||alarmMuted){if(alarmAudio){const audio=alarmAudio;alarmAudio=null;try{clearInterval(audio.t);audio.g.gain.setTargetAtTime(0,audio.c.currentTime,0.05)}catch(e){}setTimeout(()=>{try{audio.o.stop();audio.o.disconnect();audio.g.disconnect()}catch(e){}},200)}return}
+  if(alarmAudio){alarmBlockedNote();return}
+  const c=alarmContext();if(!c)return;
+  try{const o=c.createOscillator(),g=c.createGain();
     o.type='sawtooth';o.frequency.value=700;g.gain.value=0;o.connect(g).connect(c.destination);o.start();
     const whine=()=>{const t=c.currentTime;o.frequency.setValueAtTime(650,t);o.frequency.linearRampToValueAtTime(1150,t+0.7);
-      o.frequency.linearRampToValueAtTime(650,t+1.4);g.gain.setValueAtTime(0.0001,t);g.gain.linearRampToValueAtTime(0.06,t+0.1);
-      g.gain.setValueAtTime(0.06,t+1.3);g.gain.linearRampToValueAtTime(0.0001,t+1.45)};
-    whine();alarmAudio={c,o,g,t:setInterval(whine,2200)};if(c.state==='suspended')c.resume().catch(()=>{})}catch(e){}
+      o.frequency.linearRampToValueAtTime(650,t+1.4);g.gain.setValueAtTime(0.0001,t);g.gain.linearRampToValueAtTime(0.12,t+0.1);
+      g.gain.setValueAtTime(0.12,t+1.3);g.gain.linearRampToValueAtTime(0.0001,t+1.45)};
+    whine();alarmAudio={c,o,g,t:setInterval(whine,2200)}}catch(e){}
+  alarmBlockedNote()
 }
 $('#alarmOff').onclick=async()=>{try{await api('/api/app',{alarm:false});alarmSound(false);toast('Alarm off. Turn it back on in Settings > General.');poll()}catch(e){toast(e.message,1)}};
 $('#alarmMute').onclick=()=>{alarmMuted=true;alarmSound(false);$('#alarmMute').textContent='Sound silenced'};
-document.addEventListener('click',()=>{if(alarmAudio&&alarmAudio.c.state==='suspended')alarmAudio.c.resume().catch(()=>{})},true);
 function renderAlarm(s){
   const a=s&&s.alarm,bar=$('#alarmBar');bar.hidden=!a;document.body.classList.toggle('alarming',!!a);
   if(a){const why=(a.reason||'The noise is not running.').replace(/\.$/,'');
@@ -1282,10 +1293,13 @@ let pollBusy=false;                                   // a slow answer must not 
 async function poll(){
   if(pollBusy)return;pollBusy=true;
   try{
-    S=await api('/api/state');
-    if(S.log_epoch!==undefined&&S.log_epoch!==logEpoch){          // the app cleared its log: empty our copy too
-      if(logEpoch!==null){logs=[];hits=[];errCount=0;renderLog(true);renderAct()}
-      logEpoch=S.log_epoch}
+    S=await api('/api/state');fillTestSites();
+    // The app cleared its log, or it is a new run of the app (an update or restart while this page stayed open, whose
+    // numbers start again at 1): empty our copy and read everything from the start, or nothing new would ever show.
+    if(bootId!==null&&S.boot!==undefined&&S.boot!==bootId){location.reload();return}   // a new run (update/restart): load its page
+    if((S.log_epoch!==undefined&&S.log_epoch!==logEpoch)||(S.boot!==undefined&&S.boot!==bootId)){
+      if(logEpoch!==null||bootId!==null){logs=[];hits=[];errCount=0;logAfter=0;hitAfter=0;renderLog(true);renderAct();renderTorLog()}
+      logEpoch=S.log_epoch;bootId=S.boot===undefined?null:S.boot}
     const [h,l]=await Promise.all([api('/api/hits?after='+hitAfter),api('/api/logs?after='+logAfter+'&level=debug')]);
     if(h.hits.length){hits.push(...h.hits);hitAfter=h.hits[h.hits.length-1].seq;if(hits.length>3000)hits=hits.slice(-2000);renderAct()}
     if(l.events.length){for(const e of l.events){logs.push(e);srcAll.add(e.source);if(e.level==='error')errCount++}
@@ -1687,7 +1701,9 @@ function renderTorLog(){
   if(atTop)s.scrollTop=0;
 }
 // tor
-$('#tTest').onclick=()=>{act('/api/tor/selftest');toast('Testing Tor (up to a minute)…')};
+$('#tTest').onclick=()=>{api('/api/tor/selftest',{site:$('#tTestSite').value}).then(poll).catch(e=>toast(e.message,1));toast('Testing Tor (up to a minute)…')};
+function fillTestSites(){const sel=$('#tTestSite');if(!sel||sel.options.length>1||!S||!S.builtin_onion_seeds)return;
+  sel.insertAdjacentHTML('beforeend',S.builtin_onion_seeds.map(b=>`<option value="${esc(b.url)}">${esc(b.name)}</option>`).join(''))}
 $('#tExit').onclick=async()=>{toast('Asking check.torproject.org through Tor for the exit address…');try{const r=await api('/api/tor/exit');toast(r.ok?`Tor exit: ${r.ip}`:`Exit check: ${r.error||'not via Tor'}`,!r.ok);poll()}catch(e){toast(e.message,1)}};
 function renderTorSelftest(t){
   let o=$('#tTestOut');
@@ -2616,7 +2632,7 @@ function rmCard(m){
     <div class="note warn" data-f="trust" style="display:none"></div>
     <div class="row small" data-f="secrets" style="display:none"><label>Password (kept in memory only) <input type="password" data-f="pw" autocomplete="new-password"></label><label data-f="phrow" style="display:none">Key passphrase <input type="password" data-f="ph" autocomplete="new-password"></label></div>
     <div class="small mute" data-f="counts"></div>
-    <div class="small mute" style="margin-top:6px">Log <span class="pill">↓ Newest first</span></div>
+    <div class="small mute" style="margin-top:6px">Log <span class="pill">↑ Newest first</span></div>
     <div class="scroll" style="max-height:190px;margin-top:6px"><div class="logbox" data-f="log"></div><div class="small mute" style="text-align:center">· oldest ·</div></div>
     <div class="row small" style="margin-top:6px"><button data-a="forget" class="small">Forget host key</button></div>`;
   const sec=()=>({password:d.querySelector('[data-f=pw]').value||undefined,passphrase:d.querySelector('[data-f=ph]').value||undefined});

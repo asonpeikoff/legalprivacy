@@ -210,7 +210,7 @@ def _ladder_setup(probe_ok=False):
     r.lanes = list(r.lanes) + [_TorLane()]
     r.hour_target = 5.0
     wall = [1_000_000.0]
-    r.started_at = r.last_onion_ok = wall[0]
+    r.started_at = r.tor_since = r.last_onion_ok = wall[0]
     r.last_beat = wall[0]
     ctl = _Ctl(r)
     ctl.tor = type("T", (), {"state": "ready"})()
@@ -360,8 +360,9 @@ def test_no_hsdir_errors_for_several_sites_trigger_fresh_circuits_then_a_restart
     assert calls == [1]                     # two different sites in a row: new circuits
     for _ in range(3):
         r._onion_nodesc()
-    assert calls == [1]                     # not again within 90 s
-    now[0] += 100
+    assert calls == [1]                     # not again within the drawn gap (about 90 s)
+    assert 0.6 * 90 <= r._nodesc_gap <= 1.5 * 90
+    now[0] += r._nodesc_gap + 1
     r._onion_nodesc()
     assert calls == [1, 2]                  # still failing: restart Tor
 
@@ -393,3 +394,39 @@ def test_the_ladder_times_are_drawn_afresh_never_fixed_minutes_but_always_in_ord
         assert t["probe"] < t["newid"] < t["restart"] < t["reset"] < t["alarm"]
         seen.add(round(t["probe"]))
     assert len(seen) > 5
+def test_a_tor_restart_during_an_episode_keeps_the_ladder_and_the_alarm():
+    """Tor restarting (often the ladder's own fix) closes the onion lane for a while. That is a wait, not the end of
+    the episode: the ladder used to start over at every restart, so it never reached the next way or the alarm."""
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=False)
+    lane = next(ln for ln in r.lanes if ln.name == "tor")
+    advance(16 * 60)
+    assert ka.alarm() and ka._lad_step >= 3
+    step = ka._lad_step
+    lane.gate = lambda: False                                       # Tor is restarting: the lane is closed
+    advance(90)
+    assert ka.alarm() and ka._lad_step >= step                      # nothing loaded, so nothing is cleared
+    lane.gate = None
+    advance(10)
+    assert ka.alarm()
+
+
+def test_a_restart_of_the_noise_keeps_todays_counts_this_hours_spending_and_tor_history():
+    import time as _t
+    old = _runner({})
+    old.plan_hour(_t.localtime().tm_hour)
+    lane = old.lanes[0]
+    lane.hits_total, lane.failures_total = 7, 2
+    eng = next(iter(lane.budgets))
+    lane.budgets[eng].spent = 3
+    old.bytes_today, old.last_onion_ok, old._hit_seq = 12345, 111.0, 40
+    old.session_started = old.tor_since = old.started_at - 600
+    new = _runner({})
+    new.carry_over(old)
+    new.plan_hour(_t.localtime().tm_hour)
+    nl = next(ln for ln in new.lanes if ln.name == lane.name)
+    assert (nl.hits_total, nl.failures_total, new.bytes_today) == (7, 2, 12345)      # Hits today means today
+    assert nl.budgets[eng].spent == 3                         # a restart is no way round this hour's allowance
+    assert new.last_onion_ok == 111.0 and new.tor_since == old.tor_since          # the Tor alarm's clock is kept
+    assert new._hit_seq == 40 and new.stats()["uptime"] >= 600                     # numbers and Running for go on
+    fresh = _runner({})
+    assert fresh.last_onion_ok == 0.0                         # a fresh run claims no onion page has loaded

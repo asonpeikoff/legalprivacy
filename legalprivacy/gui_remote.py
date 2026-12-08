@@ -219,7 +219,7 @@ class RemoteTab(Tab):
         ttk.Entry(w["secrets"], textvariable=w["ph"], show="•", width=18).pack(side="left", padx=(6, 0))
         w["counts"] = ttk.Label(fr, text="", style="CardMuted.TLabel")
         w["counts"].pack(fill="x", anchor="w")
-        ttk.Label(fr, text="Log — ↓ Newest first", style="CardMuted.TLabel").pack(fill="x", anchor="w")
+        ttk.Label(fr, text="Log — ↑ Newest first", style="CardMuted.TLabel").pack(fill="x", anchor="w")
         w["log"] = tk.Text(fr, height=7, wrap="none", state="disabled", relief="flat", borderwidth=0, highlightthickness=1,
                            font=app.fonts["mono"], padx=8, pady=6)
         w["log"].pack(fill="x", pady=(4, 0))

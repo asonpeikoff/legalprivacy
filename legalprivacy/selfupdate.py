@@ -180,7 +180,7 @@ def _restart(ctl) -> None:
         pass
     try:                                      # nothing of ours may still hold the Tor folders or ports when the new one starts
         from .procclean import kill_stale_tors
-        kill_stale_tors(getattr(ctl, "log", None))
+        kill_stale_tors(getattr(ctl, "log", None), own_children=True)
     except Exception:
         pass
     env = dict(os.environ)

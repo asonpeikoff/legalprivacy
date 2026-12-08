@@ -55,7 +55,7 @@ def _wait_done(c, timeout=5.0):
     raise AssertionError("tor_selftest did not finish")
 
 
-def test_test_tor_is_onion_only_by_default_and_clears_the_tor_alarm(monkeypatch):
+def test_test_tor_is_onion_only_by_default_and_does_not_clear_the_tor_alarm(monkeypatch):
     c = _ctl()
     assert c.app.get("tor_exit_check") is False
     calls = []
@@ -67,7 +67,7 @@ def test_test_tor_is_onion_only_by_default_and_clears_the_tor_alarm(monkeypatch)
     assert any(".onion" in u for u in calls)
     assert "exit" not in res and res["onion"]["ok"]
     assert res["summary"] == "Tor works: onion sites load through Tor."
-    assert c._keepalive._tor_alarm_since is None   # the successful onion load cleared it
+    assert c._keepalive._tor_alarm_since == 1.0    # proving Tor works is not a noise onion visit: the alarm stays
 
 
 def test_test_tor_includes_the_exit_check_when_opted_in(monkeypatch):
@@ -138,19 +138,28 @@ def test_the_test_result_says_the_exit_was_not_checked():
     assert "exit 1.2.3.4" in t and "✗ timeout" in t
 
 
-def test_tor_probe_uses_only_the_tor_project_test_page(monkeypatch):
-    """The ladder's test page is the Tor Project's own onion site — one fixed, well-run page — not a random
-    seed that might be offline that day, so a failure means Tor (or that site) is down."""
+def test_the_automatic_tor_check_varies_its_page_looks_like_tor_browser_and_tries_a_second_site(monkeypatch):
+    """No fixed page (a pattern of its own) and no python-requests user agent: a random plain-http built-in onion,
+    Tor Browser's headers, its own login; a site that is down gets one other try before Tor is called down."""
+    from legalprivacy.transports import TOR_BROWSER_HEADERS
     c = _ctl()
-    calls = []
+    calls, firsts = [], set()
     tm = SimpleNamespace(ready=True, socks_addr="127.0.0.1:9050")
 
     def fake_get(url, **kw):
-        calls.append(url)
-        return _Resp(200)
+        calls.append((url, kw))
+        return _Resp(500 if len(calls) % 2 else 200)      # the first site is down, the second answers
 
     import requests
     monkeypatch.setattr(requests, "get", fake_get)
     c.tor = tm
-    assert c.tor_probe() is True
-    assert calls == ["http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/"]
+    for _ in range(6):
+        calls.clear()
+        assert c.tor_probe() is True
+        assert len(calls) == 2 and calls[0][0] != calls[1][0]
+        firsts.add(calls[0][0])
+        for url, kw in calls:
+            assert url.startswith("http://") and ".onion" in url
+            assert kw["headers"]["User-Agent"] == TOR_BROWSER_HEADERS["User-Agent"]
+            assert "socks5h://probe:" not in kw["proxies"]["http"]
+    assert len(firsts) > 1                                    # not the same page every time

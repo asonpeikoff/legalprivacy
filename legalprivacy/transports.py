@@ -578,11 +578,15 @@ class TorTransport(Transport):
             return HitResult(None, error=explain_tor_error(str(exc), f"{self.socks_host}:{self.socks_port}"))
 
     def renew_circuits(self) -> bool:
-        """NEWNYM via the Tor control port, if configured. Best-effort. Skipped while Tor Browser shares this Tor:
+        """NEWNYM via the Tor control port, if configured. Best-effort. Skipped while Tor Browser is open on this Tor:
         a NEWNYM would turn over the circuits under the pages you have open there; each identity already has its own
         circuit through its own SOCKS login, so the noise does not need it."""
-        if not self.control or self.share_browser:
+        if not self.control:
             return False
+        if self.share_browser:
+            from . import torbrowser
+            if torbrowser.running(for_people_only=True):
+                return False
         from .torcontrol import TorControl, TorControlError, split_hostport
         host, port = split_hostport(self.control, 9051)
         try:
@@ -637,6 +641,15 @@ TOR_BROWSER_HEADERS = {
     "Upgrade-Insecure-Requests": "1",
 }
 
+
+def tor_request_kwargs(socks_addr: str) -> dict:
+    """proxies + headers for a request the app makes through Tor itself (a check, not the noise): a fresh random
+    SOCKS login, so it gets a circuit of its own (never a fixed login like "test:test" that ties every check together),
+    and Tor Browser's headers instead of "python-requests", which would mark the request as this app's."""
+    import secrets
+    login = f"{secrets.token_hex(6)}:{secrets.token_hex(6)}"
+    px = f"socks5h://{login}@{socks_addr}"
+    return {"proxies": {"http": px, "https": px}, "headers": dict(TOR_BROWSER_HEADERS)}
 
 def _tor_subresource_headers(page_url: str, url: str, kind: str) -> dict[str, str]:
     """Tor Browser's headers for one subresource of an onion page: the lane's fixed Tor Browser base,

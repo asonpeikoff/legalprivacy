@@ -165,7 +165,7 @@ class SecurityTab(Tab):
 
         # 7. log
         c = add_card(self, app, "Antivirus log", "log")
-        c.note("↓ Newest first — oldest at the bottom", pady=(0, 2))
+        c.note("↑ Newest first — oldest at the bottom", pady=(0, 2))
         self.log = tk.Text(c.body, height=8, wrap="word", state="disabled", relief="flat", highlightthickness=1,
                            font=app.fonts["mono"], padx=8, pady=6)
         self.log.pack(fill="x")

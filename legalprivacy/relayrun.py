@@ -65,6 +65,10 @@ class RelayManager:
         self._lock = threading.RLock()
         self._stopping = False
         self._registered = False
+        self.auto_restart = True            # a relay that stops by itself is started again (at most RESTARTS_PER_HOUR)
+        self._restarts: list[float] = []
+
+    RESTARTS_PER_HOUR = 3
 
     # ── paths ───────────────────────────────────────────────────────────────
     @staticmethod
@@ -210,9 +214,54 @@ class RelayManager:
             if proc is not self._proc or self._stopping:
                 return
             self.state, self.pid = "error", None
-            self.error = (f"The relay stopped on its own (exit code {code}). Read the log below; common causes "
-                          "are a port that is already in use or a folder the app can't write to.")
+            self.error = self.stop_reason(code, list(self.tail))
+            spec = self.spec
         self.log.error("relay", self.error)
+        self._maybe_restart(proc, spec)
+
+    @staticmethod
+    def stop_reason(code: int | None, tail: list[str]) -> str:
+        """Why the relay's Tor ended, in plain words, with the last thing it said. Exit code 0 is not a crash: Tor was
+        told to stop (by another program, the system, or a cleanup) and exited cleanly; a signal shows as a negative
+        code; anything else is Tor refusing to run, and its last error line says why."""
+        said = next((ln for ln in reversed(tail) if "[err]" in ln), None) or \
+            next((ln for ln in reversed(tail) if "[warn]" in ln), None) or (tail[-1] if tail else "")
+        said = said.split("] ", 1)[-1].strip()[:240] if said else ""
+        if code == 0 or (code is not None and code < 0):
+            why = (f"The relay's Tor was told to stop and exited cleanly (exit code {code}): another program, the "
+                   "system or a cleanup ended it; it did not crash.")
+        else:
+            why = (f"The relay's Tor refused to keep running (exit code {code}). Common causes are a port that is "
+                   "already in use or a folder the app can't write to.")
+        return why + (f" Its last words: “{said}”" if said else "")
+
+    def _maybe_restart(self, proc, spec) -> None:
+        """Start a relay that stopped by itself again, after a short random wait; at most RESTARTS_PER_HOUR an hour,
+        so a relay that cannot run (a taken port) does not loop: then it stays off and the log says so."""
+        if not self.auto_restart or spec is None:
+            return
+        import random
+        now = time.time()
+        self._restarts = [t for t in self._restarts if now - t < 3600]
+        if len(self._restarts) >= self.RESTARTS_PER_HOUR:
+            self.log.warn("relay", f"The relay stopped {len(self._restarts) + 1} times within an hour, so it is left "
+                                   "off. Read its log on the Tor tab, then start it again there.")
+            return
+        self._restarts.append(now)
+        wait = random.uniform(20.0, 90.0)
+
+        def again():
+            time.sleep(wait)
+            with self._lock:
+                if self._proc is not proc or self._stopping or self.running:
+                    return                          # stopped, or started again by you in the meantime
+            try:
+                self.log.info("relay", "Starting the relay again after it stopped by itself.")
+                self.start(spec)
+            except Exception as exc:
+                self.log.warn("relay", f"The relay could not be started again: {exc}")
+        threading.Thread(target=again, daemon=True, name="relay-restart").start()
+        self.log.info("relay", f"The relay will be started again in about {wait:.0f} seconds.")
 
     def _line(self, proc: subprocess.Popen, line: str) -> None:
         with self._lock:

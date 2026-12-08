@@ -154,7 +154,7 @@ service worker background) comes later.
 - **Active hours** (off), a **daily data cap** (off), **low-data mode** (off: images, video and fonts skipped).
 - **Polite** (off): at least a minute between visits to the same site.
 - **Nudge the mix** (Dashboard): move one part of the mix up or down 10 points, live.
-- **Send a test visit** (Dashboard): two buttons, one for clearnet and one for Tor. Each sends one noise request
+- **Test clearnet / Test Tor** (Dashboard): two buttons, one for clearnet and one for Tor. Each sends one noise request
   right away (no pacing wait) through only the route it names, and never falls back to the other route. The answer
   shows under the buttons (web and desktop app): what was visited, through which route and how long it took, or,
   when it failed, why in plain words (blocked, not found, too many visits, the site's own problem, no answer, or
@@ -204,19 +204,28 @@ service worker background) comes later.
 ## 7. Tor
 
 - The app runs its own private Tor (installs the official bundle by itself), with **obfs4 bridges** by default and an
-  automatic fallback to bridges.
+  automatic fallback to bridges. Bridges switched on automatically last for that run; your saved choice never changes.
 - **Use a real Tor browser** (off): onion visits run in the real Tor Browser through the app's Tor (scrolling and
   reading like a person; opens a window). Off: onion pages are fetched over Tor with Tor Browser's headers.
 - **Relay** (on): a public middle relay that starts with the app; never an exit.
-- **Onion list**: 37 vetted built-in sites (`onion.BUILTIN_ONION_SEEDS`) plus your own; the walk never follows links to
+- **Onion list**: 58 built-in sites (`onion.BUILTIN_ONION_SEEDS`) plus your own; the walk never follows links to
   sites that are not on the list.
 - **Test Tor is onion-only; the exit check is opt-in.** "Test Tor" loads an onion site through Tor — that alone
   proves Tor works for this app, because the noise never uses a Tor exit. It never sends a clearnet request through
   Tor, and neither do the leak checks or the 10-minute real-IP watch, unless **"Check the Tor exit"** is switched
   on in Settings (off by default). An exit relay sees the destination of such a request (check.torproject.org),
   so the check is opt-in only. **"Show Tor exit IP"** (Tor tab, web and desktop app) runs that one request once,
-  at your request, and does not switch the check on. A successful Test Tor also clears the Tor alarm, like a
-  normal onion visit does.
+  at your request, and does not switch the check on. Test Tor loads a random built-in onion site each time (no page
+  of its own that marks the app), or one you pick from the list next to it, with Tor Browser's headers and a fresh
+  login of its own; it is listed in Requests. It does not clear the Tor alarm: it proves Tor works, not that the
+  noise's onion visits do. When it works while the noise's onion visits fail, the Tor lane gets a fresh start.
+- **Tor ladder** (keep-alive): Tor up but no onion page loads → an automatic check with one random onion page (from
+  about 5 min), a new identity (~8), a Tor restart (~11), deleting Tor's state and the next way of connecting
+  (~13), the alarm (~15), then round again; every time is drawn per episode. Tor restarting is a wait, never the end
+  of an episode, and a restart of the noise (settings, Max traffic) keeps the ladder's clock: only a real onion
+  visit ends the alarm. Every fix also gives the Tor lane a fresh start (new hidden browser, new logins). A new
+  identity is never skipped: with a Tor Browser window open on the app's Tor, the noise gets new logins and a new
+  hidden browser instead of Tor's NEWNYM signal, and that window's tabs keep their circuits.
 
 ## 8. Proof, ML and checks
 
@@ -260,7 +269,11 @@ service worker background) comes later.
   start from the new defaults. **With no answer in 3 minutes, the defaults are used**; old settings go to a backup file;
   history, My List, sign-ins and the relay's identity are always kept. "Keep my settings when legalPrivacy updates"
   (off) skips the question. **Reset all settings to defaults** is in Settings > General.
-- **Keep-alive**: the noise never stops while the app is open; a watchdog restarts a stopped or stuck run.
+- **Keep-alive**: the noise never stops while the app is open; a watchdog restarts a stopped or stuck run. A restart
+  of the noise (keep-alive, settings applied, Max traffic) keeps today's counts ("Hits today", data), this hour's
+  spending, "Running for" and Tor's health, so it is never a way round the daily limits.
+- **Relay keeps going**: a relay that stops by itself is started again after a random 20–90 s (at most 3 times an
+  hour); the log says in plain words why it stopped (exit code 0 means it was told to stop) and quotes its last line.
 - **Alarm**: while the noise is down when it should run (15 s or more), the page flashes red and whines. "Silence
   sound" mutes it once; "Turn the alarm off" (or Settings > General, "Alarm when the noise stops", on) switches it off.
 - **Setup**: three quick questions on first run; **Settings > Go through every setting** walks through each setting

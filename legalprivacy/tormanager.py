@@ -15,6 +15,7 @@ import hashlib
 import ipaddress
 import os
 import platform
+import random
 import re
 import shutil
 import socket
@@ -352,10 +353,23 @@ class TorManager:
         threading.Thread(target=_r, daemon=True, name="tor-switch-way").start()
         return mode
 
-    def new_identity(self) -> bool:
-        """SIGNAL NEWNYM: fresh circuits for new connections."""
-        if self.share_browser:       # it would cut off the pages you have open in Tor Browser
-            self.log.info("tor", "New identity skipped: Tor is shared with Tor Browser (use its own New Identity button).")
+    def browser_open(self) -> bool:
+        """Is Tor Browser open on this Tor right now? Sharing is only a setting: with no Tor Browser running there is
+        nothing to protect, so new identities and restarts go ahead."""
+        if not self.share_browser:
+            return False
+        try:
+            from . import torbrowser
+            return torbrowser.running(for_people_only=True)
+        except Exception:
+            return False
+
+    def new_identity(self, spare_browser: bool = True) -> bool:
+        """SIGNAL NEWNYM: fresh circuits for new connections. With spare_browser, while a Tor Browser window someone is
+        using is open on this Tor, the signal is not sent (it would turn over that browser's circuits too) and False
+        is returned: the caller then gives the noise fresh circuits through new logins and a new hidden browser
+        (Controller.new_identity), which needs no signal. Nothing is ever just skipped."""
+        if spare_browser and self.browser_open():
             return False
         try:
             with TorControl(self.control_host, self.control_port,
@@ -385,7 +399,7 @@ class TorManager:
             "bridge_mode": self.bridge_mode, "builtin": {k: len(v) for k, v in self.builtin_bridges().items()},
             "bridge_in_use": self.bridge_in_use, "bridge_label": self.bridge_label(),
             "install_progress": self.install_progress,
-            "dns": self.dns_info(), "shared_browser": bool(self.share_browser and self.user_socks_port),
+            "dns": self.dns_info(), "shared_browser": bool(self.share_browser and self.user_socks_port and self.browser_open()),
             "supported_platform": platform_key() is not None,
             "hint": self._hint(uptime),
             **{k: self.stats.get(k) for k in ("read", "written", "circuits_built")},
@@ -690,13 +704,13 @@ class TorManager:
         return f"ClientTransportPlugin {transport} exec {exe}" if exe else None
 
     # ── staying connected ────────────────────────────────────────────────
-    STALL_SECS = 90            # no bootstrap progress for this long (and not connected) = stuck
-    REFUSED_SECS = 20          # every bridge refused by the avoid list for this long = stuck (it will never change by itself)
-    POST_READY_DEAD_SECS = 90  # circuits_built==0 for this long after ready → try NEWNYM, then recover
-    NEWNYM_GRACE_SECS = 20     # wait this long after NEWNYM before escalating to full recovery
-    MAX_BACKOFF = 600
-    RETRY_DELAY = 2            # seconds before the next way is tried
-    _CHECK_SECS = 5            # watchdog poll interval (lower in tests)
+    STALL_SECS = core.STALL_SECS            # no bootstrap progress for this long (and not connected) = stuck
+    REFUSED_SECS = core.REFUSED_SECS          # every bridge refused by the avoid list for this long = stuck (it will never change by itself)
+    MAX_BACKOFF = core.MAX_BACKOFF
+    RETRY_DELAY = core.RETRY_DELAY            # seconds before the next way is tried
+    POST_READY_DEAD_SECS = core.POST_READY_DEAD   # no circuits for about this long after ready: ask for a new identity
+    NEWNYM_GRACE_SECS = core.NEWNYM_GRACE       # about this long after that before a full recovery
+    _CHECK_SECS = 5                             # watchdog poll interval (lower in tests)
 
     def ladder(self) -> list[str]:
         """Ways to connect, in order (rules in core_logic.way_ladder). A way whose bridges the avoid list rules out
@@ -710,6 +724,8 @@ class TorManager:
         reported_connected = False
         last_circ_dead_since: float | None = None
         newnym_sent = False
+        dead_limit  = self.POST_READY_DEAD_SECS * core.scale(random.random())      # drawn, never a fixed delay
+        grace_limit = self.NEWNYM_GRACE_SECS * core.scale(random.random())
         while not self._stop_evt.wait(self._CHECK_SECS) and self.started_at == started:
             if self.state in ("stopped", "error"):
                 return
@@ -733,12 +749,13 @@ class TorManager:
                     if last_circ_dead_since is None:
                         last_circ_dead_since = now
                     dead_secs = now - last_circ_dead_since
-                    if not newnym_sent and dead_secs >= self.POST_READY_DEAD_SECS:
+                    step = core.post_ready_step(dead_secs, newnym_sent, dead_limit, grace_limit)
+                    if step == "newnym":
                         newnym_sent = True
                         self.log.warn("tor", f"Tor is connected but has had no active circuits for "
                                              f"{int(dead_secs)} s; requesting a new identity to build fresh circuits.")
-                        self.new_identity()
-                    elif newnym_sent and dead_secs >= self.POST_READY_DEAD_SECS + self.NEWNYM_GRACE_SECS:
+                        self.new_identity(spare_browser=False)     # with no circuits, no browser has anything to lose
+                    elif step == "recover":
                         self._recover(f"no active circuits for {int(dead_secs)} s; new identity did not help", started)
                         return
                 continue
@@ -762,7 +779,8 @@ class TorManager:
             self._recovering = started or self.started_at
             ladder = self.ladder()
             self._attempt, self._rounds, delay, wipe = core.recover_step(self._attempt, self._rounds, len(ladder),
-                                                                         self.RETRY_DELAY, self.MAX_BACKOFF)
+                                                                         self.RETRY_DELAY, self.MAX_BACKOFF,
+                                                                         random.random())
             if wipe:
                 self._wipe_next = True
             mode = ladder[self._attempt]

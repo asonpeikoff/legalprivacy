@@ -189,11 +189,13 @@ def test_shared_mode_points_tor_browser_at_the_apps_tor(monkeypatch):
     assert got == [()]
 
 
-def test_sharing_adds_a_separate_isolated_door_and_blocks_new_identity(tmp_path, monkeypatch):
+def test_sharing_adds_a_separate_isolated_door_and_spares_an_open_tor_browser(tmp_path, monkeypatch):
+    from legalprivacy import torbrowser
     from legalprivacy.events import EventLog
     from legalprivacy.tormanager import TorManager
     tm = TorManager(EventLog(), share_browser=True)
-    assert tm.new_identity() is False                       # would cut off the pages you have open
+    monkeypatch.setattr(torbrowser, "running", lambda for_people_only=False: True)
+    assert tm.new_identity() is False                       # Tor's signal would turn over the open browser's circuits
     tm.binary = str(tmp_path / "tor")
     tm.socks_host, tm.socks_port, tm.control_port, tm.user_socks_port = "127.0.0.1", 19050, 19051, 19150
     tm.cookie_path = str(tmp_path / "cookie")

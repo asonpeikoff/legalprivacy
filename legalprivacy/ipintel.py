@@ -173,7 +173,8 @@ def public_ip(timeout: float = 15.0, proxies: dict | None = None) -> dict:
     """{"ip", "is_tor"} as a website sees this computer (through `proxies` if given), or {"error"}."""
     import requests
     try:
-        j = requests.get(CHECK_URL, timeout=timeout, proxies=proxies).json()
+        from .transports import TOR_BROWSER_HEADERS     # a browser's headers, not "python-requests"
+        j = requests.get(CHECK_URL, timeout=timeout, proxies=proxies, headers=dict(TOR_BROWSER_HEADERS)).json()
         return {"ip": j.get("IP"), "is_tor": bool(j.get("IsTor"))}
     except Exception as exc:
         return {"error": str(exc)[:160]}
