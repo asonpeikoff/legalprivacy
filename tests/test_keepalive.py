@@ -394,8 +394,6 @@ def test_the_ladder_times_are_drawn_afresh_never_fixed_minutes_but_always_in_ord
         assert t["probe"] < t["newid"] < t["restart"] < t["reset"] < t["alarm"]
         seen.add(round(t["probe"]))
     assert len(seen) > 5
-
-
 def test_a_tor_restart_during_an_episode_keeps_the_ladder_and_the_alarm():
     """Tor restarting (often the ladder's own fix) closes the onion lane for a while. That is a wait, not the end of
     the episode: the ladder used to start over at every restart, so it never reached the next way or the alarm."""

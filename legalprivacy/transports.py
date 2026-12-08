@@ -651,7 +651,6 @@ def tor_request_kwargs(socks_addr: str) -> dict:
     px = f"socks5h://{login}@{socks_addr}"
     return {"proxies": {"http": px, "https": px}, "headers": dict(TOR_BROWSER_HEADERS)}
 
-
 def _tor_subresource_headers(page_url: str, url: str, kind: str) -> dict[str, str]:
     """Tor Browser's headers for one subresource of an onion page: the lane's fixed Tor Browser base,
     with the file type's own Accept and fetch metadata, and the page as Referer — never the navigation's

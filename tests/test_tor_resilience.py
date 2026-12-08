@@ -249,6 +249,7 @@ def test_tor_log_names_a_built_in_bridge_instead_of_its_reserved_address():
 def test_the_ladder_resets_tor_and_tries_the_next_way_before_the_alarm():
     from legalprivacy import keepalive as K
     assert K.TOR_RESET_AT < K.TOR_ALARM_AT and K.TOR_RESTART_AT < K.TOR_RESET_AT
+
 def test_watchdog_tries_newnym_then_recovers_when_circuits_die_post_ready(bundle, monkeypatch):
     """After connecting, if circuits stay at 0 (SOCKS failures, dead bridge), try NEWNYM first, then recover."""
     tm = _tm(bundle, bridge_mode="off", bridge_auto=True)
@@ -274,8 +275,6 @@ def test_watchdog_tries_newnym_then_recovers_when_circuits_die_post_ready(bundle
     t.join(timeout=2)
     assert newnyms == [{"spare_browser": False}], "NEWNYM should be tried before recovery, even with Tor Browser open"
     assert recovered and "circuits" in recovered[0]
-
-
 def test_sharing_with_tor_browser_skips_a_new_identity_only_while_tor_browser_is_really_open(monkeypatch):
     from legalprivacy import torbrowser
     t = TorManager(EventLog(), auto_install=False, share_browser=True)
