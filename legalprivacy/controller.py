@@ -2728,6 +2728,15 @@ class Controller:
                     browser_tr = self._clearnet_transport(threading.Event())
                 lanes = [l for l in build_lanes(prof, words, clearnet_transport=browser_tr)
                          if l.name == lane]
+                if lane == "tor" and lanes:
+                    # The throwaway lane is built from the settings (SOCKS 9050); a managed Tor listens where it
+                    # chose to at launch, so point the lane at the real address, and say so if Tor is not up yet.
+                    tm = self.tor_manager()
+                    if not tm.ready:
+                        finish(ok=False, why="Tor is still starting (state: " + tm.state + "); try again once it "
+                                             "says connected.")
+                        return
+                    lanes[0].transport.set_endpoint(tm.socks_addr, tm.control_addr, tm.cookie_path)
                 if not lanes:
                     # No fallback to the other lane: a button that says clearnet must never test Tor, and
                     # a button that says Tor must never test clearnet. Say which switch is off instead.

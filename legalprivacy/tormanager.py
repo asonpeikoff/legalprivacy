@@ -273,6 +273,7 @@ class TorManager:
         self._worker: threading.Thread | None = None
         self._monitor: threading.Thread | None = None
         self._stop_evt = threading.Event()
+        self._last_ports: tuple[int, int] | None = None   # SOCKS and control ports of the last managed launch
         self._post_ready_issues = 0  # count of post-ready proxy/handshake warnings from Tor's log
 
     # -- public API (all non-blocking) -------------------------------------
@@ -522,10 +523,20 @@ class TorManager:
             data_dir.chmod(0o700)
         except OSError:
             pass
-        self.socks_host, self.socks_port = "127.0.0.1", _pick_port(19050)
-        self.control_host, self.control_port = "127.0.0.1", _pick_port(19051)
+        try:                                       # a Tor left by an earlier run would hold the data folder and the ports
+            from .procclean import kill_stale_tors
+            kill_stale_tors(self.log)
+        except Exception as exc:
+            self.log.info("tor", f"Leftover-Tor check failed: {exc!r}")
+        # Ports are picked only after leftovers are gone, and each restart asks for the same ones again, so anything
+        # holding the old address (a lane, a browser) keeps working instead of pointing at a dead port.
+        want_socks, want_ctl = self._last_ports or (19050, 19051)
+        self._wait_ports_free([want_socks, want_ctl], 5.0)
+        self.socks_host, self.socks_port = "127.0.0.1", _pick_port(want_socks)
+        self.control_host, self.control_port = "127.0.0.1", _pick_port(want_ctl)
         if self.control_port == self.socks_port:
             self.control_port = _pick_port(0)
+        self._last_ports = (self.socks_port, self.control_port)
         self.user_socks_port = 0
         if self.share_browser:            # a second door for Tor Browser: its streams never share circuits with the noise
             self.user_socks_port = _pick_port(19150)
@@ -534,11 +545,6 @@ class TorManager:
         self.dns_port = (_pick_udp_port(self.dns_host, self.dns_port_cfg or tordns.DEFAULT_PORT)
                          if self.dns_port_cfg else 0)
         self.cookie_path = str(tor_dir() / "control_auth_cookie")
-        try:                                       # a Tor left by an earlier run would hold the data folder and the ports
-            from .procclean import kill_stale_tors
-            kill_stale_tors(self.log)
-        except Exception as exc:
-            self.log.info("tor", f"Leftover-Tor check failed: {exc!r}")
         torrc = self._write_torrc(data_dir)
         env = os.environ.copy()
         libdir = str(Path(self.binary).parent)
@@ -558,6 +564,12 @@ class TorManager:
                          name="tor-log").start()
         threading.Thread(target=self._watchdog, args=(self.started_at,), daemon=True, name="tor-watchdog").start()
         self._start_monitor()
+
+    @staticmethod
+    def _wait_ports_free(ports: list[int], secs: float) -> None:
+        end = time.time() + secs
+        while time.time() < end and not all(_port_free(p) for p in ports):
+            time.sleep(0.25)
 
     def _write_torrc(self, data_dir: Path) -> Path:
         lines = [
