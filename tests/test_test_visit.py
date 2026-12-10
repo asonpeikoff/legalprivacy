@@ -96,8 +96,13 @@ def test_a_tor_test_visit_only_uses_the_tor_lane(tmp_path, monkeypatch):
             super().__init__(fill={"ok": True, "url": "http://x.onion/", "lane": "tor", "engine": "onion",
                                    "status": 200, "latency_ms": 100.0})
 
+    class ReadyTor:
+        ready, state, socks_addr, control_addr, cookie_path = True, "ready", "127.0.0.1:19050", "127.0.0.1:19051", None
+
+    monkeypatch.setattr(c, "tor_manager", lambda: ReadyTor())
     t = _run(c, None, monkeypatch, lane="tor", factory=CapRunner)
     assert t["ok"] and t["lane"] == "tor"
+    assert seen["lanes"][0].transport.socks_port == 19050       # pointed at the running Tor, not the 9050 setting
     assert seen["lanes"] and all(l.name == "tor" for l in seen["lanes"])
 
 
