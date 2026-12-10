@@ -336,16 +336,19 @@ def test_switching_bridges_on_by_itself_keeps_your_choice_and_does_not_start_tor
     assert c.tor_manager() is tm                           # so nothing starts Tor over again without the bridges
 
 
-def test_a_managed_tor_asks_for_the_same_ports_after_a_restart(tmp_path, monkeypatch):
+def test_waiting_for_ports_returns_at_once_when_they_are_free_and_gives_up_when_they_are_not():
+    import socket
+    import time
     from legalprivacy import tormanager as tmod
-    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
-    seen = []
-    monkeypatch.setattr(tmod, "_pick_port", lambda p: seen.append(p) or p)
-    monkeypatch.setattr(tmod.TorManager, "_wait_ports_free", staticmethod(lambda ports, secs: None))
-    tm = tmod.TorManager.__new__(tmod.TorManager)
-    tm._last_ports = (23456, 23457)
-    assert tm._last_ports == (23456, 23457)
-    assert tmod.TorManager._wait_ports_free([1], 0) is None
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        busy = s.getsockname()[1]
+        t0 = time.time()
+        tmod.TorManager._wait_ports_free([busy], 0.6)          # held: waits out the time, then carries on
+        assert 0.5 <= time.time() - t0 < 3
+    t0 = time.time()
+    tmod.TorManager._wait_ports_free([busy], 5.0)             # now free: no waiting
+    assert time.time() - t0 < 1
 
 
 def test_change_bridge_type_picks_a_different_way(tmp_path, monkeypatch):

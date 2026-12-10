@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Tor fixes itself the way you do by hand, and Test Tor / the test visit finds the app's own Tor.** Just before the
+  Tor alarm would go off (Tor connected, no onion page loaded), the app now stops Tor, switches to a different type of
+  bridges (whatever it was becomes something else; direct, obfs4, snowflake, meek, your own) and starts it again,
+  keeping Tor's saved state, then re-tests. It happens once per round of the recovery ladder. The Tor test visit used
+  to aim at the SOCKS port in Settings (9050) while the app's own Tor listens on a port it chose at launch, so it
+  failed with "Tor isn't accepting connections ... (is it still starting?)" even when Tor was connected; it now uses
+  the running Tor's real address, or says Tor is still starting. Restarts of the app's Tor reuse the same ports
+  (picked after leftover Tors are cleared), so nothing is left pointing at a dead port.
+
 - **Bridges switched on by the app stay on.** When onion visits kept failing, the app switched on bridges and restarted
   Tor on them, but it also overwrote your saved bridge choice in memory, so the next Test Tor or restart of the noise
   saw "changed settings", stopped that Tor and started a new one without the bridges. The automatic switch now holds
