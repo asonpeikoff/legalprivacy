@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Better, longer-lived graphs.** The dashboard graph now has ranges (30 minutes, 6 hours, 24 hours, 7 days), a
+  y-axis and time ticks, stacked bars for regular, Tor and failed hits, tooltips, and a second Success rate chart.
+  Per-minute counts (never addresses) are kept for 7 days by default in an owner-only file, so the graphs survive
+  restarts and clearing the App log or Requests. Settings has "Keep graph history for N days" (0 to 30; 0 keeps
+  nothing on disk), the dashboard has a Clear graph history button, and Panic (medium and hard) wipes it too.
+
 - **Tor fixes itself the way you do by hand, and Test Tor / the test visit finds the app's own Tor.** Just before the
   Tor alarm would go off (Tor connected, no onion page loaded), the app now stops Tor, switches to a different type of
   bridges (whatever it was becomes something else; direct, obfs4, snowflake, meek, your own) and starts it again,

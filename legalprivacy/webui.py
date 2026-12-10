@@ -225,6 +225,8 @@ class UIServer:
                         return self._json(ctl.observe_state())
                     if u.path == "/api/state":
                         return self._json(ctl.state())
+                    if u.path == "/api/history":
+                        return self._json(ctl.history_series(float((q.get("hours") or ["24"])[0] or 24)))
                     if u.path == "/api/hits":
                         return self._json({"hits": ctl.hits(_qint(q, "after", "0"))})
                     if u.path == "/api/logs":
@@ -440,6 +442,8 @@ class UIServer:
                         return self._json(ctl.ua_detect())
                     elif path == "/api/tools/speed":
                         return self._json(ctl.speed_start())
+                    elif path == "/api/history/clear":
+                        return self._json(ctl.history_clear())
                     elif path == "/api/logs/clear":
                         ctl.log.clear()
                         return self._json({"ok": True})

@@ -1212,6 +1212,8 @@ class Runner:
             from .onion import builtin_site_name
             rec["site"] = builtin_site_name(target.url) or "a site from your own list"
         self.hit_log.append(rec)
+        from . import graphhistory as _history
+        _history.note_hit(lane.name, bool(result.ok), result.error)
         short = shown if len(shown) <= 90 else shown[:87] + "…"
         if rec.get("site"):
             short = f"{rec['site']} · {short}"

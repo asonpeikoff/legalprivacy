@@ -57,6 +57,7 @@ APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": F
                 "ml_auto": False, "ml_history": [],
                 "clear_logs_on_restart": True,   # on start, clear App log and Requests entries older than…
                 "log_keep_days": 7,              # …this many days (0 = clear everything)
+                "history_keep_days": 7,          # the dashboard graphs' counts are kept this many days (0 = memory only, nothing on disk)
                 "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False, "migrated_defaults_v9": False,
                 "migrated_anon_off": False, "migrated_tor_dns_off": False, "migrated_dns_secure": False, "migrated_dns_slow": False,
                 "alarm": True,                    # on: the page flashes red and whines while the noise is down when it should run
@@ -325,6 +326,9 @@ class Controller:
             self.log.info("app", "Settings that were still on an older default now use the new one: "
                                  + "; ".join(self._moved_defaults) + ".")
         self._fresh_relay_nickname()
+        from . import graphhistory as _history
+        self.history = _history.History(app_dir() / "graph_history.json", int(self.app.get("history_keep_days", 7) or 0))
+        _history.ACTIVE = self.history
         self.tor: TorManager | None = None
         self.feeds = FeedStore(self.log)
         from .observe import TrafficObserver
@@ -670,6 +674,9 @@ class Controller:
                 self.app[k] = bool(raw[k])
         if "log_keep_days" in raw:
             self.app["log_keep_days"] = max(0, min(365, int(float(raw["log_keep_days"] or 0))))
+        if "history_keep_days" in raw:
+            self.app["history_keep_days"] = max(0, min(30, int(float(raw["history_keep_days"] or 0))))
+            self.history.set_keep_days(self.app["history_keep_days"])
         if "observe" in raw:
             (self.observer.start if self.app["observe"] else self.observer.stop)()
         self._save()
@@ -2237,6 +2244,8 @@ class Controller:
         if level in ("medium", "hard"):
             self.log.clear()
             done.append("log cleared")
+            self.history.clear()
+            done.append("graph history cleared")
             shutil.rmtree(app_dir() / "browser", ignore_errors=True)
             (app_dir() / "fingerprint.json").unlink(missing_ok=True)
             done.append("noise-browser cookies and fingerprint seed deleted")
@@ -2957,6 +2966,15 @@ class Controller:
         e = self.profile.engines
         on = {n: c.budget_per_day for n, c in e.items() if c.enabled and (n != "onion" or self._tor_cfg().enabled)}
         return (on.get("search", 0) / sum(on.values())) if sum(on.values()) else 0.3
+
+    def history_series(self, hours: float = 24) -> dict:
+        """Counts of hits per bucket for the dashboard graphs (see history.py): only numbers, no addresses."""
+        return self.history.series(hours)
+
+    def history_clear(self) -> dict:
+        self.history.clear()
+        self.log.info("app", "Graph history cleared.")
+        return {"ok": True}
 
     def hits(self, after: int = 0) -> list[dict]:
         if not self.runner:

@@ -264,9 +264,13 @@ input[type=range]:disabled{opacity:.45;cursor:not-allowed}
 .spark-wrap{position:relative;padding-top:18px}
 [hidden]{display:none!important}
 #sparkPeak{position:absolute;right:0;top:0;font-size:var(--t-xs);color:var(--mute)}
-.spark{height:72px;display:block}
-.spark .base{stroke:var(--line-strong);stroke-width:1;vector-effect:non-scaling-stroke}
-.spark .gl{stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke;stroke-dasharray:2 3}
+.spark{width:100%;height:auto;max-height:220px;display:block}
+.spark text{fill:var(--mute);font-size:11px;font-family:var(--font);font-variant-numeric:tabular-nums}
+.spark .base{stroke:var(--line-strong);stroke-width:1}
+.spark .gl{stroke:var(--line);stroke-width:1;stroke-dasharray:2 3;shape-rendering:crispEdges}
+.spark .now{fill:var(--acc);opacity:.08}
+.spark-key{display:flex;gap:14px;flex-wrap:wrap;margin-top:4px}
+.spark-key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 
 /* tables */
 table{border-collapse:separate;border-spacing:0}
@@ -484,7 +488,12 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="small mute">Steer what kind of noise runs, right now. Each press moves one part up or down by 10 points and the rest give or take the difference, so the total stays 100%. It applies live and is saved. Fine control is in Settings → Traffic mix.</div>
     <div id="nudgeRows" role="group" aria-label="Traffic mix"></div>
   </div>
-  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg>Hits per minute, last 30 min</h3><div class="spark-wrap"><span id="sparkPeak" class="small"></span><svg id="spark" class="spark" viewBox="0 0 300 60" preserveAspectRatio="none" role="img" aria-label="Successful hits per minute, last 30 minutes"></svg><div id="sparkEmpty" class="empty" hidden><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><b>No hits yet</b><span>Bars appear here once the noise is running. Press Start, or send a test visit.</span></div></div></div>
+  <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><span id="sparkTitle">Hits per minute, last 30 min</span>
+    <select id="sparkRange" class="ghost" style="float:right;font-size:12px" aria-label="Time range of the graphs" title="How far back the graphs go. Longer ranges use the saved graph history (counts only, never addresses); it is kept for the number of days set in Settings.">
+      <option value="0.5">30 minutes</option><option value="6">6 hours</option><option value="24">24 hours</option><option value="168">7 days</option></select></h3>
+    <div class="spark-wrap"><span id="sparkPeak" class="small"></span><svg id="spark" class="spark" viewBox="0 0 900 170" role="img" aria-label="Hits over time, regular internet and Tor, with failures"></svg><div id="sparkKey" class="small mute spark-key" hidden><span><i style="background:var(--acc)"></i>Regular internet</span><span><i style="background:var(--tor)"></i>Tor</span><span><i style="background:var(--bad)"></i>Failed</span></div><div id="sparkEmpty" class="empty" hidden><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><b>No hits yet</b><span>Bars appear here once the noise is running. Press Start, or send a test visit.</span></div></div>
+    <h4 id="rateHead" class="small" style="margin:12px 0 2px">Success rate</h4><svg id="rateSpark" class="spark" viewBox="0 0 900 110" role="img" aria-label="Share of hits that succeeded over time"></svg>
+    <div class="small mute" style="margin-top:6px"><span id="histNote"></span> <button id="histClear" class="ghost" style="font-size:12px" title="Delete the saved graph history now (counts only). The App log and Requests are not touched.">Clear graph history</button></div></div>
     <div id="lanes"></div>
 </section>
 
@@ -775,6 +784,7 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="row"><button id="sResetAll" class="danger" title="Put every setting back to its default. Your list, sign-ins and the relay's identity are kept.">Reset all settings to defaults…</button> <span class="small mute">Asks first. Your list, sign-ins and the relay's identity are kept; Tor DNS goes off.</span></div>
     <label class="chk"><input type="checkbox" id="sUpd"><span><b>Check GitHub for a newer legalPrivacy</b> (on by default) — when the app opens and every six hours; a notice shows on the Dashboard when one is out. It sends nothing about you, needs no GitHub account and installs nothing by itself. <button id="updNow" class="small" type="button">Check for updates now</button> <span class="small mute" id="updInfo"></span></span></label>
     <label class="chk"><input type="checkbox" id="sClearLogs"><span>Each time noise starts, clear App log and Requests entries older than <input type="number" id="sKeepDays" min="0" max="365" style="width:60px"> days <span class="mute">(recommended, default: 7; 0 clears everything)</span>. They're kept in memory only and always cleared when legalPrivacy quits.</span></label>
+    <label class="chk"><span>Keep the dashboard graphs' history for <input type="number" id="sHistDays" min="0" max="30" style="width:60px"> days <span class="mute">(default: 7; 0 keeps nothing on disk). Only counts of hits per minute are kept, never addresses, sites or searches, and clearing the logs does not touch them. The Dashboard has a Clear graph history button, and Panic (medium and hard) deletes it.</span></span></label>
     <details style="margin-top:8px"><summary class="small"><b>Testing only</b></summary>
       <div class="row">Time compression <input type="number" id="sScale" step="0.5" min="0.01" style="width:90px">× <span class="small mute">leave at 1 for real use. Makes every wait this many times shorter, to watch a day's behaviour quickly. It does not change how much noise an hour: the level does.</span></div></details>
   </div>
@@ -1623,7 +1633,7 @@ function render(){
    else if(s.running){cls='ok';ic='✓';tx='Protection is on.';sub='Background noise is being sent'+(torCfg.enabled&&tor.state==='ready'?', including through Tor.':'.')}
    b.className='banner '+cls;b.innerHTML=`<span class="bi">${ic}</span><span>${tx}</span><small>${sub}</small>`}
   $('#lanes').innerHTML=s.lanes.length?s.lanes.map(laneCard).join(''):'';
-  renderSpark();
+  renderSpark();loadHistory();
   if(!dirty.tor&&$('#t-tor').classList.contains('on')===false)fillTor();
   renderTorStatus();
   renderRealism();
@@ -1641,14 +1651,65 @@ function laneResult(l){
   if(l.last_result)h+=`<div class="small ${l.last_result==='success'?'':'warnc'}" style="margin-top:6px">last result: <b>${l.last_result==='success'?'success':'fail'}</b> · ${esc(new Date(l.last_result_ts*1000).toLocaleTimeString())} (${agoTxt(l.last_result_ts)})</div>`;
   if(l.last_error_kept)h+=`<div class="small mute">last error: ${esc(l.last_error_kept)} · ${esc(new Date(l.last_error_ts*1000).toLocaleTimeString())} (${agoTxt(l.last_error_ts)}) · ${l.errors_last_hour||0} error${l.errors_last_hour===1?'':'s'} in the last hour</div>`;
   return h}
+let sparkRange=0.5,histData=null,histAt=0,histBusy=false;
+function sparkData(){
+  const N=30,mk=()=>new Array(N).fill(0),clr=mk(),tor=mk(),bad=mk(),now=Date.now()/1000;
+  if(sparkRange>0.5&&histData&&histData.series){
+    const sr=histData.series,sz=histData.bucket_min;
+    return{clr:sr.map(r=>r[0]),tor:sr.map(r=>r[1]),bad:sr.map(r=>r[2]),start:histData.start,size:sz*60}}
+  hits.forEach(h=>{const a=Math.floor((now-h.ts)/60);if(a<0||a>=N)return;const k=N-1-a;
+    if(!h.ok){if(!/offline/.test(h.error||''))bad[k]++}else if(h.lane==='tor')tor[k]++;else clr[k]++});
+  return{clr,tor,bad,start:Math.floor(now/60)*60-(N-1)*60,size:60}}
+function sparkTicks(d){
+  const n=d.clr.length,out=[];
+  if(sparkRange<=0.5){[[0,'30 min ago'],[10,'20'],[20,'10']].forEach(([i,t])=>out.push([i,t]));out.push([n-1,'now']);return out}
+  const every=sparkRange<=6?3600:sparkRange<=24?4*3600:86400;
+  for(let i=0;i<n;i++){const t=d.start+i*d.size;
+    if(t%every<d.size||(i===0&&sparkRange>24)){const dt=new Date(t*1000);
+      out.push([i,sparkRange>24?dt.toLocaleDateString([],{weekday:'short'}):dt.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})])}}
+  return out}
 function renderSpark(){
-  const now=Date.now()/1000,bins=new Array(30).fill(0);
-  hits.forEach(h=>{const a=Math.floor((now-h.ts)/60);if(a>=0&&a<30&&h.ok)bins[29-a]++});
-  const mx=Math.max(1,...bins),w=300/30;
-  const tot=bins.reduce((a,b)=>a+b,0);
-  $('#spark').style.display=tot?'':'none';$('#sparkEmpty').hidden=!!tot;$('#sparkPeak').textContent=tot?'peak '+Math.max(...bins)+' / min':'';
-  $('#spark').innerHTML=`<line class="gl" x1="0" x2="300" y1="5" y2="5"/><line class="gl" x1="0" x2="300" y1="32.500" y2="32.500"/><line class="base" x1="0" x2="300" y1="59.500" y2="59.500"/>`+bins.map((v,i)=>`<rect x="${i*w+1}" y="${59-54*v/mx}" width="${w-2}" height="${54*v/mx}" fill="var(--acc)" rx="1"><title>${v} hit${v===1?'':'s'}, ${29-i} min ago</title></rect>`).join('');
+  const d=sparkData(),n=d.clr.length,tot=d.clr.reduce((a,b)=>a+b,0)+d.tor.reduce((a,b)=>a+b,0),tb=d.bad.reduce((a,b)=>a+b,0);
+  const per=sparkRange<=0.5?'minute':Math.round(d.size/60)>=60?'hour':Math.round(d.size/60)+' minutes';
+  $('#sparkTitle').textContent='Hits per '+per+', last '+({'0.5':'30 minutes','6':'6 hours','24':'24 hours','168':'7 days'}[sparkRange]);
+  const peak=Math.max(0,...d.clr.map((v,i)=>v+d.tor[i]));
+  const W=900,H=170,L=34,R=8,T=14,B=22,pw=W-L-R,ph=H-T-B,bw=pw/n,mx=Math.max(4,...d.clr.map((v,i)=>v+d.tor[i]+d.bad[i]));
+  const step=mx<=8?2:mx<=20?5:mx<=50?10:mx<=200?25:mx<=1000?100:500,top=Math.ceil(mx/step)*step,y=v=>T+ph-ph*v/top;
+  const has=tot||tb;
+  $('#spark').style.display=has?'':'none';$('#rateSpark').style.display=has?'':'none';$('#rateHead').style.display=has?'':'none';const hk=S&&S.app?S.app.history_keep_days??7:7;$('#histNote').textContent=hk?'Graph history is saved for '+hk+' day'+(hk===1?'':'s')+' (counts only, never addresses).':'Graph history is kept in memory only: it is gone when legalPrivacy quits.';$('#sparkKey').hidden=!has;$('#sparkEmpty').hidden=!!has;
+  $('#sparkPeak').textContent=tot?'peak '+peak+' per '+per+(tb?' · '+tb+' failed':''):(tb?tb+' failed, none succeeded':'');
+  let g='';
+  for(let k=0;k<=top;k+=step)g+=`<line class="${k?'gl':'base'}" x1="${L}" x2="${W-R}" y1="${y(k).toFixed(1)}" y2="${y(k).toFixed(1)}"/><text x="${L-6}" y="${(y(k)+4).toFixed(1)}" text-anchor="end">${k}</text>`;
+  g+=`<rect class="now" x="${(L+(n-1)*bw).toFixed(1)}" y="${T}" width="${bw.toFixed(1)}" height="${ph}"/>`;
+  const when=i=>i===n-1?'this '+per.replace(/^\d+ /,'').replace(/s$/,''):new Date((d.start+i*d.size)*1000).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
+  for(let i=0;i<n;i++){
+    const x=L+i*bw+Math.min(1.5,bw*.15),w=Math.max(1,bw-2*Math.min(1.5,bw*.15));let acc=0;
+    const seg=(v,c,what)=>{if(!v)return;const y0=y(acc+v),h=y(acc)-y0;g+=`<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="var(${c})" rx="1.5"><title>${v} ${what}, ${sparkRange<=0.5?(n-1-i?(n-1-i)+' min ago':'this minute'):when(i)}</title></rect>`;acc+=v};
+    seg(d.clr[i],'--acc','regular internet hit'+(d.clr[i]===1?'':'s'));seg(d.tor[i],'--tor','Tor hit'+(d.tor[i]===1?'':'s'));seg(d.bad[i],'--bad','failed');
+  }
+  sparkTicks(d).forEach(([i,t],k,a)=>g+=`<text x="${(L+(i+.5)*bw).toFixed(1)}" y="${H-6}" text-anchor="${i===n-1?'end':i===0?'start':'middle'}">${esc(t)}</text>`);
+  $('#spark').innerHTML=g;
+  // success rate: share of hits in each slot that worked; slots with no hits are gaps, not zeros
+  const RH=110,RT=10,RB=20,rph=RH-RT-RB,ry=p=>RT+rph-rph*p/100;let r='';
+  [0,50,100].forEach(p=>r+=`<line class="${p?'gl':'base'}" x1="${L}" x2="${W-R}" y1="${ry(p).toFixed(1)}" y2="${ry(p).toFixed(1)}"/><text x="${L-6}" y="${(ry(p)+4).toFixed(1)}" text-anchor="end">${p}%</text>`);
+  let seg=[],lines=[];
+  for(let i=0;i<n;i++){const ok=d.clr[i]+d.tor[i],all=ok+d.bad[i];
+    if(!all){if(seg.length)lines.push(seg);seg=[];continue}
+    seg.push([L+(i+.5)*bw,ry(100*ok/all),100*ok/all,ok,all,i])}
+  if(seg.length)lines.push(seg);
+  lines.forEach(sg=>{if(sg.length>1)r+=`<polyline points="${sg.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join(' ')}" fill="none" stroke="var(--info)" stroke-width="2" stroke-linejoin="round"/>`;
+    sg.forEach(q=>r+=`<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${n>60?1.8:3}" fill="${q[2]<90?'var(--bad)':'var(--info)'}"><title>${Math.round(q[2])}% worked (${q[3]} of ${q[4]}), ${sparkRange<=0.5?(n-1-q[5]?(n-1-q[5])+' min ago':'this minute'):when(q[5])}</title></circle>`)});
+  sparkTicks(d).forEach(([i,t])=>r+=`<text x="${(L+(i+.5)*bw).toFixed(1)}" y="${RH-5}" text-anchor="${i===n-1?'end':i===0?'start':'middle'}">${esc(t)}</text>`);
+  $('#rateSpark').innerHTML=r;
 }
+async function loadHistory(force){
+  if(sparkRange<=0.5||histBusy||(!force&&Date.now()-histAt<60000))return;
+  histBusy=true;
+  try{histData=await api('/api/history?hours='+sparkRange);histAt=Date.now();
+    renderSpark()}catch(e){}
+  histBusy=false}
+$('#sparkRange').onchange=()=>{sparkRange=parseFloat($('#sparkRange').value);histData=null;renderSpark();loadHistory(true)};
+$('#histClear').onclick=async()=>{if(!confirm('Delete the saved graph history? The App log and Requests are not touched.'))return;try{await api('/api/history/clear',{});histData=null;histAt=0;toast('Graph history cleared');renderSpark();loadHistory(true)}catch(e){toast(e.message,1)}};
 // activity
 ['aLane','aEng','aErr','aQ'].forEach(id=>$('#'+id).oninput=renderAct);
 // long .onion names are shortened in the middle; the full address is in the tooltip
@@ -2038,7 +2099,7 @@ function fillSettings(force){
   $('#dShare').value=Math.round((d.system_share??0.5)*100);$('#dSlow').value=d.slow_ms||250;
   dRes=(d.resolvers||[]).map(r=>({...r}));renderDnsTable();$('#dOpen').checked=d.opennic!==false;$('#dQuad9').checked=!!d.quad9;$('#dCustom').value=(d.custom||[]).join(', ');
   $('#dOpenN').textContent=(S.opennic||[]).length;$('#dOpenList').innerHTML=(S.opennic||[]).map(o=>esc(o[1]+' '+o[0]+' ('+(o[2]||'?')+')'+(o[3]?' · '+(o[3]==='none'?'no logs':'anonymized logs')+' · '+(o[4]||''):''))).join('<br>')+'<div style="margin-top:4px">Noise lookups to these servers are ordinary (unencrypted) DNS, like most lookups; the encryption requirement is a quality bar for the servers.</div>';
-  $('#sScale').value=Math.round(100/(p.realtime_scale||1))/100;$('#sKeepDays').value=S.app.log_keep_days??7;$('#sProxy').value=p.transports.clearnet.proxy||'';
+  $('#sScale').value=Math.round(100/(p.realtime_scale||1))/100;$('#sKeepDays').value=S.app.log_keep_days??7;$('#sHistDays').value=S.app.history_keep_days??7;$('#sProxy').value=p.transports.clearnet.proxy||'';
   $('#sClear').checked=p.transports.clearnet.enabled;loadUA();
   const ex=p.extras||{};const hrs=[...Array(24).keys()].map(h=>`<option value="${h}">${h12(h)}</option>`).join('');
   $('#eFrom').innerHTML=hrs;$('#eTo').innerHTML=hrs;$('#eFrom').value=ex.active_from??8;$('#eTo').value=ex.active_to??23;
@@ -2104,7 +2165,7 @@ async function saveSettings(auto){
               metrics:$('#eMetrics').checked,site_list:$('#eSites').value,
               household:$('#hOn').checked,household_size:parseInt($('#hSize').value||3),
               ...($('#pers').dataset.ready?{persona:$('#pers').value}:{}),persona_share:parseInt($('#persShare').value||80)/100,packages:$('#ePkg').value}});
-    await api('/api/app',{update_check:$('#sUpd').checked,keep_settings_on_update:$('#sKeepUpd').checked,alarm:$('#sAlarm').checked,tor_exit_check:$('#sExitCheck').checked,auto_update:$('#sAutoUpd').checked,clear_logs_on_restart:$('#sClearLogs').checked,log_keep_days:parseInt($('#sKeepDays').value||0)});dirty.set=false;$('#sSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');poll()}catch(e){$('#sSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
+    await api('/api/app',{update_check:$('#sUpd').checked,keep_settings_on_update:$('#sKeepUpd').checked,alarm:$('#sAlarm').checked,tor_exit_check:$('#sExitCheck').checked,auto_update:$('#sAutoUpd').checked,clear_logs_on_restart:$('#sClearLogs').checked,log_keep_days:parseInt($('#sKeepDays').value||0),history_keep_days:parseInt($('#sHistDays').value||0)});dirty.set=false;$('#sSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');poll()}catch(e){$('#sSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
 }
 // ---------- optional signed-in accounts (Settings → Accounts)
 const ACC=[['google','Google','Gmail inbox, a Google search, YouTube'],['microsoft','Microsoft (Outlook)','Outlook inbox and calendar, Bing, microsoft.com']];
@@ -2469,7 +2530,7 @@ $$('#nav button[data-t]').forEach(b=>b.addEventListener('click',()=>{const g=b.c
 // page titles = menu labels; a list of each tab's cards under the tab you are on; a button that hides the menu completely
 (()=>{const sh=$('#shell'),K='lp_nav2';let st={};try{st=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}
   const save=()=>{try{localStorage.setItem(K,JSON.stringify(st))}catch(e){}};
-  const text=h=>{const c=h.cloneNode(true);c.querySelectorAll('details,svg,.ibtn,button,.live').forEach(x=>x.remove());return c.textContent.replace(/\s+/g,' ').trim().replace(/:$/,'')}   // .live: a figure that changes (it would freeze in the menu);
+  const text=h=>{const c=h.cloneNode(true);c.querySelectorAll('details,svg,.ibtn,button,select,.live').forEach(x=>x.remove());return c.textContent.replace(/\s+/g,' ').trim().replace(/:$/,'')}   // .live: a figure that changes (it would freeze in the menu);
   $$('#nav button[data-t]').forEach(b=>{const t=b.dataset.t,sec=$('#t-'+t);if(!sec)return;
     if(!sec.querySelector(':scope>.pgt')){const h=document.createElement('h2');h.className='pgt';h.textContent=b.title||b.textContent.trim();sec.prepend(h)}
     const heads=[...sec.querySelectorAll(':scope>.card>h3,:scope>details.hp>summary,:scope>div>.card>h3')].filter(h=>text(h).length>1);

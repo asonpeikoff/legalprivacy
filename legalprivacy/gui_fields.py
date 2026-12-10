@@ -166,6 +166,7 @@ def profile_values(profile, app: dict) -> dict:
         "tor_exit_check": bool(app.get("tor_exit_check")),
         "clear_logs_on_restart": bool(app.get("clear_logs_on_restart", True)),
         "log_keep_days": int(app.get("log_keep_days", 7)),
+        "history_keep_days": int(app.get("history_keep_days", 7)),
         "observe": bool(app.get("observe", True)), "auto_refresh_sources": bool(app.get("auto_refresh_sources")),
         "ml_auto": bool(app.get("ml_auto"))})
     return out
@@ -212,6 +213,8 @@ def app_flags(v: dict[str, Any]) -> dict:
     out = {k: bool(v[k]) for k in APP_KEYS if k in v}
     if "log_keep_days" in v:
         out["log_keep_days"] = int(v["log_keep_days"])
+    if "history_keep_days" in v:
+        out["history_keep_days"] = int(v["history_keep_days"])
     return out
 
 
