@@ -430,3 +430,15 @@ def test_a_restart_of_the_noise_keeps_todays_counts_this_hours_spending_and_tor_
     assert new._hit_seq == 40 and new.stats()["uptime"] >= 600                     # numbers and Running for go on
     fresh = _runner({})
     assert fresh.last_onion_ok == 0.0                         # a fresh run claims no onion page has loaded
+
+
+def test_the_bridge_type_is_changed_once_just_before_the_alarm_not_at_the_start_of_the_quiet():
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=False)
+    swaps = []
+    ctl.tor_change_bridge_type = lambda: swaps.append(wall[0]) or "snowflake"
+    advance(9 * 60)
+    assert not swaps                                                # well before the alarm: nothing yet
+    advance(8 * 60)                                                 # past the alarm time
+    assert len(swaps) == 1                                          # done once, not on every tick
+    advance(60)
+    assert len(swaps) == 1
