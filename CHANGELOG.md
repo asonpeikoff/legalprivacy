@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **More compact, less generic dashboard.** The five stat cards are one strip, the graph sits beside Nudge the mix, Quick
+  controls is tighter, and the "Go to" button row (a copy of the left menu) is gone. Warm paper colours with serif
+  headings. The first-run setup is now two screens (noise level and Tor on one, then a short finish) instead of three.
+
 - **Better, longer-lived graphs.** The dashboard graph now has ranges (30 minutes, 6 hours, 24 hours, 7 days), a
   y-axis and time ticks, stacked bars for regular, Tor and failed hits, tooltips, and a second Success rate chart.
   Per-minute counts (never addresses) are kept for 7 days by default in an owner-only file, so the graphs survive

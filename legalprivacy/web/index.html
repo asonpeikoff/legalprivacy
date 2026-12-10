@@ -395,6 +395,25 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
 @media(max-width:860px){#shell>nav .sub{display:none!important}}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) .logos img:not(.egg),:root:not([data-theme=light]) .logos video:not(.egg){background:#fff}}
 :root[data-theme=dark] .logos img:not(.egg),:root[data-theme=dark] .logos video:not(.egg){background:#fff}
+
+/* look: warm paper, serif headings, ink rules; compact dashboard */
+:root{--serif:ui-serif,'Iowan Old Style','Palatino Linotype',Palatino,Georgia,serif}
+:root:not([data-theme=dark]){--bg:#f3f0e8;--panel:#fbf9f4;--raise:#fbf9f4;--line:#d6d0c2;--code:#ece7da;--acc:#2a6b46;--info:#1d3a6e}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#12141a;--panel:#191c24}}
+header{border-bottom:2px solid var(--ink)}
+header h1,.wcard h2,.card h3{font-family:var(--serif)}
+.card{border-radius:6px;box-shadow:none;border-color:var(--line)}
+.card h3{text-transform:none;letter-spacing:0;font-size:15px;color:var(--ink);font-weight:600}
+#t-dash .grid.compact{display:flex;flex-wrap:wrap;gap:0;border:1px solid var(--line);border-radius:6px;background:var(--panel);margin-bottom:10px;overflow:hidden}
+#t-dash .grid.compact .card{flex:1 1 130px;border:0;border-right:1px solid var(--line);border-radius:0;background:none;padding:8px 12px}
+#t-dash .grid.compact .card:last-child{border-right:0}
+#t-dash .grid.compact h3{border:0;padding:0;margin:0;font:600 10.5px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--mute)}
+#t-dash .grid.compact .big{font:500 21px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace}
+#t-dash .grid.compact .small{font-size:11px;line-height:1.3}
+.dgrid{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;margin-bottom:10px}
+.dgrid>.card{margin:0;flex:2 1 460px;min-width:0}.dgrid>#nudge{flex:1 1 380px}.dgrid>.card:first-child{flex:3 1 460px}#nudge .small.mute{font-size:12px}
+#quick{padding:8px 12px}#quick h3{display:none}#quick .row{margin:4px 0}
+#quick button{padding:4px 10px;font-size:12.5px}
 </style>
 </head>
 <body class="loading">
@@ -472,28 +491,20 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
     <div class="note small" id="qTestTx" role="status" aria-live="polite" hidden></div>
     <div class="note warn small" id="qMaxTx" hidden></div>
     <div class="small mute" id="qUpdTx" aria-live="polite"></div>
-    <div class="row qlinks"><b class="small mute">Go to:</b>
-      <button data-go="set" title="Change how much noise, when, and what kind">Settings</button>
-      <button data-go="tor" title="Tor, bridges and your relay">Tor</button>
-      <button data-go="remote" title="Run the noise on other computers you own, over SSH">Remote</button>
-      <button data-go="act" title="Every request legalPrivacy has sent">Requests</button>
-      <button data-go="log" title="The app's own messages and errors">App log</button>
-      <button data-go="tools" title="Privacy check, DNS leak check, speed test and data-use estimate">Tools</button>
-      <button data-go="health" title="Is everything working?">Health</button>
-      <button data-go="help" title="Plain-language help">Help</button>
-    </div>
   </div>
-  <div class="card" id="nudge">
-    <h3><svg class="ic" aria-hidden="true"><use href="#i-wave"/></svg>Nudge the mix</h3>
-    <div class="small mute">Steer what kind of noise runs, right now. Each press moves one part up or down by 10 points and the rest give or take the difference, so the total stays 100%. It applies live and is saved. Fine control is in Settings → Traffic mix.</div>
-    <div id="nudgeRows" role="group" aria-label="Traffic mix"></div>
-  </div>
+  <div class="dgrid">
   <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><span id="sparkTitle">Hits per minute, last 30 min</span>
     <select id="sparkRange" class="ghost" style="float:right;font-size:12px" aria-label="Time range of the graphs" title="How far back the graphs go. Longer ranges use the saved graph history (counts only, never addresses); it is kept for the number of days set in Settings.">
       <option value="0.5">30 minutes</option><option value="6">6 hours</option><option value="24">24 hours</option><option value="168">7 days</option></select></h3>
     <div class="spark-wrap"><span id="sparkPeak" class="small"></span><svg id="spark" class="spark" viewBox="0 0 900 170" role="img" aria-label="Hits over time, regular internet and Tor, with failures"></svg><div id="sparkKey" class="small mute spark-key" hidden><span><i style="background:var(--acc)"></i>Regular internet</span><span><i style="background:var(--tor)"></i>Tor</span><span><i style="background:var(--bad)"></i>Failed</span></div><div id="sparkEmpty" class="empty" hidden><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><b>No hits yet</b><span>Bars appear here once the noise is running. Press Start, or send a test visit.</span></div></div>
     <h4 id="rateHead" class="small" style="margin:12px 0 2px">Success rate</h4><svg id="rateSpark" class="spark" viewBox="0 0 900 110" role="img" aria-label="Share of hits that succeeded over time"></svg>
     <div class="small mute" style="margin-top:6px"><span id="histNote"></span> <button id="histClear" class="ghost" style="font-size:12px" title="Delete the saved graph history now (counts only). The App log and Requests are not touched.">Clear graph history</button></div></div>
+  <div class="card" id="nudge">
+    <h3><svg class="ic" aria-hidden="true"><use href="#i-wave"/></svg>Nudge the mix</h3>
+    <div class="small mute">Steer what kind of noise runs, right now. Each press moves one part up or down by 10 points and the rest give or take the difference, so the total stays 100%. It applies live and is saved. Fine control is in Settings → Traffic mix.</div>
+    <div id="nudgeRows" role="group" aria-label="Traffic mix"></div>
+  </div>
+  </div>
     <div id="lanes"></div>
 </section>
 
@@ -1158,22 +1169,22 @@ details.why>summary .ibtn{display:inline-flex;align-items:center;justify-content
 </div>
 <!-- WIZARD -->
 <div id="wiz"><div class="wcard">
-  <div class="steps"><i class="on" id="ws1"></i><i id="ws2"></i><i id="ws3"></i></div>
+  <div class="steps"><i class="on" id="ws1"></i><i id="ws2"></i><i id="ws3" hidden></i></div>
   <div id="w1">
-    <h2 style="margin-top:0">⚖️ Welcome! 1 of 3</h2><p><b>How much background noise?</b></p>
+    <h2 style="margin-top:0">⚖️ Welcome! Two quick questions</h2><p><b>How much background noise?</b></p>
     <label class="opt"><input type="radio" name="rmode" value="random" checked> <b>Randomized</b> <span class="mute">(recommended, default) — changes every hour, busier in the evening, some hours nearly silent, like a real person</span></label>
     <label class="opt"><input type="radio" name="rmode" value="steady"> <b>Steady</b> <span class="mute">— about the same amount every hour</span></label>
     <div class="row" style="margin-top:10px"><span>Less</span><input type="range" id="wLevel" min="1" max="10" step="1" value="5" style="flex:1"><span>More</span></div>
     <div class="note small" id="wLevelInfo"></div>
   </div>
   <div id="w2" style="display:none">
-    <h2 style="margin-top:0">2 of 3</h2><p><b>Add Tor darknet (.onion) noise?</b></p>
+    <h2 style="margin-top:16px;font-size:1.05em">Tor</h2><p><b>Add Tor darknet (.onion) noise?</b></p>
     <label class="opt t"><input type="radio" name="tor" value="off"> <b>No</b> <span class="mute">— regular internet only</span></label>
     <label class="opt t"><input type="radio" name="tor" value="onion" checked> <b>Yes — visit onion sites</b> (default) <span class="mute">— fully automatic: legalPrivacy installs and runs its own private Tor for you</span></label>
     <div class="note small">You can change this any time on the 🧅 Tor tab. Ordinary web noise never goes through Tor; Tor is used only for .onion sites.</div>
   </div>
   <div id="w3" style="display:none">
-    <h2 style="margin-top:0">3 of 3</h2><p><b>The noise runs whenever legalPrivacy is open.</b></p>
+    <h2 style="margin-top:0">All set</h2><p><b>The noise runs whenever legalPrivacy is open.</b></p>
     <input type="radio" name="auto" value="1" checked hidden>
     <p class="mute">It starts by itself, comes back by itself if anything stops it, and Stop or Pause last only 3 seconds. Quit the app to end it.</p>
     <p class="small mute">Want to choose every setting yourself? Afterwards, <b>Settings › Go through every setting</b> walks you through each one, with what it does and its default.</p>
@@ -2475,11 +2486,11 @@ function showWiz(rerun){wizRerun=rerun===true;wizShown=true;wStep=1;
   if(wizRerun&&S&&S.profile){const set=(n,v)=>{const e=document.querySelector(`input[name=${n}][value="${v}"]`);if(e)e.checked=true};
     set('rmode',S.profile.rate.mode);$('#wLevel').value=S.profile.rate.level;set('tor',S.profile.transports.tor.enabled?'onion':'off');}
   wizStep();rateInfo('wLevel','wLevelInfo');$('#wiz').classList.add('on')}
-function wizStep(){for(let i=1;i<=3;i++){$('#w'+i).style.display=i===wStep?'':'none';$('#ws'+i).classList.toggle('on',i<=wStep)}$('#wBack').style.visibility=wStep>1?'visible':'hidden';$('#wNext').textContent=wStep<3?'Next':(wizRerun?'Save answers':'Finish & start ⚖️')}
+function wizStep(){const vis=i=>i===3?wStep===2:wStep===1;for(let i=1;i<=3;i++)$('#w'+i).style.display=vis(i)?'':'none';for(let i=1;i<=2;i++)$('#ws'+i).classList.toggle('on',i<=wStep);$('#wBack').style.visibility=wStep>1?'visible':'hidden';$('#wNext').textContent=wStep<2?'Next':(wizRerun?'Save answers':'Finish & start ⚖️')}
 $('#wCancel').onclick=()=>$('#wiz').classList.remove('on');
 $('#wBack').onclick=()=>{wStep--;wizStep()};
 $('#wNext').onclick=async()=>{
-  if(wStep<3){wStep++;wizStep();return}
+  if(wStep<2){wStep++;wizStep();return}
   const v=n=>document.querySelector(`input[name=${n}]:checked`).value;
   try{await api('/api/wizard',{rate_mode:v('rmode'),level:parseFloat($('#wLevel').value),tor:v('tor'),autostart:v('auto')==='1'});$('#wiz').classList.remove('on');dirty={set:false,tor:false};
     if(wizRerun){if(S&&S.running){await api('/api/apply',{})}toast('Setup answers saved');poll();return}
