@@ -2580,6 +2580,22 @@ class Controller:
             self.log.warn("tor", "Many onion visits failed in a row: asking Tor for fresh circuits.")
             self.new_identity(reset_lanes=False)            # the lane was given its fresh start above
 
+    def tor_change_bridge_type(self) -> str | None:
+        """The hands-on fix, automatic: stop Tor, switch to a different type of bridges, start it again. Used just before
+        the Tor alarm would go off. Only for a Tor this app runs. Returns the way chosen, or None if nothing was done."""
+        t = self.tor
+        if t is None or getattr(t, "mode", "") != "managed" or getattr(self, "tor_user_stopped", False):
+            return None
+        before = t.bridge_mode
+        way = t.change_bridge_type()
+        if way == before:
+            return None
+        names = lambda m: "a direct connection" if m == "off" else f"its {'saved' if m == 'custom' else m} bridges"   # noqa: E731
+        self.log.warn("tor", f"Still no onion page: stopping Tor, switching from {names(before)} to {names(way)}, and "
+                             "starting it again, as you would by hand.")
+        self._reset_tor_lanes()
+        return way
+
     def new_identity(self, spare_browser: bool = True, reset_lanes: bool = True) -> bool:
         """A new identity for the noise, always. Tor's NEWNYM signal is sent unless a Tor Browser window someone is
         using is open on this Tor (spare_browser); either way the noise's Tor lane gets new logins (so new circuits,

@@ -354,6 +354,26 @@ class TorManager:
         threading.Thread(target=_r, daemon=True, name="tor-switch-way").start()
         return mode
 
+    def change_bridge_type(self) -> str:
+        """What a person does when the alarm is about to go: stop Tor, pick a different way of connecting (whatever it
+        is now, it becomes something else), start it again. Unlike switch_way the saved state is kept. Returns the way
+        chosen, or the current one if there is no other way to choose."""
+        ladder = [m for m in self.ladder() if m != self.bridge_mode]
+        if not ladder:
+            return self.bridge_mode
+        cur = self.bridge_mode
+        order = self.ladder()
+        mode = next((m for m in (order[(order.index(cur) + i) % len(order)] for i in range(1, len(order) + 1))
+                     if m != cur), ladder[0]) if cur in order else ladder[0]
+
+        def _r():
+            self.stop()
+            self.bridge_mode = mode
+            time.sleep(0.5)
+            self.start()
+        threading.Thread(target=_r, daemon=True, name="tor-change-bridge").start()
+        return mode
+
     def browser_open(self) -> bool:
         """Is Tor Browser open on this Tor right now? Sharing is only a setting: with no Tor Browser running there is
         nothing to protect, so new identities and restarts go ahead."""

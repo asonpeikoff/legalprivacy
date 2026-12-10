@@ -346,3 +346,20 @@ def test_a_managed_tor_asks_for_the_same_ports_after_a_restart(tmp_path, monkeyp
     tm._last_ports = (23456, 23457)
     assert tm._last_ports == (23456, 23457)
     assert tmod.TorManager._wait_ports_free([1], 0) is None
+
+
+def test_change_bridge_type_picks_a_different_way(tmp_path, monkeypatch):
+    from legalprivacy import tormanager as tmod
+    from legalprivacy.events import EventLog
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    tm = tmod.TorManager(EventLog())
+    monkeypatch.setattr(tm, "ladder", lambda: ["off", "obfs4", "snowflake"])
+    monkeypatch.setattr(tm, "stop", lambda: None)
+    monkeypatch.setattr(tm, "start", lambda: None)
+    monkeypatch.setattr(tmod.time, "sleep", lambda s: None)
+    for cur, want in (("off", "obfs4"), ("obfs4", "snowflake"), ("snowflake", "off")):
+        tm.bridge_mode = cur
+        assert tm.change_bridge_type() == want
+    monkeypatch.setattr(tm, "ladder", lambda: ["off"])
+    tm.bridge_mode = "off"
+    assert tm.change_bridge_type() == "off"
