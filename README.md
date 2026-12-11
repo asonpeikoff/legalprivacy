@@ -43,6 +43,7 @@ activity is stored after it stops.
 
 
 **Every feature and how it decides:** [docs/FEATURES.md](docs/FEATURES.md).
+**What it protects against, and what it doesn't:** [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
 
 ## Quick start
 

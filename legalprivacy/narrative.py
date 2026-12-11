@@ -34,6 +34,8 @@ def _year() -> int:
 _SUFFIXES = ["review", "reviews", "price", "reddit", "for beginners", "tutorial", "guide", "tips", "examples",
              "alternatives", "problems", "near me", "cheap", "free", "pdf", "youtube", "forum", "history"]
 _PREFIXES = ["best", "how to use", "what is", "is {t} worth it", "why is {t}", "how does {t} work", "{t} or"]
+_QUESTION_WORDS = frozenset("how what why when where who which is are can does do should will".split())
+_ASK_SUFFIXES = ["reddit", "youtube", "forum", "quora"]
 
 
 def follow_ups(rng: random.Random, query: str, neighbours: list[str] | None = None, limit: int = 4) -> list[str]:
@@ -48,11 +50,16 @@ def follow_ups(rng: random.Random, query: str, neighbours: list[str] | None = No
     mine = tokens(base)
     related = [x for x in (neighbours or []) if x.lower() != base and mine & tokens(x) and len(x.split()) <= 4]
     kinds = ["suffix", "prefix", "year", "compare" if related else "suffix", "suffix"]
+    if base.split(" ", 1)[0] in _QUESTION_WORDS:
+        # A question is followed by another place to ask it, not by "is how does ... worth it" or "how to use what is".
+        kinds = ["ask"] * 4
     rng.shuffle(kinds)
     for kind in kinds:
         if len(out) >= min(n, limit):
             break
-        if kind == "suffix":
+        if kind == "ask":
+            q = f"{base} {rng.choice(_ASK_SUFFIXES)}"
+        elif kind == "suffix":
             q = f"{base} {rng.choice(_SUFFIXES)}"
         elif kind == "prefix":
             pre = rng.choice(_PREFIXES)

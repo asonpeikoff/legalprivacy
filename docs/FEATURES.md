@@ -8,7 +8,7 @@ checked against the source.
 
 | Kind of noise | Engine | Route | Default |
 |---|---|---|---|
-| Web searches on real engines (DuckDuckGo ~70%, Google 12%, Bing, Brave, Startpage, Ecosia, Mojeek, Qwant) | `search` | clearnet | **on** |
+| Web searches on real engines, chosen by the persona (Default mix: DuckDuckGo ~70%, Google 12%; others Google-led with Bing, DuckDuckGo, Brave, Ecosia...) | `search` | clearnet | **on** |
 | Visits to websites, following links like a reader | `crawl` | clearnet | **on** |
 | DNS lookups, with the burst of lookups a page load makes | `dns` | clearnet (own resolvers) | **on** |
 | Package installs (pip, npm), removed again | `packages` | clearnet | **auto** (techy personas) |
@@ -98,12 +98,22 @@ Order of choice (`controller._clearnet_transport`):
 
 With user agent **Mix**, identities that don't use your own browser's user agent, and phones, browse in the app's own
 browsers, so the noise also looks like other machines. The window is **hidden (headless)**; it is never maximised and
-never your real screen size. The dashboard names the browsers in use and whether the window is hidden
+never your real screen size. **Hosts spreading malware are refused inside the noise browser** (`feeds.malware_hosts`, abuse.ch URLhaus, refreshed
+weekly with the other sources; `BrowserTransport._guard_tab`): a page, frame or script from one never loads, which is how
+malicious ads usually arrive (Chromium engine). Ordinary ad and tracker hosts are left alone on purpose, so the noise is
+still seen by the trackers it is meant for. The app's Firefox keeps Firefox's own cryptominer, fingerprinter and pop-up
+blocking; your own Firefox keeps your add-ons. Downloads are read into memory and thrown away, never saved or opened.
+- **The plain lane looks more like its browser** (`transports.impersonate_for`): the handshake is the newest one the
+  installed curl_cffi has that is not newer than the claimed browser (no longer capped at Chrome 133), a phone or Mac
+  version where there is one; it offers the encodings that browser offers (`gzip, deflate, br, zstd`), Firefox
+  identities send Firefox's header order, `Sec-Fetch-User`, `Priority` and Firefox's language weights, and each
+  made-up person keeps the cookies sites set (`CurlCffiTransport._jars`, in memory, never shared, gone when the noise
+  stops), so returning visits are not cookieless. The dashboard names the browsers in use and whether the window is hidden
 (`browser.describe_transport`, `browser_summary`).
 
 ## 3b. The browser plugin (Firefox first)
 
-`browser-extension/firefox/` is a Manifest V3 add-on that lets the desktop app drive your
+`browser-extension/legalprivacy/` (formerly `browser-extension/firefox/`) is a Manifest V3 add-on that lets the desktop app drive your
 real Firefox instead of a separate Playwright or Selenium browser. It polls
 `GET /api/extension/next` on the dashboard (same token auth as the rest of the
 dashboard), opens each visit in a tab inside a dedicated "legalPrivacy" container,
@@ -122,6 +132,25 @@ feed the lane's link-following from that page. A standalone mode — the plugin 
 own noise with no desktop app — is planned after that. The plugin never touches tabs it
 did not open and never reads your cookies, logins, or other tabs. Chrome (same protocol,
 service worker background) comes later.
+
+- **Paired with the browser extension, the extension makes the searches.** While the extension (section 3c) says it
+  is searching (`POST /api/extension/hello` with `searching: true`, about every minute), the app holds its own searches
+  back, search-led visits included, for a 3-minute lease (`Controller.extension_hello`, `Runner.searches_elsewhere`),
+  so one made-up person never searches from two places at once. The lease ends by itself when the browser closes, and
+  the app's searches come back. The hello answers with the persona, its engine mix, cover topics and level, so both
+  follow the same person.
+
+## 3c. The browser extension (Firefox and Chromium, alone or paired)
+
+`browser-extension/legalprivacy/` is one Manifest V3 extension that loads in Firefox (121+) and Chrome, Edge or Brave
+(121+). **Alone**, it makes decoy searches from inside your browser for people who will not install the app, following a
+persona (the same personas, engines, hours and cover topics as the app; data built by `tools/build_extension_data.py`).
+It fetches the results page in the background and never shows or runs it (no page script and no ad ever runs), or, in
+"tab" mode, opens it in a background tab and closes it, deleting it from history. Your cookies go with the searches
+only if you choose "Count them as mine" (the TrackMeNot way: it blurs the engine's profile of your signed-in self);
+the default is "Keep them apart" (no cookies sent). **Paired** with the app (the dashboard address and token in its
+options), it takes the app's persona and the app holds its own searches back (section 3b). The old desktop-driven
+visits (section 3b) are part of the same extension.
 
 ## 4. Behaving like a person
 
@@ -149,12 +178,29 @@ service worker background) comes later.
   window, and tabs share cookies, like a real person's.
 - **Cookies** are kept about a day (each jar 60 to 140% of that), so sites see returning visitors.
 - **Typos** in searches (off), **interest personas** (off), **a virtual household** (off).
+- **The persona picks the search engines** (`engines.PERSONA_SEARCH`): Default mix is DuckDuckGo-first (about 70%,
+  Google 12%); the other personas are Google-led the way most people are (Google at most 60%, since it shows robot
+  checks soonest), with Bing strong for the Home cook and Sports fan, Ecosia for the Student, Brave and DuckDuckGo for
+  the Developer. Settings -> Search engines still wins; both UIs show the persona's mix as the default.
+- **Each made-up person keeps a home engine** (`engines.pick_search_endpoint`, `HOME_ENGINE_SHARE` **85%**): drawn
+  once from the mix; a run of follow-up or narrowed searches always stays on it; an engine at its hourly cap or cooling
+  down sends that one search elsewhere. About **5%** of searches are tried again on another engine right after
+  (`RECHECK_CHANCE`, "same search, another engine"), the way a DuckDuckGo user types `!g`.
+- **Cover topics** (`extras.cover_topics`, none by default; `cover.py`): topics you really search for and would rather
+  not stand out. About **15%** of searches (`cover_share`, 0 to 50%) go to them and their neighbours: real people's
+  searches that share a word with the topic (from the bundled datasets), the topic written the way people write it, or
+  one step on from it; they start runs of follow-ups like any search. Topics that trip the safety rules are skipped and
+  the log says so. Kept only in the settings file. Both UIs: Settings -> Persona.
 
 ## 5. How much, and when
 
 - **Amount**: a 1 to 10 level, with **random** variation by the hour (or steady) (`rate.py`).
 - **Daily rhythm**: busier by day, quieter at night; **Adjust to my rhythm** (Proof tab) corrects the hourly plan
   toward your own activity.
+- **The persona decides when, too** (`interests.PERSONA_RHYTHM`): each new session draws its busy hour, how strong the
+  day/night swing is and how long a sitting is from the persona's own ranges (Home cook: busiest 5 to 8:30 PM; Student:
+  9 PM to 1:30 AM; Data scientist and Developer: afternoons into the evening, a flatter day, longer sittings; Default
+  mix: 8 to 11:30 PM). No persona: the general ranges (6 to 11 PM). The hourly amount is unchanged.
 - **Active hours** (off), a **daily data cap** (off), **low-data mode** (off: images, video and fonts skipped).
 - **Polite** (off): at least a minute between visits to the same site.
 - **Nudge the mix** (Dashboard): move one part of the mix up or down 10 points, live.

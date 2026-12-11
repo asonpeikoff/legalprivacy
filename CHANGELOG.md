@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **Lessons from TrackMeNot's questions.** Daniel Howe (TrackMeNot, AdNauseam) asked what legalPrivacy defends against,
+  how its queries and engines are chosen, and whether its browsers are safe and believable. Each question pointed at a
+  gap, and these close them:
+  - **A written threat model** (docs/THREAT-MODEL.md): which observer each kind of noise is for, and what is out of reach.
+  - **The persona picks the search engines.** Every persona had the same DuckDuckGo-first mix; now each has its
+    person's engines (Default mix keeps DuckDuckGo first). Settings still wins, and both UIs show the persona's mix.
+  - **A made-up person keeps one search engine.** The engine used to be re-drawn for every search, even inside a run of
+    related searches. Now each identity has a home engine (85% of its searches, all of a run), and about 5% of searches
+    are tried again on another engine, as a DuckDuckGo user does with `!g`.
+  - **The persona decides when, too.** Each session's busy hour, day/night swing and sitting length come from the
+    persona (a home cook before dinner, a student late at night). The hourly amount is unchanged.
+  - **Cover topics.** Name a topic you really search for; about 15% of searches go to it and its neighbours, from real
+    people's searches, in runs like a person's. Random noise on other subjects never hid that topic.
+  - **The plain lane looks more like its browser.** Handshakes now follow the installed curl_cffi (a Chrome 150 user agent
+    no longer gets a Chrome 133 handshake; phones and Macs get theirs), the encodings offered are the browser's own
+    (zstd included), Firefox identities send Firefox's header order and language weights, and each made-up person keeps
+    the cookies sites set (in memory only, gone when the noise stops).
+  - **Malware hosts are refused inside the noise browser** (abuse.ch URLhaus list, refreshed with the other sources):
+    no page, frame or script from them loads. Ordinary ads are left alone on purpose. The app's Firefox keeps Firefox's
+    own cryptominer and fingerprinter blocking.
+  - **One extension for Firefox and Chromium, alone or paired** (browser-extension/legalprivacy/, replaces
+    browser-extension/firefox/): alone, it makes persona-driven decoy searches in your own browser; paired, it takes the
+    app's persona and the app holds its own searches back while it searches.
+
 - **More compact, less generic dashboard.** The five stat cards are one strip, the graph sits beside Nudge the mix, Quick
   controls is tighter, and the "Go to" button row (a copy of the left menu) is gone. Warm paper colours with serif
   headings. The first-run setup is now two screens (noise level and Tor on one, then a short finish) instead of three.

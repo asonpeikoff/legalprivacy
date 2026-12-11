@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "legalPrivacy",
+  "version": "0.2.0",
+  "description": "Decoy searches for a made-up person, so your real searches are a few among many. Works alone, or paired with the legalPrivacy desktop app.",
+  "background": {
+    "scripts": ["lib/compat.js", "data.js", "lib/engine.js", "background.js"],
+    "service_worker": "sw.js"
+  },
+  "permissions": ["storage", "alarms", "tabs", "history", "scripting", "contextualIdentities"],
+  "host_permissions": [
+    "https://www.google.com/*",
+    "https://duckduckgo.com/*",
+    "https://html.duckduckgo.com/*",
+    "https://lite.duckduckgo.com/*",
+    "https://www.bing.com/*",
+    "https://search.brave.com/*",
+    "https://www.startpage.com/*",
+    "https://www.ecosia.org/*",
+    "https://www.mojeek.com/*",
+    "https://www.qwant.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "optional_host_permissions": ["<all_urls>"],
+  "action": {
+    "default_title": "legalPrivacy",
+    "default_popup": "popup/popup.html",
+    "default_icon": {"16": "icons/icon-16.png", "32": "icons/icon-32.png"}
+  },
+  "icons": {"16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png"},
+  "options_ui": {"page": "options/options.html", "open_in_tab": true},
+  "browser_specific_settings": {
+    "gecko": {"id": "legalprivacy@peikoff.net", "strict_min_version": "121.0"}
+  },
+  "minimum_chrome_version": "121"
+}
