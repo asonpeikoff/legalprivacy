@@ -358,7 +358,8 @@ class SearchTargetFactory:
         endpoint = pick_search_endpoint(self.rng, home_for=ident, stick=1.0 if follow else None)
         if SEARCH_OPTIONS["typos"] and self.rng.random() < 0.08:
             query = add_typo(self.rng, query)
-        if ident is not None and not follow and self.rng.random() < RECHECK_CHANCE:
+        if ident is not None and not follow and sum(1 for w in _current_weights() if w > 0) > 1 \
+                and self.rng.random() < RECHECK_CHANCE:
             self._recheck[ident] = (query, endpoint)
             while len(self._recheck) > 200:
                 self._recheck.pop(next(iter(self._recheck)))

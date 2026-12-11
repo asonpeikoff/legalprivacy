@@ -268,3 +268,10 @@ def test_the_runner_leaves_search_out_while_the_extension_has_it():
     assert "search" in roles                                                       # back when the lease ends
     r.searches_elsewhere = lambda: (_ for _ in ()).throw(RuntimeError("gone"))
     assert r._searching_elsewhere() is False                                       # a broken hook never stops noise
+
+
+def test_a_question_is_followed_by_somewhere_else_to_ask_it_not_a_garbled_rewording():
+    from legalprivacy.narrative import follow_ups
+    for seed in range(40):
+        for q in follow_ups(random.Random(seed), "how does a heat pump work"):
+            assert q.startswith("how does a heat pump work ") and q.split()[-1] in ("reddit", "youtube", "forum", "quora")

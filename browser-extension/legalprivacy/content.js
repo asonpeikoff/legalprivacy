@@ -1,6 +1,6 @@
-/* legalPrivacy browser plugin — content script.
+/* legalPrivacy extension — content script for the page visits the desktop app hands over (Firefox).
  *
- * Runs on pages the plugin opened, and only when the background script asks:
+ * Injected only into tabs the extension opened for those visits, and only when the background script asks:
  * scroll like a reader, move the mouse, select a little text. It reads nothing
  * from the page and sends nothing back except "done".
  */
