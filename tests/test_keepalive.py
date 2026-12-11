@@ -442,3 +442,15 @@ def test_the_bridge_type_is_changed_once_just_before_the_alarm_not_at_the_start_
     assert len(swaps) == 1                                          # done once, not on every tick
     advance(60)
     assert len(swaps) == 1
+
+
+def test_the_bridge_type_keeps_being_switched_every_few_minutes_until_a_page_loads():
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=False)
+    swaps = []
+    ctl.tor_change_bridge_type = lambda: swaps.append(wall[0]) or "snowflake"
+    advance(17 * 60)
+    first = len(swaps)
+    advance(20 * 60)
+    assert len(swaps) >= first + 3                                  # not once per round: again and again
+    gaps = [b - a for a, b in zip(swaps, swaps[1:])]
+    assert min(gaps) >= 140

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Tor keeps trying the by-hand fix until a page loads.** From just before the Tor alarm until an onion page loads,
+  the app now stops Tor, switches to a different type of bridges while it is down, and starts it again, every ~4
+  minutes (before: once per round). The simpler steps (test page, new identity, plain restart) still come first.
+
 - **More compact, less generic dashboard.** The five stat cards are one strip, the graph sits beside Nudge the mix, Quick
   controls is tighter, and the "Go to" button row (a copy of the left menu) is gone. Warm paper colours with serif
   headings. The first-run setup is now two screens (noise level and Tor on one, then a short finish) instead of three.

@@ -39,6 +39,7 @@ TOR_RETEST_AFTER_RESTART = core.RETEST_RESTART    # seconds before the test page
 TICK_SECONDS = 5
 PAUSE_SECONDS = 3                 # how long Stop and Pause last
 BACKOFF_FIRST, BACKOFF_MAX = core.BACKOFF_FIRST, core.BACKOFF_MAX
+SWAP_EVERY = 240.0                # while no onion page loads past the alarm time, the bridge type is switched this often (seconds)
 ALARM_AFTER = 15                  # seconds down before the alarm goes off (a normal restart takes a few)
 
 
@@ -64,7 +65,8 @@ class KeepAlive:
         self._lad_step = 0                 # 0 nothing done yet, 1 test page, 2 new identity, 3 restart, 4 reset + next way of connecting
         self._lad_last_ok = 0.0            # the last_onion_ok this episode started from
         self._lad_restart_at = -1e9
-        self._lad_swapped = False          # the bridge type was changed this episode, just before the alarm
+        self._swap_u = 0.5
+        self._lad_swap_at = -1e9           # when the bridge type was last changed by the ladder (stop Tor, switch, start)
         self._lad_probe_at: float | None = None     # when the next test page is due
         self._lad_probe: dict | None = None         # {"done", "ok"} of a test page running in a thread
         self._last_probe_ok: float = 0.0             # when a test page last loaded (a probe, not a real visit)
@@ -279,10 +281,12 @@ class KeepAlive:
                 self._lad_probe_at = now + self._lad_t["retest_failed"]
                 self.ctl.log.info("tor", "The automatic Tor check still did not load: trying again in about a minute.")
         busy = self._lad_probe is not None
-        if (not self._lad_swapped and not busy and idle >= self._lad_t["alarm"] - 30
-                and getattr(tm, "state", "") == "ready"):
-            # Right before the alarm: do what a person does by hand (stop Tor, change the type of bridges, start it).
-            self._lad_swapped = True
+        if (not busy and idle >= self._lad_t["alarm"] - 30 and getattr(tm, "state", "") == "ready"
+                and wall - self._lad_swap_at >= SWAP_EVERY * core.scale(self._swap_u)):
+            # From just before the alarm until a page loads: do what a person does by hand (stop Tor, change the type
+            # of bridges while it is down, start it). Repeated every few minutes, each time a different type, not once.
+            self._lad_swap_at = wall
+            self._swap_u = self._draw_u()
             try:
                 if self.ctl.tor_change_bridge_type():
                     self._lad_restart_at = wall
@@ -312,7 +316,6 @@ class KeepAlive:
             did = "tor"
         elif action == "restart":
             self._lad_restart_at = wall
-            self._lad_swapped = False                   # each round gets its own bridge switch before the alarm
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes and a new identity did not help: restarting Tor.")
             self._tor_fix(2)
             self._lad_probe_at = now + self._lad_t["retest_restart"]
@@ -335,7 +338,7 @@ class KeepAlive:
         if self._lad_step or self._tor_alarm_since is not None:
             self._lad_draw()                               # the next episode gets its own times
         self._lad_step, self._lad_probe_at = 0, None
-        self._lad_swapped = False
+        self._lad_swap_at = -1e9
         if loaded and self._tor_alarm_since is not None:
             self.ctl.log.info("tor", "A Tor page has loaded: the Tor alarm is off.")
         self._tor_alarm_since = None
