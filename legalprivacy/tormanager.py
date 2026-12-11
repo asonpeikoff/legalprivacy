@@ -551,9 +551,12 @@ class TorManager:
         # Ports are picked only after leftovers are gone, and each restart asks for the same ones again, so anything
         # holding the old address (a lane, a browser) keeps working instead of pointing at a dead port.
         want_socks, want_ctl = self._last_ports or (19050, 19051)
-        self._wait_ports_free([want_socks, want_ctl], 5.0)
+        self._wait_ports_free([want_socks, want_ctl], 12.0)     # a Tor that was just stopped can hold them a while
         self.socks_host, self.socks_port = "127.0.0.1", _pick_port(want_socks)
         self.control_host, self.control_port = "127.0.0.1", _pick_port(want_ctl)
+        if (self.socks_port, self.control_port) != (want_socks, want_ctl):
+            self.log.warn("tor", f"Port {want_socks} or {want_ctl} is still held by another program (a stale Tor?); "
+                                 f"using {self.socks_port}/{self.control_port} instead. The noise follows the new port.")
         if self.control_port == self.socks_port:
             self.control_port = _pick_port(0)
         self._last_ports = (self.socks_port, self.control_port)

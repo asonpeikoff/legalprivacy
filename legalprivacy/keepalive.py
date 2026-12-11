@@ -39,6 +39,7 @@ TOR_RETEST_AFTER_RESTART = core.RETEST_RESTART    # seconds before the test page
 TICK_SECONDS = 5
 PAUSE_SECONDS = 3                 # how long Stop and Pause last
 BACKOFF_FIRST, BACKOFF_MAX = core.BACKOFF_FIRST, core.BACKOFF_MAX
+SWAP_SETTLE = 150.0               # a Tor the ladder just restarted is left this long before a bridge switch
 SWAP_EVERY = 240.0                # while no onion page loads past the alarm time, the bridge type is switched this often (seconds)
 ALARM_AFTER = 15                  # seconds down before the alarm goes off (a normal restart takes a few)
 
@@ -282,7 +283,9 @@ class KeepAlive:
                 self.ctl.log.info("tor", "The automatic Tor check still did not load: trying again in about a minute.")
         busy = self._lad_probe is not None
         if (not busy and idle >= self._lad_t["alarm"] - 30 and getattr(tm, "state", "") == "ready"
-                and wall - self._lad_swap_at >= SWAP_EVERY * core.scale(self._swap_u)):
+                and wall - self._lad_swap_at >= SWAP_EVERY * core.scale(self._swap_u)
+                and wall - self._lad_restart_at >= SWAP_SETTLE):
+            # (never on top of a restart or reset the ladder just made: that Tor gets its test page first)
             # From just before the alarm until a page loads: do what a person does by hand (stop Tor, change the type
             # of bridges while it is down, start it). Repeated every few minutes, each time a different type, not once.
             self._lad_swap_at = wall
@@ -312,6 +315,7 @@ class KeepAlive:
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes and a restart did not help: "
                                      "deleting Tor's saved state and trying the next way of connecting.")
             self._tor_fix(3)
+            self._lad_swap_at = wall                       # the bridge switch waits its turn after this fix
             self._lad_probe_at = now + self._lad_t["retest_restart"]
             did = "tor"
         elif action == "restart":
