@@ -255,6 +255,17 @@ visits (section 3b) are part of the same extension.
 
 - The app runs its own private Tor (installs the official bundle by itself), with **obfs4 bridges** by default and an
   automatic fallback to bridges. Bridges switched on automatically last for that run; your saved choice never changes.
+- **Dead bridges are dropped and replaced.** Where bridges come from: the built-in ones ship in the official Tor bundle
+  (kept current by its daily update); "Get bridges that work here" asks bridges.torproject.org. Every bridge the
+  service offers is **tested before it is saved** (obfs4 and plain bridges must accept a connection; a webtunnel
+  bridge must pass the same certificate check its helper program makes; Snowflake and meek are tested by Tor), and
+  where and when they came from is recorded and shown on the Tor tab ("Bridges from"). While Tor runs, its log is
+  read for a bridge that fails: a certificate that does not check out (for example one that expired) marks it dead at
+  once, a bridge Tor cannot reach three times in ten minutes too. A dead bridge is said once, in plain words, its
+  repeats are kept out of the log, and it is left out of every later start (7 days for a certificate, a day for an
+  unreachable bridge); the Tor tab lists them ("Bridges left out"). Bridges from the service are fetched again after
+  7 days (at the next start, never by restarting a Tor that works) and at once when every saved bridge is dead; ones
+  you typed yourself are kept. Needs "If Tor gets stuck, try other ways by itself" (on by default).
 - **Use a real Tor browser** (off): onion visits run in the real Tor Browser through the app's Tor (scrolling and
   reading like a person; opens a window). Off: onion pages are fetched over Tor with Tor Browser's headers.
 - **Relay** (on): a public middle relay that starts with the app; never an exit.
@@ -267,13 +278,16 @@ visits (section 3b) are part of the same extension.
   so the check is opt-in only. **"Show Tor exit IP"** (Tor tab, web and desktop app) runs that one request once,
   at your request, and does not switch the check on. Test Tor loads a random built-in onion site each time (no page
   of its own that marks the app), or one you pick from the list next to it, with Tor Browser's headers and a fresh
-  login of its own; it is listed in Requests. It does not clear the Tor alarm: it proves Tor works, not that the
-  noise's onion visits do. When it works while the noise's onion visits fail, the Tor lane gets a fresh start.
+  login of its own; it is listed in Requests. An onion page that loads proves Tor is usable, so it also ends a Tor
+  alarm. When it works while the noise's onion visits fail, the Tor lane gets a fresh start.
 - **Tor ladder** (keep-alive): Tor up but no onion page loads → an automatic check with one random onion page (from
-  about 5 min), a new identity (~8), a Tor restart (~11), deleting Tor's state and the next way of connecting
-  (~13), the alarm (~15), then round again; every time is drawn per episode. Tor restarting is a wait, never the end
-  of an episode, and a restart of the noise (settings, Max traffic) keeps the ladder's clock: only a real onion
-  visit ends the alarm. Every fix also gives the Tor lane a fresh start (new hidden browser, new logins). A new
+  about 5 min). **If it loads, Tor works and the episode ends there**: a working Tor is never given a new identity,
+  restarted, wiped or switched to other bridges, and no alarm is shown, however long the noise's own onion visits
+  are not due (only its Tor lane gets a fresh start if its own visits were failing). If the check fails: a new
+  identity (~8), a Tor restart (~11), deleting Tor's state and the next way of connecting (~13), the alarm (~15),
+  then round again; every time is drawn per episode. Tor restarting is a wait, never the end of an episode, and a
+  restart of the noise (settings, Max traffic) keeps the ladder's clock: any onion page that loads through Tor (the
+  noise's, the check's, or Test Tor's) ends the alarm. Every fix also gives the Tor lane a fresh start (new hidden browser, new logins). A new
   identity is never skipped: with a Tor Browser window open on the app's Tor, the noise gets new logins and a new
   hidden browser instead of Tor's NEWNYM signal, and that window's tabs keep their circuits.
 

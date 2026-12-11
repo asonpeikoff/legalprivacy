@@ -26,13 +26,14 @@ import threading
 import time
 import urllib.request
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .config import BANNED_RELAYS, valid_bridge_line
 from .events import EventLog
 from .paths import tor_dir
 from . import core_logic as core
 from . import tordns
+from .bridgehealth import BridgeHealth
 from .torcontrol import TorControl, TorControlError, split_hostport
 
 DIST_BASE = "https://dist.torproject.org/torbrowser/"
@@ -275,6 +276,19 @@ class TorManager:
         self._stop_evt = threading.Event()
         self._last_ports: tuple[int, int] | None = None   # SOCKS and control ports of the last managed launch
         self._post_ready_issues = 0  # count of post-ready proxy/handshake warnings from Tor's log
+        self._health: BridgeHealth | None = None
+        self.on_bridges_dead: Callable[[str], None] | None = None   # the controller fetches fresh bridges then
+
+    @property
+    def health(self) -> BridgeHealth:
+        """Dead bridges and where the saved bridges came from (see bridgehealth.py). Kept next to Tor's data."""
+        if self._health is None:
+            try:
+                path: Path | None = tor_dir() / "bridge_health.json"
+            except OSError:
+                path = None
+            self._health = BridgeHealth(path)
+        return self._health
 
     # -- public API (all non-blocking) -------------------------------------
     @property
@@ -419,6 +433,7 @@ class TorManager:
             "control": self.control_addr, "bridges": len(self.effective_bridges()),
             "bridge_mode": self.bridge_mode, "builtin": {k: len(v) for k, v in self.builtin_bridges().items()},
             "bridge_in_use": self.bridge_in_use, "bridge_label": self.bridge_label(),
+            "bridges_dead": self.health.dead_list(), "bridges_source": self.health.source_label(),
             "install_progress": self.install_progress,
             "dns": self.dns_info(), "shared_browser": bool(self.share_browser and self.user_socks_port and self.browser_open()),
             "supported_platform": platform_key() is not None,
@@ -699,6 +714,13 @@ class TorManager:
         good = [b for b in lines if valid_bridge_line(b)]          # one line each, never a setting
         if log and len(good) != len(lines):
             self.log.warn("tor", "Ignored bridge line(s) that were not in the usual bridge format.")
+        alive = self.health.alive(good)                            # a bridge found dead (expired certificate...) is left out
+        if log and len(alive) != len(good):
+            dead = [d for d in self.health.dead_list()]
+            self.log.warn("tor", f"Left out {len(good) - len(alive)} bridge(s) that stopped working ("
+                                 + "; ".join(f"{d['bridge']}: {d['reason']}" for d in dead[:3])
+                                 + f"); {len(alive)} left.")
+        good = alive
         _excl, countries, nets, fps = self.avoid_list()
         geo = self._bundle_data() / "geoip"
         out, dropped = [], []
@@ -881,6 +903,8 @@ class TorManager:
                     self.log.warn("tor", line + "  (A bridge is on the avoid list, so Tor skips it. Further repeats of this "
                                                 "line are hidden; the app moves on to other bridges if none can be used.)")
                 continue                         # Tor repeats it every second for as long as it runs: once is enough
+            if self._bridge_line_seen(line):
+                continue                         # a dead bridge's repeats: said once, with what was done about it
             line = _name_transport_only(line, self.bridge_mode)
             level = "warn" if "[warn]" in line else "error" if "[err]" in line else "info"
             if "[debug]" in line or "[info]" in line:
@@ -897,6 +921,42 @@ class TorManager:
         if not self._stop_evt.is_set() and self.state != "stopped":
             self._fail(f"Tor exited unexpectedly (code {code}). See the log for details.")
             self._recover(f"Tor exited with code {code}")
+
+    def _bridge_line_seen(self, line: str) -> bool:
+        """Read one Tor log line for a bridge that stopped working. When one did, say so once (in plain words, with what
+        is done about it) and leave the bridge out from now on. Returns True for a line that is only a repeat about a
+        bridge already known to be dead, so it is kept out of the log."""
+        bridges = self.effective_bridges()
+        if not bridges or not ("Managed proxy" in line or "Proxy Client" in line or "OR connection" in line):
+            return False
+        try:
+            hit = self.health.feed(line, bridges)
+        except Exception as exc:                  # never let this stop Tor's log from being read
+            self.log.debug("tor", f"Bridge check error: {exc!r}")
+            return False
+        if not hit:
+            return False
+        _bline, rec, new = hit
+        if not new:
+            return True
+        alive = self.health.alive(bridges)
+        self.log.add("debug", "tor", line)
+        self.log.warn("tor", f"The {rec['bridge']} has stopped working: {rec['reason']}. It is left out from now on; "
+                             f"{len(alive)} other bridge(s) of this kind are still in use.")
+        if not alive:
+            self._all_bridges_dead()
+        return True
+
+    def _all_bridges_dead(self) -> None:
+        mode = self.bridge_mode
+        self.log.warn("tor", f"Every one of the {'saved' if mode == 'custom' else mode} bridges has stopped working.")
+        if mode == "custom" and self.on_bridges_dead is not None:
+            try:
+                self.on_bridges_dead("every saved bridge stopped working")
+            except Exception as exc:
+                self.log.warn("tor", f"Could not fetch fresh bridges: {exc}")
+        if self.state != "ready" and self.mode == "managed":
+            self._recover(f"every {mode} bridge stopped working", self.started_at)
 
     # -- monitor -----------------------------------------------------------
     def _start_monitor(self) -> None:
