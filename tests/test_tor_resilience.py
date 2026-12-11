@@ -372,4 +372,5 @@ def test_the_tor_check_tries_duckduckgo_and_the_tor_project_first():
     from legalprivacy.controller import Controller
     c = Controller.__new__(Controller)
     for _ in range(5):
-        assert {n for n, _u in Controller._probe_sites(c)[:2]} == {"DuckDuckGo", "Tor Project"}
+        top = Controller._probe_sites(c)[:4]
+        assert {n for n, _u in top} == set(Controller._PROBE_FIRST) and all(u.startswith("http://") for _n, u in top)
