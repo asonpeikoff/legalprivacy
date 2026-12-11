@@ -2475,9 +2475,11 @@ class Controller:
             self.log.info("tor", f"Tor check ({why}): {name} did not load ({err or status}).")
         return False
 
+    _PROBE_FIRST = ("DuckDuckGo", "Tor Project")      # famously reliable onion sites
+
     def _probe_sites(self) -> list[tuple[str, str]]:
-        """Built-in onion sites for a check, in a random order: plain http only (the check is not a browser, so it
-        should not show a TLS handshake of its own), none that the noise is resting because it kept failing."""
+        """Built-in onion sites for a check: DuckDuckGo and the Tor Project (the most reliable) first in random order,
+        then the other plain-http ones (none that the noise is resting because it kept failing)."""
         r = getattr(self, "runner", None)
         try:
             dead = r._dead_sites() if r is not None else {}
@@ -2486,8 +2488,13 @@ class Controller:
         now = time.time()
         import urllib.parse as up
         out = [(n, u) for n, u in BUILTIN_ONION_SEEDS
-               if u.startswith("http://") and dead.get(up.urlparse(u).hostname or "", (0, 0.0))[1] <= now]
+               if u.startswith("http://") and dead.get(up.urlparse(u).hostname or "", (0, 0.0))[1] <= now
+               and n not in self._PROBE_FIRST]
         random.shuffle(out)
+        # The sites with the best uptime go first, so a check that fails means Tor, not a small site being down.
+        first = [(n, u) for n, u in BUILTIN_ONION_SEEDS if n in self._PROBE_FIRST]
+        random.shuffle(first)
+        out = first + out
         return out or [("Tor Project", "http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/")]
 
     def _probe_one(self, tm, url: str) -> tuple[bool, int | None, int, str | None]:

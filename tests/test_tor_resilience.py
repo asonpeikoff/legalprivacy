@@ -366,3 +366,10 @@ def test_change_bridge_type_picks_a_different_way(tmp_path, monkeypatch):
     monkeypatch.setattr(tm, "ladder", lambda: ["off"])
     tm.bridge_mode = "off"
     assert tm.change_bridge_type() == "off"
+
+
+def test_the_tor_check_tries_duckduckgo_and_the_tor_project_first():
+    from legalprivacy.controller import Controller
+    c = Controller.__new__(Controller)
+    for _ in range(5):
+        assert {n for n, _u in Controller._probe_sites(c)[:2]} == {"DuckDuckGo", "Tor Project"}
