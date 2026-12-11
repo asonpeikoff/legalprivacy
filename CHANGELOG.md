@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Tor no longer sets off the alarm while it works, and dead bridges are dropped.**
+  - **What was wrong with the alarm.** The keep-alive check loaded an onion page through Tor and it worked, but by a
+    Dec 4 rule a check did not count: only an onion visit by the noise did. Onion visits are spread through the hour,
+    so in a quiet stretch the app went on to a new identity, a Tor restart, wiping Tor's state and switching bridges,
+    every 10 to 15 minutes, and then the alarm, over a Tor that was fine. Now a check that loads (or Test Tor) proves
+    Tor is usable: the episode ends there, nothing is restarted and no alarm is shown. The alarm still fires when the
+    checks fail too, for about 15 minutes.
+  - **What was wrong with the bridges.** "Get bridges that work here" saved whatever bridges.torproject.org handed out,
+    untested and undated, and nothing ever checked them again. One, a webtunnel bridge, stopped working on Nov 13 when
+    its operator's TLS certificate expired; Tor was still given it at every start, and its helper logged "certificate
+    has expired" in red each time. Now fetched bridges are tested before they are saved, their source and date are
+    recorded, a bridge Tor's log shows to be dead is said once and left out, service bridges are fetched again after 7
+    days or when all are dead, and the Tor tab shows where the bridges came from and which were left out.
+
 - **Lessons from TrackMeNot's questions.** Daniel Howe (TrackMeNot, AdNauseam) asked what legalPrivacy defends against,
   how its queries and engines are chosen, and whether its browsers are safe and believable. Each question pointed at a
   gap, and these close them:

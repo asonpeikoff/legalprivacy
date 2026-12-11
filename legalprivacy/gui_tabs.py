@@ -1284,7 +1284,11 @@ class TorTab(Tab):
         self.bar["value"] = (t.get("install_progress") or 0) * 100 if state == "installing" else (100 if state == "ready" else pct)
         self.sum_var.set((t.get("error") or ("Downloading and verifying the official Tor bundle…" if state == "installing"
                                               else t.get("bootstrap_summary") or "")) + (f"  ⚠ {t['hint']}" if t.get("hint") else ""))
-        kvs = [("Mode", f"{t.get('anon_os')} gateway" if t.get("anon_os") else t.get("mode")), ("Bridge", t.get("bridge_label") or "—"), ("Version", t.get("version") or "—"),
+        kvs = [("Mode", f"{t.get('anon_os')} gateway" if t.get("anon_os") else t.get("mode")), ("Bridge", t.get("bridge_label") or "—"),
+               *([("Bridges from", t["bridges_source"])] if t.get("bridges_source") else []),
+               *([("Bridges left out", "; ".join(f"{d['bridge']}: {d['reason']}" for d in t["bridges_dead"]))]
+                 if t.get("bridges_dead") else []),
+               ("Version", t.get("version") or "—"),
                ("SOCKS", t.get("socks") or "—"),
                ("Control", t.get("control") or "—"), ("PID", t.get("pid") or "—"),
                ("Uptime", L.fmt_uptime(t.get("uptime"))), ("Downloaded", L.fmt_bytes(t.get("read"))),

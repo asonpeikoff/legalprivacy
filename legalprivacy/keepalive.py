@@ -7,8 +7,10 @@
   * it is STUCK (the main loop has not moved for twenty minutes) or SILENT (nothing sent for half an hour while some is
     due this hour, or for an hour and a half at all): it is stopped and started;
   * TOR went down (crashed, or failed to start) while onion noise is on: Tor is started again, again with a growing wait.
-  * TOR is up but no onion page has loaded: after 5 minutes a test page is loaded at once, after 8 a new identity, after 11 Tor is
-    restarted, after 13 its saved state is deleted and the next way of connecting is tried, and at 15 minutes the alarm goes off (the restarts go on every 10 minutes until a page loads);
+  * TOR is up but no onion page has loaded: after 5 minutes a test page is loaded at once. If it loads, Tor works and that is
+    the end of it (only the noise's Tor lane gets a fresh start if its own visits were failing). If it does not, after 8 a
+    new identity, after 11 Tor is restarted, after 13 its saved state is deleted and the next way of connecting is tried,
+    and at 15 minutes the alarm goes off (the restarts go on every 10 minutes until a page loads);
 
 While the noise is down when it should not be, `alarm()` says why; both windows then flash red and whine until it is back.
 After the computer wakes from sleep the stuck and silent checks wait two minutes first, so a lid that was closed overnight
@@ -75,6 +77,7 @@ class KeepAlive:
         self._healthy_since: float | None = None
         self.ip_exposed: dict | None = None         # {"since", "ip"} while Tor traffic leaves from your real address
         self._ip_next, self._ip_busy = 0.0, False
+        self._bridge_next = 0.0
 
     @staticmethod
     def enabled() -> bool:
@@ -169,6 +172,21 @@ class KeepAlive:
         finally:
             self._ip_busy = False
 
+    def _bridge_watch(self, now: float) -> None:
+        """Once an hour: saved bridges that are all dead, or that came from the bridge service over a week ago, are
+        replaced with fresh, tested ones (Controller.refresh_bridges_if_stale; it does nothing when they are fine)."""
+        fn = getattr(self.ctl, "refresh_bridges_if_stale", None)
+        if fn is None or now < self._bridge_next:
+            return
+        self._bridge_next = now + 3600
+        threading.Thread(target=lambda: self._quiet(fn), daemon=True, name="tor-bridges").start()
+
+    def _quiet(self, fn) -> None:
+        try:
+            fn()
+        except Exception as exc:
+            self.ctl.log.warn("tor", f"Could not check the saved bridges: {exc}")
+
     @staticmethod
     def _last_sent(r) -> float:
         last = max([getattr(ln, "last_hit_ts", None) or 0.0 for ln in getattr(r, "lanes", [])] + [0.0])
@@ -213,8 +231,9 @@ class KeepAlive:
     def _tor_check(self, r, now: float) -> str | None:
         """The Tor ladder: Tor is up, no onion page loads. From the noise's last onion page: ~5 min an automatic check;
         ~8 a new identity; ~11 a restart; ~13 delete Tor's state, next way; ~15 the alarm; then round again (times drawn
-        per episode). Only an onion page the noise loads ends the episode: a check that loads proves Tor works, no more,
-        and a Tor restart is a wait, not an end. Never stops the noise."""
+        per episode). Any onion page that loads through Tor ends the episode, the noise's own or a check's (the check
+        proves Tor is usable, and a usable Tor is never restarted). A Tor restart is a wait, not an end. Never stops
+        the noise."""
         wall = self.wall()
         lane = next((ln for ln in r.lanes if ln.name == "tor"), None)
         tm = getattr(self.ctl, "tor", None)
@@ -237,8 +256,12 @@ class KeepAlive:
         just_back = self._expected_since is None        # Tor has just become usable (a (re)connect)
         if just_back:
             self._expected_since = wall
-        ok_at = float(getattr(r, "last_onion_ok", 0.0) or 0.0)
-        if ok_at > self._lad_last_ok:                     # a real page loaded since: all clear
+        # Tor is usable when an onion page loaded through it: one the noise visited, or the ladder's own test page. A
+        # test page that loads proves Tor works, so it ends the episode too: before this, a working Tor (test page
+        # loaded, onion visits just not due yet) was still given a new identity, restarted, wiped and switched to other
+        # bridges every 10-15 minutes, and the alarm went off over a Tor that was fine.
+        ok_at = max(float(getattr(r, "last_onion_ok", 0.0) or 0.0), self._last_probe_ok)
+        if ok_at > self._lad_last_ok:                     # a page loaded since: all clear
             self._lad_last_ok = ok_at
             self._lad_reset(loaded=True)
         since = float(getattr(r, "tor_since", None) or getattr(r, "started_at", 0.0) or 0.0)   # kept across restarts
@@ -248,7 +271,7 @@ class KeepAlive:
             # Tor just (re)connected and no onion page has loaded in the last minute: check one onion page soon,
             # instead of waiting up to 5 minutes for the ladder's first step. Soon, not at once: a fetch seconds
             # after every Tor connect would be a timing pattern of its own, so the wait is drawn (15-120 s). The
-            # check proves Tor works; only a real onion visit by the noise ends an alarm.
+            # check proves Tor works, and that ends the episode.
             wait = 15.0 + 105.0 * self._draw_u()
             self._lad_probe_at = now + wait
             self.ctl.log.info("tor", f"Tor connected: an automatic check with one onion page follows in about "
@@ -258,19 +281,24 @@ class KeepAlive:
         if probe is not None and probe["done"]:
             self._lad_probe = None
             if probe["ok"]:                               # the test page loaded: Tor itself works
-                # A probe is not a visit: it must not stamp last_onion_ok, reset the streak, or clear the
-                # alarm — it only proves Tor can reach its own test page. Until a real onion visit loads,
-                # the ladder keeps its place and the alarm stays, so a Tor lane that visits nothing is
-                # never reported as healthy by its own test page.
+                # The noise's own counters (last_onion_ok, its failure streak) are left alone: the check is not a
+                # visit. But Tor is usable, so the ladder starts over and no Tor alarm is shown: restarting or
+                # rewiring a Tor that works only breaks it. If the noise's own onion visits are what fail, its Tor
+                # lane is given a fresh start instead.
                 self._last_probe_ok = wall
-                self.ctl.log.info("tor", "Tor itself is working (the automatic check loaded), but no onion visit "
-                                  "by the noise has loaded yet: the alarm stays until one does.")
+                self._lad_last_ok = wall
+                self._lad_reset(loaded=True)
                 r = getattr(self.ctl, "runner", None)
-                if r is not None and getattr(r, "onion_streak", 0):   # Tor works, the lane's visits fail: the lane
-                    try:                                                # is what's stuck, so it gets a fresh start
+                streak = int(getattr(r, "onion_streak", 0) or 0) if r is not None else 0
+                if streak:                                # Tor works, the lane's visits fail: the lane is what's stuck
+                    self.ctl.log.warn("tor", f"Tor works (the automatic check loaded), but the noise's last {streak} "
+                                             "onion visit(s) failed: giving its Tor lane a fresh start.")
+                    try:
                         self.ctl._reset_tor_lanes()
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        self.ctl.log.warn("tor", f"Could not give the Tor lane a fresh start: {exc}")
+                else:
+                    self.ctl.log.info("tor", "Tor works: the automatic check loaded an onion page.")
                 return "tor"
             if self._lad_step >= 3 and self._lad_probe_at is None:
                 # The post-restart test page failed: before this fix nothing was scheduled next, so the ladder
@@ -337,7 +365,7 @@ class KeepAlive:
         self._lad_step, self._lad_probe_at = 0, None
         self._lad_swapped = False
         if loaded and self._tor_alarm_since is not None:
-            self.ctl.log.info("tor", "A Tor page has loaded: the Tor alarm is off.")
+            self.ctl.log.info("tor", "An onion page has loaded through Tor: the Tor alarm is off.")
         self._tor_alarm_since = None
 
     def _tor_fix(self, level: int) -> None:
@@ -371,6 +399,7 @@ class KeepAlive:
         ctl, now = self.ctl, self.clock()
         gap, self._last_tick = now - self._last_tick, now
         self._ip_watch(now)
+        self._bridge_watch(now)
         if gap > 120:                                   # the computer was asleep: give the loop time to catch up
             self._grace_until = now + 120
             self._expected_since = None                 # the Tor clock starts afresh too: Tor was asleep, not broken

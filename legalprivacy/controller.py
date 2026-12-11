@@ -733,6 +733,7 @@ class Controller:
                                   exclude_nodes=cfg.exclude_nodes,
                                   share_browser=cfg.share_browser)
             self.tor.anon_os = aos
+            self.tor.on_bridges_dead = self._bridges_dead
         self.tor.geoban = bool(self.profile.extras.geoban)
         return self.tor
 
@@ -846,8 +847,11 @@ class Controller:
         plan.cfg = self.profile.dns
         return plan.report()
 
-    def get_bridges(self, country: str = "") -> dict:
-        """Ask the Tor Project's bridge service for bridges that work in a country; save them."""
+    def get_bridges(self, country: str = "", keep: list[str] | None = None, why: str = "") -> dict:
+        """Ask the Tor Project's bridge service for bridges that work in a country, TEST each one, and save the ones that
+        answer, with where and when they came from (see bridgehealth.py: a bridge the service still hands out can be
+        dead, as a webtunnel bridge whose certificate had expired was). keep: lines to keep after the new ones."""
+        from .bridgehealth import check_bridges, describe
         from .tormanager import bridge_refusal, fetch_bridges_for_country
         got = fetch_bridges_for_country(country)
         cc = (got.get("country") or "").upper() or "unknown"
@@ -855,27 +859,75 @@ class Controller:
         tm = self.tor_manager()
         _excl, countries, nets, fps = tm.avoid_list()
         geo = tm._bundle_data() / "geoip"
-        lines, dropped, types = [], 0, set()
+        offered, dropped = [], 0
         for s in got["sets"]:
             for ln in s["lines"]:
                 if valid_bridge_line(ln) and not bridge_refusal(ln, countries, nets, fps, geo):
-                    lines.append(ln)
-                    types.add(s["type"])
+                    offered.append((ln, s["type"]))
                 else:
                     dropped += 1
+        tested = check_bridges([ln for ln, _t in offered])
+        kind = dict(offered)
+        lines = [ln for ln, ok, _w in tested if ok is not False]
+        dead = [(ln, w) for ln, ok, w in tested if ok is False]
+        types = {kind[ln] for ln in lines}
+        for ln, w in dead:
+            self.log.warn("tor", f"bridges.torproject.org offered a bridge that does not work ({describe(ln)}: {w}); "
+                                 "not saved.")
         skipped = f" {dropped} more were left out because your avoid list rules them out." if dropped else ""
+        failed = f" {len(dead)} did not work when tested and were not saved." if dead else ""
         if not lines:
             return {"ok": False, "country": cc,
-                    "message": f"bridges.torproject.org had no usable bridges for {where}.{skipped} The automatic "
-                               "fallback (direct, then the built-in obfs4, Snowflake and meek) still runs; you can also "
-                               "request private bridges by email (bridges@torproject.org)."}
-        self.apply_config({"transports": {"tor": {"bridges": lines, "bridge_mode": "custom"}}})
+                    "message": f"bridges.torproject.org had no working bridges for {where}.{skipped}{failed} The "
+                               "automatic fallback (direct, then the built-in obfs4, Snowflake and meek) still runs; you "
+                               "can also request private bridges by email (bridges@torproject.org)."}
+        saved = lines + [k for k in (keep or []) if k not in lines]
+        source = "bridges.torproject.org" + ("" if got["source"] == "country" else " defaults")
+        self.apply_config({"transports": {"tor": {"bridges": saved, "bridge_mode": "custom"}}})
+        self.tor_manager().health.set_source(source, cc.lower() if cc != "UNKNOWN" else "", lines)
         note = ("" if got["source"] == "country" else
                 f" The service sees no blocking in {cc}, so these are its general default bridges.")
+        untested = sum(1 for _ln, ok, _w in tested if ok is None)
+        checked = (f" {len(lines) - untested} answered a test" + (f", {untested} (Snowflake/meek) are tested by Tor itself"
+                                                                    if untested else "") + ".")
         self.log.info("tor", f"Got {len(lines)} bridge(s) for {where} from bridges.torproject.org "
-                             f"({', '.join(sorted(types))}); saved as your bridges.{note}{skipped}")
+                             f"({', '.join(sorted(types))}){' because ' + why if why else ''}; saved as your bridges."
+                             f"{checked}{note}{skipped}{failed}")
         return {"ok": True, "count": len(lines), "types": sorted(types), "country": cc, "source": got["source"],
-                "message": f"Saved {len(lines)} bridge(s) for {where}: {', '.join(sorted(types))}.{note}{skipped}"}
+                "failed": len(dead),
+                "message": f"Saved {len(lines)} working bridge(s) for {where}: {', '.join(sorted(types))}.{note}"
+                           f"{skipped}{failed}"}
+
+    BRIDGE_CHECK_EVERY = 3600
+
+    def refresh_bridges_if_stale(self, why: str | None = None, now: float | None = None) -> dict | None:
+        """Fetch fresh bridges when the saved ones are dead, or came from the bridge service over a week ago. Only with
+        "try other ways by itself" on and only for a Tor this app runs; never more than once an hour. Bridges you typed
+        in yourself are kept (after the fresh ones): only bridges the service handed out are replaced."""
+        now = time.time() if now is None else now
+        t = self.tor
+        if t is None or getattr(t, "mode", "") != "managed" or not getattr(t, "bridge_auto", False) or not t.bridges:
+            return None
+        if now - getattr(self, "_bridges_checked_at", 0.0) < self.BRIDGE_CHECK_EVERY:
+            return None
+        reason = why or t.health.stale(t.bridges)
+        if not reason or (why is None and t.ready and t.health.alive(t.bridges) and t.bridge_mode == "custom"):
+            return None              # old but still carrying Tor: replaced at a later start, never by tearing down a working Tor
+        self._bridges_checked_at = now
+        keep = [] if t.health.from_service(t.bridges) else list(t.bridges)
+        try:
+            res = self.get_bridges(t.health.meta.get("country", ""), keep=keep, why=reason)
+        except Exception as exc:
+            self.log.warn("tor", f"Your bridges need replacing ({reason}), but bridges.torproject.org could not be "
+                                 f"reached: {exc}. The app falls back to the built-in bridges meanwhile and tries "
+                                 "again in an hour.")
+            return {"ok": False, "error": str(exc)}
+        if not res.get("ok"):
+            self.log.warn("tor", res.get("message", "No fresh bridges."))
+        return res
+
+    def _bridges_dead(self, why: str) -> None:
+        threading.Thread(target=self.refresh_bridges_if_stale, args=(why,), daemon=True, name="tor-bridges").start()
 
     def _tor_exit_check(self, tm) -> dict:
         """One clearnet request through a Tor exit, to check.torproject.org, and nothing else. An exit relay sees
@@ -914,9 +966,9 @@ class Controller:
         """User-initiated check: does an onion site load through Tor? Onion-only by default — proving Tor works
         for this app needs no clearnet request at all, because the noise never uses a Tor exit. The exit check
         (one clearnet request to check.torproject.org through an exit) runs only when opted in
-        (Settings → Tor exit check) or when `check_exit` is passed True. It does NOT clear the Tor alarm: it proves
-        Tor works, not that the noise's onion visits do, and only a real onion visit by the noise ends the alarm. When
-        it works while the alarm is on, the Tor lane is given a fresh start, since then the lane is what is stuck."""
+        (Settings → Tor exit check) or when `check_exit` is passed True. An onion page that loads proves Tor is usable,
+        so it ends a Tor alarm (the keep-alive watchdog counts it like its own automatic check). When it works while the
+        noise's own onion visits keep failing, the Tor lane is given a fresh start, since then the lane is what is stuck."""
         tm = self.tor_manager()
         self.tor_test = {"running": True, "ts": time.time()}
         want_exit = self.app.get("tor_exit_check", False) if check_exit is None else bool(check_exit)
@@ -939,6 +991,10 @@ class Controller:
             if err:
                 res["onion"]["error"] = explain_tor_error(err, tm.socks_addr)
             self._list_check(url, ok1, status, ms, err, "Test Tor")
+            if ok1:
+                ka = getattr(self, "_keepalive", None)
+                if ka is not None:
+                    ka._last_probe_ok = time.time()          # Tor is usable: the watchdog's next tick ends any Tor alarm
             if ok1 and self.runner is not None and getattr(self.runner, "onion_streak", 0):
                 self._reset_tor_lanes()      # Tor works but the noise's onion visits fail: the lane is what's stuck
             ok = res["onion"].get("ok") and (not want_exit or res.get("exit", {}).get("ok"))
