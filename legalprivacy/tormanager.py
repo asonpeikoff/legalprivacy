@@ -935,9 +935,16 @@ class TorManager:
             self.log.debug("tor", f"Bridge check error: {exc!r}")
             return False
         if not hit:
+            if any(k in line for k in ("Proxy Client: unable", "unable to connect OR connection")):
+                # One try at one bridge that did not answer. Harmless while Tor has other bridges that work: it tries
+                # them in turn. Kept for the Details level only; a bridge that keeps failing is named once (below),
+                # and if every bridge fails the app says so and moves on.
+                self.log.add("debug", "tor", line)
+                return True
             return False
         _bline, rec, new = hit
         if not new:
+            self.log.add("debug", "tor", line)
             return True
         alive = self.health.alive(bridges)
         self.log.add("debug", "tor", line)

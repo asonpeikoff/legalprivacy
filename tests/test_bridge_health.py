@@ -222,3 +222,19 @@ def test_bridges_are_named_plainly(line, expect):
 def test_several_bridges_are_tested_side_by_side():
     out = check_bridges([DEAD, GOOD], tester=lambda ln: (ln == GOOD, "x"))
     assert [ok for _ln, ok, _w in out] == [False, True]
+
+
+def test_each_failed_try_at_a_bridge_is_kept_out_of_the_warnings(bundle):  # noqa: F811
+    """'Proxy Client: unable to connect … general SOCKS server failure' is one try at one bridge; Tor tries the others.
+    Those lines stay at the Details (debug) level; only a bridge that keeps failing gets one plain warning."""
+    other = f"obfs4 212.83.43.95:443 {'C' * 40} cert=abc iat-mode=0"
+    tm = _tm(bundle, bridges=[DEAD, other], bridge_mode="custom", exclude_nodes=[])
+    tm.state = "ready"
+    unknown = ("Dec 11 01:00:00.000 [warn] Proxy Client: unable to connect OR connection (handshaking (proxy)) with "
+               f"198.51.100.7:443 ID=<none> RSA_ID={'A' * 40} (\"general SOCKS server failure\")")
+    for ln in [unknown] * 20 + [ASON_LOG[4]] * 3:
+        tm._bridge_line_seen(ln)
+    warns = [e["message"] for e in tm.log.since(0, "warn")]
+    assert not any("Proxy Client" in m for m in warns)
+    assert sum("stopped working" in m for m in warns) == 1
+    assert sum("Proxy Client" in e["message"] for e in tm.log.since(0, "debug")) == 23

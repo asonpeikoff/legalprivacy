@@ -943,6 +943,14 @@ class Controller:
         except Exception as exc:
             return {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
 
+    def _tor_usable(self, why: str) -> None:
+        ka = getattr(self, "_keepalive", None)
+        if ka is not None:
+            try:
+                ka.tor_usable(why)
+            except Exception as exc:
+                self.log.warn("tor", f"Could not clear the Tor alarm: {exc}")
+
     def tor_exit_check(self) -> dict:
         """User-initiated, one-off: show the Tor exit IP. One request to check.torproject.org through Tor, at the
         user's explicit request — this is the only way the exit address is ever shown, and it does not turn the
@@ -953,6 +961,8 @@ class Controller:
         else:
             res = self._tor_exit_check(tm)
         res = {**res, "ts": time.time()}
+        if res.get("ok"):
+            self._tor_usable("the Tor exit check")
         self.tor_exit = res
         cur = getattr(self, "tor_test", None) or {}
         if not cur.get("running"):
@@ -992,9 +1002,7 @@ class Controller:
                 res["onion"]["error"] = explain_tor_error(err, tm.socks_addr)
             self._list_check(url, ok1, status, ms, err, "Test Tor")
             if ok1:
-                ka = getattr(self, "_keepalive", None)
-                if ka is not None:
-                    ka._last_probe_ok = time.time()          # Tor is usable: the watchdog's next tick ends any Tor alarm
+                self._tor_usable("Test Tor")                 # Tor is usable: any Tor alarm ends now
             if ok1 and self.runner is not None and getattr(self.runner, "onion_streak", 0):
                 self._reset_tor_lanes()      # Tor works but the noise's onion visits fail: the lane is what's stuck
             ok = res["onion"].get("ok") and (not want_exit or res.get("exit", {}).get("ok"))

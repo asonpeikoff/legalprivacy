@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Test Tor ends the Tor alarm at once.** A Test Tor, automatic check or exit check that loads through Tor now clears
+  the alarm the moment it loads, instead of waiting for the watchdog (which skipped that step while the noise's Tor
+  lane was between visits). Tor's "Proxy Client: unable to connect … general SOCKS server failure" lines, one per failed
+  try at one bridge, moved to the Debug level; a bridge that keeps failing is named once as a warning.
+
 - **Tor no longer sets off the alarm while it works, and dead bridges are dropped.**
   - **What was wrong with the alarm.** The keep-alive check loaded an onion page through Tor and it worked, but by a
     Dec 4 rule a check did not count: only an onion visit by the noise did. Onion visits are spread through the hour,

@@ -462,3 +462,15 @@ def test_the_bridge_type_is_changed_once_just_before_the_alarm_not_at_the_start_
     assert len(swaps) == 1                                          # done once, not on every tick
     advance(60)
     assert len(swaps) == 1
+
+
+def test_test_tor_or_any_check_that_loads_ends_the_alarm_at_once_even_while_the_lane_waits():
+    """Dec 11, second report: Test Tor and the automatic check both got HTTP 200 three times, a minute apart, and the
+    alarm stayed on. A page that loads through Tor ends the alarm the moment it loads, not at some later tick."""
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=False)
+    advance(16 * 60)
+    assert (ka.alarm() or {}).get("kind") == "tor"
+    ka.tor_usable("Test Tor")
+    assert ka.alarm() is None                                       # at once, no tick needed
+    advance(3 * 60)
+    assert ka.alarm() is None

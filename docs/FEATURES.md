@@ -263,7 +263,10 @@ visits (section 3b) are part of the same extension.
   read for a bridge that fails: a certificate that does not check out (for example one that expired) marks it dead at
   once, a bridge Tor cannot reach three times in ten minutes too. A dead bridge is said once, in plain words, its
   repeats are kept out of the log, and it is left out of every later start (7 days for a certificate, a day for an
-  unreachable bridge); the Tor tab lists them ("Bridges left out"). Bridges from the service are fetched again after
+  unreachable bridge); the Tor tab lists them ("Bridges left out"). Tor's own line for each failed try at a bridge
+  ("Proxy Client: unable to connect … general SOCKS server failure") is kept at the Debug level: it is one try at
+  one bridge, and Tor goes on to the others. What matters shows as a warning: a bridge named as stopped working, and
+  "Every one of the … bridges has stopped working" (the app then tries the next way of connecting). Bridges from the service are fetched again after
   7 days (at the next start, never by restarting a Tor that works) and at once when every saved bridge is dead; ones
   you typed yourself are kept. Needs "If Tor gets stuck, try other ways by itself" (on by default).
 - **Use a real Tor browser** (off): onion visits run in the real Tor Browser through the app's Tor (scrolling and
@@ -278,8 +281,8 @@ visits (section 3b) are part of the same extension.
   so the check is opt-in only. **"Show Tor exit IP"** (Tor tab, web and desktop app) runs that one request once,
   at your request, and does not switch the check on. Test Tor loads a random built-in onion site each time (no page
   of its own that marks the app), or one you pick from the list next to it, with Tor Browser's headers and a fresh
-  login of its own; it is listed in Requests. An onion page that loads proves Tor is usable, so it also ends a Tor
-  alarm. When it works while the noise's onion visits fail, the Tor lane gets a fresh start.
+  login of its own; it is listed in Requests. An onion page that loads proves Tor is usable, so it ends a Tor alarm
+  at once (so does the automatic check, and the exit check when it shows a Tor exit). When it works while the noise's onion visits fail, the Tor lane gets a fresh start.
 - **Tor ladder** (keep-alive): Tor up but no onion page loads → an automatic check with one random onion page (from
   about 5 min). **If it loads, Tor works and the episode ends there**: a working Tor is never given a new identity,
   restarted, wiped or switched to other bridges, and no alarm is shown, however long the noise's own onion visits
