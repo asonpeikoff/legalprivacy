@@ -1596,7 +1596,7 @@ $('#nudgeRows').onclick=async e=>{const b=e.target.closest('button[data-n]');if(
   catch(err){toast(err.message||'Could not nudge the mix',true)}
   finally{nudging=false;renderNudge()}};
 function render(){
-  try{const ta=$('#torAlert'),al=S&&S.tor&&S.tor.alert;if(ta){ta.hidden=!al;ta.innerHTML=al?'<b>⚠ Tor problem.</b> '+esc(al):''}}catch(e){}
+  try{const ta=$('#torAlert'),al=S&&S.tor&&S.tor.alert;if(ta){ta.hidden=!al;ta.innerHTML=al?'<b>Tor problem.</b> '+esc(al)+' <span aria-hidden="true" style="float:right">⚠</span>':''}}catch(e){}
   try{const sp=(S&&S.spray)||{};const el=$('#sprayStat');if(el)el.textContent=sp.on?(sp.sent?`${sp.sent.toLocaleString()} lookups sent so far (${sp.per_second}/s on average, ${sp.answered.toLocaleString()} answered, ${sp.domains.toLocaleString()} domains${sp.slowed<1?', slowed to '+Math.round(sp.slowed*100)+'%':''})`:'waiting for the noise to run…'):''}catch(e){}
   const s=S; if(!s)return;
   try{renderAlarm(s)}catch(e){}
