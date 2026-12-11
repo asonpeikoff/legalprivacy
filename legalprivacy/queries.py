@@ -98,6 +98,9 @@ class QuerySource:
         self.interest_share = 0.0
         self.narrative_share = 0.55        # how often a search starts a run of related searches
         self._threads: dict[int, deque[tuple[str, str]]] = {}
+        self.last_follow = False           # the last query continued a run (follow-up or narrowing): same engine
+        self.cover = None                  # CoverTopics (optional: topics to hide among their neighbours)
+        self.cover_share = 0.0
 
     def _pools(self) -> dict[str, list[str]]:
         st = self.store
@@ -120,7 +123,7 @@ class QuerySource:
         return pools
 
     def next(self, identity=None) -> tuple[str, str]:
-        """Return (query, origin). origin ∈ live|dataset|builtin|words|refine."""
+        """Return (query, origin). origin ∈ live|dataset|builtin|words|refine|interest|cover."""
         ident = getattr(identity, "id", None)
         last = self._last.pop(ident, None)            # refine at most once per base query
         prev, prev_origin = last if last else (None, None)
@@ -134,6 +137,11 @@ class QuerySource:
             q = f"{prev} {self.rng.choice(REFINERS[prev_origin])}"     # a person narrows the previous search
             if safe_query(q) and q not in self._recent:
                 return self._finish(ident, q, "refine")
+        if self.cover and self.rng.random() < self.cover_share:
+            for _ in range(4):               # a search about a cover topic or its neighbours (see cover.py)
+                q = self.cover.query()
+                if q and safe_query(q) and q.lower() not in self._recent:
+                    return self._finish(ident, q, "cover")
         if self.interests is not None and self.rng.random() < self.interest_share:
             for _ in range(4):
                 q = self.interests.query()
@@ -167,6 +175,7 @@ class QuerySource:
 
     def _finish(self, ident, q: str, origin: str, follow: bool = False) -> tuple[str, str]:
         q = re.sub(r"\s+", " ", q).strip()
+        self.last_follow = follow or origin == "refine"
         if q.endswith("?") and self.rng.random() < 0.7:   # most people don't type the question mark
             q = q[:-1].rstrip()
         if self.rng.random() < 0.85:

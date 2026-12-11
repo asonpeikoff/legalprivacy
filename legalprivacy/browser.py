@@ -250,6 +250,14 @@ class PlaywrightActuator:
         return bool(self._stop and self._stop.is_set())
 
 
+def host_listed(host: str, hosts) -> bool:
+    """True when the host, or a domain it belongs to, is on the list (a set of lower-case names)."""
+    if not hosts or not host:
+        return False
+    parts = host.lower().strip(".").split(".")
+    return any(".".join(parts[i:]) in hosts for i in range(len(parts) - 1))
+
+
 def _site(host: str) -> str:
     """The site a host belongs to: news.example.co.uk -> example.co.uk, www.google.com -> google.com."""
     labels = (host or "").lower().strip(".").split(".")
@@ -316,6 +324,12 @@ class BrowserTransport(Transport):
         self.nav_log = deque(maxlen=400)               # troubleshooting: every address change in every tab
         self._sent_to: dict[int, str] = {}             # tab number -> the site the noise last sent it to
         self.blocked_navs = 0
+        # Hosts spreading malware right now (feeds.malware_hosts, abuse.ch URLhaus), set by the controller. A page,
+        # frame or script from one of them is refused before it loads, so an ad on an ordinary page cannot pull one in
+        # (Chromium engine; see _guard_tab). Ordinary ad and tracker hosts are left alone on purpose: blocking them
+        # would hide the noise from the very trackers it is meant to be seen by.
+        self.deny_hosts: set | None = None
+        self.blocked_bad = 0
         self._major = "0"
 
     # ── lifecycle ──────────────────────────────────────────────────────────
@@ -359,6 +373,11 @@ class BrowserTransport(Transport):
                 # out for hosts the noise did not choose to visit (same set as realfirefox.NOISE_PREFS).
                 from .realfirefox import NOISE_PREFS
                 sb_off.update(NOISE_PREFS)
+                # Firefox's own protections that need no Google key stay on, as in any Firefox: cryptominers and
+                # fingerprinting scripts blocked, pop-ups blocked (its lists come from Mozilla, not Safe Browsing).
+                sb_off.update({"privacy.trackingprotection.cryptomining.enabled": True,
+                               "privacy.trackingprotection.fingerprinting.enabled": True,
+                               "dom.disable_open_during_load": True})
                 self._browser = self._pw.firefox.launch(headless=self.headless, firefox_user_prefs=sb_off,
                                                         proxy={"server": self.proxy} if self.proxy else None)
             except Exception:
@@ -621,8 +640,22 @@ class BrowserTransport(Transport):
         def paused(ev):
             rid = ev.get("requestId")
             url = (ev.get("request") or {}).get("url", "")
+            host = urllib.parse.urlparse(url).hostname or ""
+            if host_listed(host, self.deny_hosts):
+                # A host spreading malware, usually pulled in by an ad: never loaded, in any frame.
+                try:
+                    cdp.send("Fetch.failRequest", {"requestId": rid, "errorReason": "BlockedByClient"})
+                except Exception:
+                    pass
+                self.blocked_bad += 1
+                self.nav_log.append({"ts": time.time(), "tab": tab, "url": url,
+                                     "why": "blocked: a host on the malware list"})
+                self.on_event("info", f"Blocked {host}, a host on the malware list "
+                                      f"(pulled in by {urllib.parse.urlparse(page.url).hostname})")
+                return
             block = False
-            if ev.get("frameId") == main and tab not in self._why and url.startswith("http"):
+            if ev.get("resourceType", "Document") == "Document" and ev.get("frameId") == main \
+                    and tab not in self._why and url.startswith("http"):
                 to = _site(urllib.parse.urlparse(url).hostname or "")
                 here = _site(urllib.parse.urlparse(page.url).hostname or "")
                 block = bool(to) and to not in (here, self._sent_to.get(tab))
@@ -640,7 +673,10 @@ class BrowserTransport(Transport):
             except Exception:
                 pass
         cdp.on("Fetch.requestPaused", paused)
-        cdp.send("Fetch.enable", {"patterns": [{"resourceType": "Document", "requestStage": "Request"}]})
+        patterns = [{"resourceType": "Document", "requestStage": "Request"}]
+        if self.deny_hosts:                     # scripts too: malvertising mostly arrives as an ad's script
+            patterns.append({"resourceType": "Script", "requestStage": "Request"})
+        cdp.send("Fetch.enable", {"patterns": patterns})
 
     def _ua_override(self, identity, mobile: bool, ios: bool, lang: str) -> dict:
         """The identity's own user agent, with client hints that agree with it.

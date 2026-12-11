@@ -26,7 +26,7 @@ import yaml
 from . import __version__
 from . import core_logic as core
 from .config import (ConfigError, Profile, apply_overrides, profile_to_dict, valid_bridge_line)
-from .engines import ENGINE_NAMES, SEARCH_WEIGHTS, load_wordlist
+from .engines import ENGINE_NAMES, PERSONA_SEARCH, SEARCH_WEIGHTS, load_wordlist
 from .dnsplan import DnsPlan
 from .domains import DomainPool
 from .rate import RatePlanner, describe as describe_rate
@@ -284,6 +284,8 @@ class Controller:
         self._extension_reports_by_id: dict[str, dict] = {}  # the same reports, keyed by visit id, for waiters
         self._extension_report_cond = threading.Condition()
         self._extension_last_poll: float | None = None       # last time the plugin asked for its next visit
+        self._extension_search_until: float = 0.0            # the extension makes the searches until then (monotonic)
+        self._extension_hello: dict = {}                     # what the extension last said about itself
         self._save_lock = threading.RLock()       # autosave: concurrent saves are serialised
         self.profile_path = profile_path or str(config_path())
         self.first_run = not Path(self.profile_path).exists()
@@ -1950,14 +1952,21 @@ class Controller:
         if cfg.browser_window == "offscreen" and not offscreen:     # Wayland won't let a window sit off-screen
             self.log.info("browser", "An off-screen window isn't possible on this system, so the noise browser "
                                      "runs hidden instead.")
+        try:
+            deny = self.feeds.malware_hosts() or None   # hosts spreading malware: refused inside the noise browser
+        except Exception:
+            deny = None
+
         def make(eng: str):
-            return BrowserTransport(proxy=cfg.proxy, headless=not (cfg.browser_visible or offscreen),
-                                    engine=eng, cookie_hours=cfg.cookie_hours, cookie_vary=cfg.cookie_vary,
-                                    offscreen=offscreen and not cfg.browser_visible,
-                                    executable=None if ff_only else info["detail"],
-                                    low_data=self.profile.extras.low_data,
-                                    stop_event=stop, scale=lambda: self.profile.realtime_scale,
-                                    on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
+            bt = BrowserTransport(proxy=cfg.proxy, headless=not (cfg.browser_visible or offscreen),
+                                  engine=eng, cookie_hours=cfg.cookie_hours, cookie_vary=cfg.cookie_vary,
+                                  offscreen=offscreen and not cfg.browser_visible,
+                                  executable=None if ff_only else info["detail"],
+                                  low_data=self.profile.extras.low_data,
+                                  stop_event=stop, scale=lambda: self.profile.realtime_scale,
+                                  on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
+            bt.deny_hosts = deny
+            return bt
         if ff_only:                                   # no Chromium-family browser here, but the app's Firefox is
             from . import useragents as _ua1
             _ua1.set_firefox_engine(True)
@@ -2034,6 +2043,18 @@ class Controller:
         q = self.profile.queries
         qs = QuerySource(_r.Random(), self.feeds, QueryConfig(q.live, q.dataset, q.builtin, q.words), words)
         qs.interests, qs.interest_share = self._interests(), self._interest_share()
+        ex = self.profile.extras
+        if ex.cover_topics:
+            from .cover import CoverTopics
+            from .interests import real_queries
+            pools = [x for k, v in qs._pools().items() if k != "words" for x in v]
+            pools += [x for t in ("Data science",) for x in real_queries(t)]
+            cover = CoverTopics(_r.Random(), ex.cover_topics, pools)
+            if cover.skipped:
+                self.log.warn("settings", "Cover topics skipped (the noise never searches words like these): "
+                                          + ", ".join(cover.skipped))
+            if cover:
+                qs.cover, qs.cover_share = cover, ex.cover_share
         return qs
 
     def _start_feed_timer(self) -> None:
@@ -2121,6 +2142,7 @@ class Controller:
                                  guard=self._oracle_guard(),
                                  mix=True, side_streams=("dns", "packages", "files"))
             self.runner.on_tor_trouble = self._tor_trouble
+            self.runner.searches_elsewhere = self.extension_handles_searches
             self.runner.mix_hold_until = float(self.app.get("mix_hold_until", 0) or 0)
             if prev is not None:                  # same day, same session, same Tor: see Runner.carry_over
                 self.runner.carry_over(prev)
@@ -2696,6 +2718,10 @@ class Controller:
             if t.is_alive():
                 self.log.warn("app", "The noise is taking a while to wind down; it will stop on its own.")
         self._stop_packet_shaper()  # the plain lane's shaping proxy ends with the run
+        for lane in (self.runner.lanes if self.runner else []):
+            forget = getattr(lane.transport, "forget_cookies", None)
+            if forget:
+                forget()                          # the made-up people's cookies end with the run, too
         self.log.info("app", "Stopped.")
         if stop_tor and self.tor:
             self.tor.stop()
@@ -2945,6 +2971,7 @@ class Controller:
             "bytes_today": stats.get("bytes_today", 0) if self.running else 0,
             "data_cap_mb": self.profile.extras.daily_data_mb,
             "engine_names": ENGINE_NAMES, "engine_defaults": dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS)),
+            "engine_persona_defaults": dict(PERSONA_SEARCH),
             "profile": profile_to_dict(self.profile)["profile"],
             "tor": self.tor_state(), "log_last_id": self.log.last_id(),
             "builtin_onion_seeds": [{"name": n, "url": u} for n, u in BUILTIN_ONION_SEEDS],
@@ -3008,6 +3035,40 @@ class Controller:
         except queue.Empty:
             return {"visit": None}
 
+    EXTENSION_SEARCH_LEASE_S = 180.0
+
+    def extension_hello(self, body: dict) -> dict:
+        """The browser extension, paired with this app, checks in (every minute or so) and gets the persona to follow.
+
+        With `searching: true` the extension is making the decoy searches in your browser, so for the next few minutes
+        the app holds its own searches back (see Runner.searches_elsewhere): one made-up person, searching from one
+        place. The lease runs out by itself if the extension goes quiet (browser closed), and the app's own searches
+        come back. Nothing here leaves this computer."""
+        from .engines import ENGINE_NAMES, engine_defaults
+        body = body if isinstance(body, dict) else {}
+        searching = bool(body.get("searching"))
+        now = time.monotonic()
+        was = self.extension_handles_searches()
+        self._extension_search_until = now + self.EXTENSION_SEARCH_LEASE_S if searching else 0.0
+        self._extension_last_poll = now
+        self._extension_hello = {"browser": str(body.get("browser") or "")[:40],
+                                 "version": str(body.get("version") or "")[:20], "searching": searching}
+        if searching != was:
+            self.log.info("extension", "The browser extension is making the searches now; the app holds its own back."
+                          if searching else "The browser extension stopped searching; the app makes the searches again.")
+        ex = self.profile.extras
+        engines = {n: float(w) for n, w in (ex.search_engines or engine_defaults(ex.persona)).items() if n in ENGINE_NAMES}
+        return {"ok": True, "app": "legalPrivacy", "running": bool(self.running), "persona": ex.persona,
+                "persona_share": ex.persona_share, "engines": engines, "typos": bool(ex.typos),
+                "cover_topics": list(ex.cover_topics), "cover_share": ex.cover_share,
+                "level": float(self.profile.rate.level), "active_hours": bool(ex.active_hours),
+                "active_from": int(ex.active_from), "active_to": int(ex.active_to),
+                "lease_s": self.EXTENSION_SEARCH_LEASE_S if searching else 0}
+
+    def extension_handles_searches(self) -> bool:
+        """True while the paired extension's search lease is current (see extension_hello)."""
+        return time.monotonic() < self._extension_search_until
+
     def extension_connected(self, within_s: float = 15.0) -> bool:
         """Has the plugin polled lately? It polls every few seconds, so silence means it is not there."""
         return self._extension_last_poll is not None and time.monotonic() - self._extension_last_poll <= within_s
@@ -3048,6 +3109,7 @@ class Controller:
     def extension_state(self) -> dict:
         """What the plugin queue holds and what it reported back lately."""
         return {"queued": self._extension_queue.qsize(), "connected": self.extension_connected(),
+                "searching": self.extension_handles_searches(), "hello": dict(self._extension_hello),
                 "reports": self._extension_reports[-10:][::-1]}
 
     def browser_trace(self) -> dict:

@@ -4,7 +4,8 @@
             It comes from running the same rate planner the noise uses (level, random/steady, how random)
             for many simulated days, then masking hours outside "active hours". The band is the 10th to
             90th percentile of the planner's own hour-to-hour variation, the line is the median.
-            (The persona changes WHICH sites are visited, not how many or when, so it is only named.)
+            (The persona changes which sites and engines, and where in the day each session's busy hours sit, but not
+            how many requests an hour, so it is only named.)
   session   what the noise actually did over the last hours, in 10-minute steps, against that band.
   baseline  how you browse by hour of day (share of your day's activity), next to the noise's, plus how long
             your bursts and quiet gaps last. `baseline` is the selection from baseline.py.
@@ -76,7 +77,8 @@ def intended(rate: RateConfig, search_share: float, active_hours: bool = False, 
                 "per_day": round(total),
                 "verdict": f"Reads as: {'; '.join(bits)}. Level {rate.level:g}, {mode}"
                            + (f", active hours {hh(a)}–{hh(b)}" if active_hours else ", all day")
-                           + (f"; persona “{persona}” changes which sites, not when" if persona else "") + "."})
+                           + (f"; persona “{persona}” picks the sites and engines and centres each session on its own busy hours"
+                              if persona else "") + "."})
     return out
 
 

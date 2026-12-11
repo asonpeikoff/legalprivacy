@@ -191,6 +191,7 @@ class Runner:
     guard: object | None = None        # RealVisitGuard: hosts you really visited, which noise never looks up or visits
     mix: bool = False                  # app mode: lane shares + pattern from profile.traffic
     side_streams: tuple = ()           # engines that run on their own thread, alongside the main stream
+    searches_elsewhere: object = None  # () -> bool: the browser extension is making this persona's searches now
 
     def __post_init__(self) -> None:
         self.rng = random.Random()
@@ -826,7 +827,9 @@ class Runner:
             # so no two sessions on any lane shape their traffic the same way. The hour's
             # base range centres the draw; it never fixes it.
             base_min, base_max = self._pace or (3.0, 25.0)
-            lane.shaping = ShapingProfile.draw(self.rng, base_min, base_max)
+            from .interests import persona_rhythm   # the persona decides when its person is online, too
+            lane.shaping = ShapingProfile.draw(self.rng, base_min, base_max,
+                                               rhythm=persona_rhythm(getattr(self.profile.extras, "persona", "")))
             lane.pacer = Pacer(self.rng,
                                pace_multiplier=lane.identity.pace_multiplier,
                                realtime_scale=self.profile.realtime_scale)
@@ -860,6 +863,7 @@ class Runner:
             for lane in self.lanes for eng_name in lane.engines
             if not lane.budgets[eng_name].exhausted and lane.open and eng_name not in self.side_streams
             and not self._lane_away(lane) and not self._staying_on_page(lane, eng_name)
+            and not (eng_name == "search" and self._searching_elsewhere())
         ]
         forced = self._follow_due(options) or self._linger_due(options) or self._habit_due(options)
         if not options and forced is None:
@@ -887,6 +891,7 @@ class Runner:
             for eng_name in lane.engines
             if not lane.budgets[eng_name].exhausted and lane.open and eng_name not in self.side_streams
             and not self._lane_away(lane) and not self._staying_on_page(lane, eng_name)
+            and not (eng_name == "search" and self._searching_elsewhere())
         ]
         forced = self._follow_due(options) or self._linger_due(options) or self._habit_due(options)
         if not options and forced is None:
@@ -1383,8 +1388,18 @@ class Runner:
                 for lane in self.lanes}
 
     # ── search-led visits: look the topic up first, then click through to the site ──────────────────
+    def _searching_elsewhere(self) -> bool:
+        """True while the paired browser extension makes the searches for this same persona: the app then holds its own
+        searches back, so the one made-up person does not search from two places at once."""
+        try:
+            return bool(self.searches_elsewhere and self.searches_elsewhere())
+        except Exception:
+            return False
+
     def _search_led(self, lane: Lane, visit: Target) -> Target | None:
         """Most visits to a site from the persona begin with a search that would lead there."""
+        if self._searching_elsewhere():
+            return None
         if self.rate is None or "search" not in lane.engines or lane.budgets["search"].exhausted \
                 or self.rng.random() > 0.65 * self.rng.uniform(0.8, 1.15):
             return None
@@ -1399,7 +1414,8 @@ class Runner:
                 rng=self.rng, words=self.wordlist, queries=self.queries,
                 html_mode=not getattr(lane.transport, "is_browser", False))
         lane.pending_visit = visit
-        return lane.search_factory.for_query(query, note=f"looking for {urllib.parse.urlparse(visit.url).netloc}")
+        return lane.search_factory.for_query(query, note=f"looking for {urllib.parse.urlparse(visit.url).netloc}",
+                                             identity=lane.identity)
 
     def _follow_due(self, options):
         """A search was just done: its click-through comes next, right away, not whenever the dice allow.

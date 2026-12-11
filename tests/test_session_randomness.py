@@ -215,13 +215,27 @@ def test_a_server_that_ignores_ranges_gets_one_plain_get_instead():
 def test_impersonation_follows_the_user_agent_exactly():
     chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     assert impersonate_for(chrome) == "chrome131"
-    assert impersonate_for(chrome.replace("Chrome/131", "Chrome/140")) == "chrome133"
     firefox = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:135.0) Gecko/20100101 Firefox/135.0"
     assert impersonate_for(firefox) == "firefox135"
-    assert impersonate_for(firefox.replace("Firefox/135", "Firefox/128")) == "firefox133"
+    assert impersonate_for(firefox.replace("Firefox/135", "Firefox/128")) == "firefox133"   # older: the oldest there is
     safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
-    assert impersonate_for(safari) == "safari18_0"
+    assert impersonate_for(safari).startswith("safari18")
     assert impersonate_for("weird agent") == "chrome131"
+
+
+def test_a_newer_browser_gets_the_newest_handshake_curl_cffi_has_that_is_not_newer_than_it():
+    from legalprivacy.transports import impersonation_targets
+    chromes = sorted(v[0] for f, v, var, _ in impersonation_targets() if f == "chrome" and not var)
+    ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{v}.0.0.0 Safari/537.36"
+    newest = chromes[-1]
+    assert impersonate_for(ua.format(v=newest + 5)).startswith(f"chrome{newest}")      # no longer stuck at 133
+    mid = next(v for v in chromes if v > 131)
+    assert impersonate_for(ua.format(v=mid + 1)).startswith(f"chrome{mid}")
+    phone = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Mobile Safari/537.36"
+    assert impersonate_for(phone).endswith("_android")                                  # a phone shakes hands as a phone
+    iphone = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+              "Version/18.4 Mobile/15E148 Safari/604.1")
+    assert impersonate_for(iphone).startswith("safari") and impersonate_for(iphone).endswith("_ios")
 
 
 def test_the_impersonating_plain_lane_loads_a_page_and_its_subresources():

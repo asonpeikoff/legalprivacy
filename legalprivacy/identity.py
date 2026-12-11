@@ -150,6 +150,43 @@ def accept_encoding() -> str:
     return ", ".join(have or ["identity"])
 
 
+# What each browser really sends, for a client that can decode all of it (curl_cffi can: br and zstd are built in). The
+# plain `requests` lane still says only what it can decode (accept_encoding above).
+_BROWSER_ENCODINGS = {"chromium": "gzip, deflate, br, zstd", "firefox": "gzip, deflate, br, zstd",
+                      "safari": "gzip, deflate, br"}
+
+
+def browser_family(identity: Identity) -> str:
+    ua = identity.user_agent or ""
+    if "Firefox/" in ua:
+        return "firefox"
+    if "Chrome/" in ua or "Chromium/" in ua:
+        return "chromium"
+    if "Safari/" in ua and "Version/" in ua:
+        return "safari"
+    return "other"
+
+
+def browser_accept_encoding(identity: Identity) -> str:
+    """The Accept-Encoding the identity's browser sends (for transports that decode everything)."""
+    return _BROWSER_ENCODINGS.get(browser_family(identity), "gzip, deflate, br")
+
+
+def firefox_accept_language(lang: str) -> str:
+    """An Accept-Language rewritten the way Firefox writes it. Firefox spaces the weights evenly by the number of
+    languages, with one decimal ("en-US,en;q=0.5" for two), where Chrome writes "en-US,en;q=0.9". A Firefox user
+    agent with Chrome's weights is a tell, so plain-lane Firefox identities use Firefox's."""
+    tags = [t.split(";")[0].strip() for t in (lang or "").split(",") if t.split(";")[0].strip()]
+    if not tags:
+        return "en-US,en;q=0.5"
+    n = len(tags)
+    out = [tags[0]]
+    for i, t in enumerate(tags[1:], start=1):
+        q = round((1 - i / n) * 10) / 10
+        out.append(f"{t};q={q:g}" if q < 1 else t)
+    return ",".join(out)
+
+
 def _site_relation(url: str, referer: str) -> str:
     """Sec-Fetch-Site for a click from `referer` to `url`: same-origin, same-site or cross-site (as Chromium sends it)."""
     import urllib.parse as up
@@ -178,13 +215,34 @@ def referer_value(url: str, referer: str) -> str:
     return f"{a.scheme}://{a.netloc}/"
 
 
-def navigation_headers(identity: Identity, url: str = "", referer: str | None = None) -> dict[str, str]:
+def navigation_headers(identity: Identity, url: str = "", referer: str | None = None,
+                       full_encodings: bool = False) -> dict[str, str]:
     """The request headers of a page visit, in the order and with the values a real browser uses. Chromium identities
     get the measured Chromium layout (same order, the full Accept string, Sec-Fetch-User, fetch-metadata that follows
-    whether you arrived by click, and Referer where Chromium puts it). Other engines keep the existing header set,
-    with only the encodings fixed, because their layout has not been measured here."""
-    enc = accept_encoding()
+    whether you arrived by click, and Referer where Chromium puts it). Firefox identities get Firefox's layout: its
+    Accept-Language weights, Sec-Fetch-User and its "Priority: u=0, i". Others keep the general set.
+
+    `full_encodings`: the transport decodes every encoding (curl_cffi), so say exactly what the browser says, not only
+    what Python's own libraries can read; a Chrome that never offers zstd is a tell."""
+    enc = browser_accept_encoding(identity) if full_encodings else accept_encoding()
     ref = referer_value(url, referer) if (referer and url) else ""
+    if browser_family(identity) == "firefox":
+        out: dict[str, str] = {"User-Agent": identity.user_agent,
+                               "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                               "Accept-Language": firefox_accept_language(identity.accept_language),
+                               "Accept-Encoding": enc}
+        if ref:
+            out["Referer"] = ref
+        out["Connection"] = "keep-alive"
+        out["Upgrade-Insecure-Requests"] = "1"
+        out["Sec-Fetch-Dest"] = "document"
+        out["Sec-Fetch-Mode"] = "navigate"
+        out["Sec-Fetch-Site"] = _site_relation(url, referer) if (referer and url) else "none"
+        out["Sec-Fetch-User"] = "?1"
+        if identity.gpc:
+            out["Sec-GPC"] = "1"
+        out["Priority"] = "u=0, i"
+        return out
     if not (identity.chromium and re.search(r"Chrome/(\d+)", identity.user_agent)):
         h = headers_for(identity)
         if ref:
@@ -228,7 +286,8 @@ SUBRESOURCE_ACCEPT = {
 _SUBRESOURCE_DEST = ("style", "script", "image", "font", "video", "audio", "track")
 
 
-def subresource_headers(identity: Identity, url: str, referer: str, kind: str) -> dict[str, str]:
+def subresource_headers(identity: Identity, url: str, referer: str, kind: str,
+                        full_encodings: bool = False) -> dict[str, str]:
     """Headers for one subresource fetch from `referer`, the way a browser sends it: the file type's own
     Accept and Sec-Fetch-Dest, no-cors, the site relation to the page, and the page as Referer. Never the
     navigation's headers — a browser never fetches an image as if it were a new page, and neither do we
@@ -237,7 +296,8 @@ def subresource_headers(identity: Identity, url: str, referer: str, kind: str) -
     out: dict[str, str] = {"Connection": "keep-alive"}
     out.update(_client_hints(identity))
     out["User-Agent"] = identity.user_agent
-    out["Accept-Language"] = identity.accept_language
+    out["Accept-Language"] = (firefox_accept_language(identity.accept_language)
+                              if browser_family(identity) == "firefox" else identity.accept_language)
     out["Accept"] = SUBRESOURCE_ACCEPT.get(kind, "*/*")
     out["Sec-Fetch-Site"] = _site_relation(url, referer)
     out["Sec-Fetch-Mode"] = "no-cors"
@@ -247,7 +307,7 @@ def subresource_headers(identity: Identity, url: str, referer: str, kind: str) -
     ref = referer_value(url, referer) if referer else ""
     if ref:
         out["Referer"] = ref
-    out["Accept-Encoding"] = accept_encoding()
+    out["Accept-Encoding"] = browser_accept_encoding(identity) if full_encodings else accept_encoding()
     return out
 
 

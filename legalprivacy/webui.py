@@ -338,6 +338,8 @@ class UIServer:
                         return self._json(ctl.extension_enqueue(body))
                     elif path == "/api/extension/report":
                         return self._json(ctl.extension_report(body))
+                    elif path == "/api/extension/hello":
+                        return self._json(ctl.extension_hello(body))
                     elif path == "/api/stop":              # a 3-second break: only quitting ends the noise
                         return self._json(ctl.user_stop())
                     elif path == "/api/apply":

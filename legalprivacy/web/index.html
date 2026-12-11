@@ -765,6 +765,8 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="row">How closely it's followed <input type="range" id="persShare" min="10" max="95" step="5" style="flex:1;max-width:220px"> <b class="small" id="persShareP"></b>
       <span class="small mute">(80% recommended, default: mostly, not perfectly; the rest is random)</span></div>
     <div class="small mute" id="persMix"></div>
+    <div class="row">Cover topics <textarea id="eCover" rows="2" style="flex:1;min-width:220px" placeholder="one per line, for example: knee surgery"></textarea></div>
+    <div class="small mute">None by default. Topics you really search for and would rather not stand out, such as a health worry, a legal question or a visa. About 15% of the searches then go to these topics and the ones next to them, written the way real people write such searches, so yours are a few among many. Add two or three ordinary topics next to a sensitive one. Kept only in your settings on this computer; words the noise never searches are skipped, and the log says so.</div>
     <div class="row">📦 Package installs <select id="ePkg"><option value="auto">Automatic: on for Default mix, Data scientist and Developer (recommended, default)</option><option value="on">On</option><option value="off">Off</option></select></div>
     <div class="small mute">Real <code>pip install</code>, <code>pip download</code> and <code>pip uninstall</code> of popular packages (and <code>npm</code>, if you have it), the way someone who codes talks to PyPI and npm. Everything happens in legalPrivacy's own separate environment, never in yours: only ready-built packages, nothing is ever run, and what's installed is removed again. The environment is wiped and rebuilt daily.</div>
     <div style="margin-top:10px"><b>Interests</b> <span class="small mute">— a person has a few steady interests, not random everything. Only used when Persona is “Nobody in particular”: a persona already sets its own themes, and Allowed themes don't change it. “My own corners” are sites and searches from your own life (your sites and repos, Royal Road, PBS NewsHour, Udemy and the like).</span></div>
@@ -783,7 +785,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
       <label class="chk"><input type="checkbox" id="eMetrics"><span><b>Publish numbers for a monitoring dashboard</b> <span class="mute">(off by default; most people never need this) — for people who already run a tool such as Prometheus or Grafana. It adds a page at <code>/metrics?t=&lt;your dashboard token&gt;</code> with counts like hits and failures. Nothing leaves this computer.</span></span></label></details>
     <div style="margin-top:8px"><b>Search engines</b> <span class="small mute">— always adds up to 100%. Every engine also has a hard limit of 20 searches an hour.</span></div>
     <div id="eEngines"></div>
-    <div class="row"><button id="eEngReset">Back to defaults</button> <span class="small mute">(defaults recommended: mostly Google and DuckDuckGo, like real people)</span></div>
+    <div class="row"><button id="eEngReset">Back to defaults</button> <span class="small mute">(defaults recommended: the persona's own engines; a person mostly sticks to one, so each made-up person keeps a home engine)</span></div>
   </div>
   <div class="card"><h3>General</h3>
     <div class="row">Clearnet proxy <input type="text" id="sProxy" placeholder="optional  http:// or socks5://…" style="flex:1;min-width:220px"></div>
@@ -1025,7 +1027,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div id="harMsg" class="small" role="status" aria-live="polite"></div>
     <details class="small" id="harTopWrap" style="display:none"><summary>Sites in your recording: names and counts only</summary><div id="harTop" class="mute"></div></details>
   </div>
-  <div class="card act"><h3>1. Intended pattern <details class="why"><summary>ⓘ</summary><div>What your current settings are meant to produce: expected requests per hour of the day. It comes from the same planner the noise uses (level, random or steady, how random, active hours), run over many simulated days. The shaded band is the usual spread (10th to 90th percentile), the line the middle. Persona changes which sites are visited, not how many or when.</div></details></h3>
+  <div class="card act"><h3>1. Intended pattern <details class="why"><summary>ⓘ</summary><div>What your current settings are meant to produce: expected requests per hour of the day. It comes from the same planner the noise uses (level, random or steady, how random, active hours), run over many simulated days. The shaded band is the usual spread (10th to 90th percentile), the line the middle. Persona changes which sites and search engines are used and where in the day its sessions are busiest, not how many requests an hour.</div></details></h3>
     <div id="aIntended"></div><div class="small"><span class="lgd"><i style="background:var(--acc);opacity:.35"></i>planned range</span><span class="lgd"><i style="background:var(--ink)"></i>typical hour</span></div>
     <div id="aIntendedV" class="gv neutral"></div></div>
   <div class="card act"><h3>2. This session: actual vs intended <details class="why"><summary>ⓘ</summary><div>Requests the noise really made in each 10 minutes over the last 6 hours, over the planned range for that hour. Whole hours where the noise ran well above or below the plan are drawn in red. The teal line is how many different addresses your own apps were connected to (a different measure from requests, shown for rhythm only).</div></details></h3>
@@ -2119,7 +2121,7 @@ function fillSettings(force){
   $('#ePolite').checked=!!ex.polite;$('#eLow').checked=!!ex.low_data;$('#eCap').value=ex.daily_data_mb||0;
   renderEngines(ex.search_engines||{});
   $('#ePkg').value=ex.packages||'auto';
-  $('#persShare').value=Math.round((ex.persona_share??0.8)*100);$('#persShareP').textContent=$('#persShare').value+'%';
+  $('#eCover').value=(ex.cover_topics||[]).join('\n');$('#persShare').value=Math.round((ex.persona_share??0.8)*100);$('#persShareP').textContent=$('#persShare').value+'%';
   $('#persShare').addEventListener('input',()=>{$('#persShareP').textContent=$('#persShare').value+'%'});
   $('#iOn').checked=!!ex.interests;$('#iDays').value=ex.interest_rotate_days||10;
   $('#iShare').value=Math.round((ex.interest_share??0.3)*100);$('#iShareP').textContent=$('#iShare').value+'%';
@@ -2135,7 +2137,7 @@ function fillSettings(force){
     $('#pers').innerHTML='<option value="">Nobody in particular (neutral)</option>'+Object.keys(d.personas).map(n=>`<option value="${esc(n)}">${esc(n)}${n==='Default mix'?' (default)':''}</option>`).join('');
     $('#pers').value=ex.persona??'Default mix';$('#pers').dataset.ready='1';
     const mixTxt=()=>{const m=d.personas[$('#pers').value];$('#persMix').textContent=m?('Mostly: '+Object.entries(m).map(([k,v])=>`${k} ${Math.round(v*100)}%`).join(' · ')+'. A persona takes the place of rotating Interests.'):''};
-    mixTxt();$('#pers').addEventListener('change',mixTxt);
+    mixTxt();$('#pers').addEventListener('change',mixTxt);$('#pers').addEventListener('change',()=>{if(!engTouched)renderEngines({})});
     $('#hNow').textContent=(d.household||[]).length?('Your household right now: '+d.household.join(' · ')):'';
     $$('[data-th]').forEach(c=>c.addEventListener('change',()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'}));
     $('#iN').onchange=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'};
@@ -2176,7 +2178,7 @@ async function saveSettings(auto){
               activity:(document.querySelector('input[name=iact]:checked')||{}).value||'balance',
               metrics:$('#eMetrics').checked,site_list:$('#eSites').value,
               household:$('#hOn').checked,household_size:parseInt($('#hSize').value||3),
-              ...($('#pers').dataset.ready?{persona:$('#pers').value}:{}),persona_share:parseInt($('#persShare').value||80)/100,packages:$('#ePkg').value}});
+              ...($('#pers').dataset.ready?{persona:$('#pers').value}:{}),persona_share:parseInt($('#persShare').value||80)/100,cover_topics:$('#eCover').value.split('\n').map(x=>x.trim()).filter(Boolean),packages:$('#ePkg').value}});
     await api('/api/app',{update_check:$('#sUpd').checked,keep_settings_on_update:$('#sKeepUpd').checked,alarm:$('#sAlarm').checked,tor_exit_check:$('#sExitCheck').checked,auto_update:$('#sAutoUpd').checked,clear_logs_on_restart:$('#sClearLogs').checked,log_keep_days:parseInt($('#sKeepDays').value||0),history_keep_days:parseInt($('#sHistDays').value||0)});dirty.set=false;$('#sSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');poll()}catch(e){$('#sSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
 }
 // ---------- optional signed-in accounts (Settings → Accounts)
@@ -2248,7 +2250,8 @@ function MixBar(root,items,onChange){
 // search engines: one 100% mix; untouched = the defaults (saved as {})
 let engTouched=false;
 function renderEngines(custom){
-  const names=S.engine_names||[], def=S.engine_defaults||{};
+  // with nothing chosen, the mix shown is the persona's own (each persona has its person's engines)
+  const pv=$('#pers')?$('#pers').value:'', names=S.engine_names||[], def=(S.engine_persona_defaults||{})[pv]||S.engine_defaults||{};
   engTouched=Object.keys(custom).length>0;
   window._seMix=MixBar($('#eEngines'),names.map(n=>({key:n,label:n,value:engTouched?(custom[n]??0):(def[n]||0)})),()=>{engTouched=true});
 }
@@ -2463,7 +2466,7 @@ function renderRealism(){
   renderDnsHealth();
   const b=S.browser;
   $('#sBrowserInfo').innerHTML=b.active?`<span class="ok">✓ ${b.summary?'in use: '+esc(b.summary):'available'}</span>`:b.setting==='off'?'<span class="mute">off</span>':`<span class="warnc">⚠ ${esc(b.detail)}</span>`;
-  const label={deny:'Safety blocklist',trends:'Google Trends',wiki:'Wikipedia most-read',news:'BBC headlines',dataset:'Real past searches',tranco:'Popular sites (Tranco)',opennic:'OpenNIC resolvers',crux:'Popular sites (Chrome / CrUX)'};
+  const label={deny:'Safety blocklist',trends:'Google Trends',wiki:'Wikipedia most-read',news:'BBC headlines',dataset:'Real past searches',tranco:'Popular sites (Tranco)',opennic:'OpenNIC resolvers',crux:'Popular sites (Chrome / CrUX)',malware:'Malware hosts (URLhaus)'};
   $('#fBody').innerHTML=S.feeds.map(f=>`<tr><td>${esc(label[f.name]||f.name)}</td><td>${f.count.toLocaleString()}</td><td class="small">${esc(f.origin||'')}</td><td>${f.updated?fmtDur(Date.now()/1000-f.updated)+' ago':'—'}</td><td class="${f.error?'warnc':f.count&&!f.stale?'ok':'mute'}">${esc(f.error?'unavailable — '+f.error.slice(0,60):f.count?(f.stale?'old — consider refreshing':'ok'):'missing')}</td></tr>`).join('');
   $('#fNote').textContent=S.feeds_refreshing?'refreshing…':'';
   if(document.activeElement!==$('#fAuto'))$('#fAuto').checked=!!S.app.auto_refresh_sources;

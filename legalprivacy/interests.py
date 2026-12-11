@@ -377,6 +377,25 @@ PERSONAS: dict[str, dict[str, float]] = {
 }
 
 
+# When each persona's person is online, so a persona decides when as well as what. Each new session draws its busy
+# evening hour, how strong the day/night swing is and how many visits a sitting usually has from these ranges (never one
+# fixed value: see pacing.ShapingProfile). Hours past 24 are after midnight (25.5 = 1:30 AM).
+PERSONA_RHYTHM: dict[str, dict[str, tuple[float, float]]] = {
+    DEFAULT_PERSONA: {"peak": (20.0, 23.5), "strength": (0.6, 1.0), "sitting": (2.5, 7.0)},   # late evenings, long reads
+    "Data scientist": {"peak": (14.0, 22.0), "strength": (0.4, 0.8), "sitting": (3.0, 8.0)},  # work hours, then evenings
+    "Developer": {"peak": (15.0, 23.5), "strength": (0.4, 0.8), "sitting": (3.0, 8.0)},
+    "Sports fan": {"peak": (19.0, 22.5), "strength": (0.8, 1.0), "sitting": (2.0, 5.0)},      # game nights
+    "Student": {"peak": (21.0, 25.5), "strength": (0.6, 1.0), "sitting": (2.0, 6.0)},         # late nights
+    "Home cook and gardener": {"peak": (17.0, 20.5), "strength": (0.7, 1.0), "sitting": (2.0, 4.5)},  # before dinner
+    "Traveller": {"peak": (18.0, 22.0), "strength": (0.5, 0.9), "sitting": (2.0, 5.0)},
+}
+
+
+def persona_rhythm(name: str | None) -> dict | None:
+    """The persona's online hours (see PERSONA_RHYTHM), or None for no persona (the general ranges)."""
+    return PERSONA_RHYTHM.get(name or "")
+
+
 class Persona:
     """Same interface as Interests (site, query, active), from a fixed weighted theme mix."""
 
