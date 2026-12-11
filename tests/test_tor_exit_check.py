@@ -55,7 +55,7 @@ def _wait_done(c, timeout=5.0):
     raise AssertionError("tor_selftest did not finish")
 
 
-def test_test_tor_is_onion_only_by_default_and_does_not_clear_the_tor_alarm(monkeypatch):
+def test_test_tor_is_onion_only_by_default_and_a_page_that_loads_ends_the_tor_alarm(monkeypatch):
     c = _ctl()
     assert c.app.get("tor_exit_check") is False
     calls = []
@@ -67,7 +67,7 @@ def test_test_tor_is_onion_only_by_default_and_does_not_clear_the_tor_alarm(monk
     assert any(".onion" in u for u in calls)
     assert "exit" not in res and res["onion"]["ok"]
     assert res["summary"] == "Tor works: onion sites load through Tor."
-    assert c._keepalive._tor_alarm_since == 1.0    # proving Tor works is not a noise onion visit: the alarm stays
+    assert c._keepalive._tor_alarm_since is None   # an onion page loaded through Tor: Tor is usable, the alarm ends
 
 
 def test_test_tor_includes_the_exit_check_when_opted_in(monkeypatch):

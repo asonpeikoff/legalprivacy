@@ -285,9 +285,7 @@ class KeepAlive:
                 # visit. But Tor is usable, so the ladder starts over and no Tor alarm is shown: restarting or
                 # rewiring a Tor that works only breaks it. If the noise's own onion visits are what fail, its Tor
                 # lane is given a fresh start instead.
-                self._last_probe_ok = wall
-                self._lad_last_ok = wall
-                self._lad_reset(loaded=True)
+                self.tor_usable("the automatic check")
                 r = getattr(self.ctl, "runner", None)
                 streak = int(getattr(r, "onion_streak", 0) or 0) if r is not None else 0
                 if streak:                                # Tor works, the lane's visits fail: the lane is what's stuck
@@ -355,6 +353,17 @@ class KeepAlive:
             self._start_probe()
             did = "tor"
         return did
+
+    def tor_usable(self, why: str = "a Tor check") -> None:
+        """A page loaded through Tor outside the noise (the automatic check, Test Tor, the exit check): Tor is usable.
+        The Tor episode and its alarm end at once, not at the next tick, and whatever the noise's own lane is doing."""
+        wall = self.wall()
+        self._last_probe_ok = max(self._last_probe_ok, wall)
+        self._lad_last_ok = max(self._lad_last_ok, wall)
+        if self._tor_alarm_since is not None:
+            self.ctl.log.info("tor", f"Tor works ({why} loaded).")
+        if self._lad_step or self._tor_alarm_since is not None or self._lad_probe_at is not None:
+            self._lad_reset(loaded=True)
 
     def _lad_reset(self, loaded: bool = False) -> None:
         """End a ladder episode. loaded: a real onion page loaded — only then does the alarm go off, and the
