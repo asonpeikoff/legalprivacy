@@ -178,6 +178,20 @@ visits (section 3b) are part of the same extension.
   window, and tabs share cookies, like a real person's.
 - **Cookies** are kept about a day (each jar 60 to 140% of that), so sites see returning visitors.
 - **Typos** in searches (off), **interest personas** (off), **a virtual household** (off).
+- **Themes** (`interests.CATEGORIES`) are the kinds of browsing personas and interests draw from. Besides data
+  science, Objectivism, news, shopping, travel and the others, there are **Cryptocurrency** (coin price trackers, block
+  explorers such as mempool.space and Etherscan, exchanges' public price pages, crypto news and forums), **Banking &
+  payments** (banks' and payment apps' public pages), **Health info**, **Jobs & careers**, **Streaming & video**,
+  **Developer docs**, **Maps & local** and **Gaming**. All of it is reading public pages: no wallets, sign-ins, orders
+  or keyed APIs. Link-following (`engines._looks_like_page`, also used for the second-tab glance) skips any page whose
+  path has a money step in it (buy, sell, send, swap, trade, wallet, deposit, withdraw, transfer, pay, KYC, verify,
+  connect, apply, invest, stake), as well as sign-in, account, cart and checkout pages.
+- **Personas** (`interests.PERSONAS`): Default mix (data science 30%, Objectivism 22%, a regular person's web 48%,
+  which now includes about 5% crypto and a little streaming and local search), Data scientist, Developer, Sports fan,
+  Student, Home cook and gardener, Traveller, **Crypto enthusiast** (about 55% crypto, plus finance, tech and news;
+  online late, with a flatter day since markets never close), **Job seeker** (job boards, local search, banking;
+  daytime), **Gamer** (games, streaming; late evenings) and **Everyday adult** (errands, local search, banking, health
+  info, streaming, shopping, news, cooking).
 - **The persona picks the search engines** (`engines.PERSONA_SEARCH`): Default mix is DuckDuckGo-first (about 70%,
   Google 12%); the other personas are Google-led the way most people are (Google at most 60%, since it shows robot
   checks soonest), with Bing strong for the Home cook and Sports fan, Ecosia for the Student, Brave and DuckDuckGo for

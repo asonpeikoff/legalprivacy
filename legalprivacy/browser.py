@@ -1087,6 +1087,8 @@ class BrowserTransport(Transport):
             hrefs = page.evaluate(
                 "() => [...document.querySelectorAll('a[href]')].filter(a => a.offsetParent && a.origin === location.origin"
                 " && a.pathname !== location.pathname && !a.hasAttribute('download')).map(a => a.href).slice(0, 40)")
+            from .engines import _looks_like_page        # never a sign-in, cart, wallet or buy/sell page
+            hrefs = [h for h in hrefs if _looks_like_page(urllib.parse.urlparse(h))]
             if not hrefs:
                 return None
             side = self._new_tab(page.context)

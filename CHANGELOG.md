@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **New kinds of browsing: crypto, banking, health, jobs, streaming, developer docs, local search and gaming.**
+  Eight new themes give the noise more of the everyday web: coin price trackers, block explorers, exchanges' public
+  price pages and crypto news; banks' and payment apps' public pages; health information; job boards; streaming
+  sites; programming documentation; maps, weather and local search; and game stores and news. Four new personas use
+  them (Crypto enthusiast, Job seeker, Gamer, Everyday adult), each with its own search engines and online hours. The
+  Default mix now spends about 5% on crypto and a little on streaming and local search, taken from its everyday part
+  (data science and Objectivism keep their shares). It is all reading: links into buying, selling, sending money,
+  wallets, identity checks or sign-ups are never followed, by the main page or the second-tab glance.
+
 - **Test Tor ends the Tor alarm at once.** A Test Tor, automatic check or exit check that loads through Tor now clears
   the alarm the moment it loads, instead of waiting for the watchdog (which skipped that step while the noise's Tor
   lane was between visits). Tor's "Proxy Client: unable to connect … general SOCKS server failure" lines, one per failed
