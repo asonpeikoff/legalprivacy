@@ -50,6 +50,11 @@ PERSONA_SEARCH: dict[str, dict[str, float]] = {
     "Student": {"Google": 60.0, "DuckDuckGo": 14.0, "Bing": 10.0, "Ecosia": 10.0, "Brave": 6.0},
     "Home cook and gardener": {"Google": 56.0, "Bing": 26.0, "DuckDuckGo": 8.0, "Ecosia": 8.0, "Brave": 2.0},
     "Traveller": {"Google": 60.0, "Bing": 16.0, "DuckDuckGo": 12.0, "Qwant": 5.0, "Ecosia": 4.0, "Brave": 3.0},
+    "Crypto enthusiast": {"Google": 48.0, "Brave": 20.0, "DuckDuckGo": 20.0, "Bing": 5.0, "Startpage": 4.0,
+                          "DuckDuckGo Lite": 3.0},
+    "Job seeker": {"Google": 60.0, "Bing": 24.0, "DuckDuckGo": 10.0, "Ecosia": 3.0, "Brave": 3.0},
+    "Gamer": {"Google": 58.0, "DuckDuckGo": 14.0, "Bing": 14.0, "Brave": 10.0, "Ecosia": 4.0},
+    "Everyday adult": {"Google": 60.0, "Bing": 26.0, "DuckDuckGo": 8.0, "Ecosia": 3.0, "Brave": 3.0},
 }
 
 # A person mostly uses one engine. Each identity gets a home engine, drawn once from the mix, and uses it for most of its
@@ -455,13 +460,21 @@ _SKIP_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".ico", ".css", "
              ".pdf", ".zip", ".mp4", ".mp3", ".woff", ".woff2", ".rss", ".atom")
 _SKIP_PATH = ("login", "signin", "sign-in", "signup", "register", "logout", "account", "cart", "checkout",
               "action=edit", "action=history", "special:", "/edit", "oldid=", "printable=", "share", "mailto")
+# Path parts that start a money step (crypto exchanges, banks, payment apps): the noise only reads public pages and
+# never follows a link into buying, selling, sending, a wallet or identity checks. Whole path parts only, so pages
+# like "/buying-guide" or "/sendgrid" stay readable.
+_MONEY_STEPS = {"buy", "sell", "send", "swap", "trade", "wallet", "wallets", "deposit", "withdraw", "transfer",
+                "pay", "payment", "payments", "onboarding", "kyc", "verify", "connect", "connect-wallet", "open-account",
+                "apply", "enroll", "invest", "stake", "staking"}
 
 
 def _looks_like_page(p) -> bool:
-    """A link a reader would plausibly click: an HTML page, not an asset, form or account action."""
+    """A link a reader would plausibly click: an HTML page, not an asset, form, account action or money step."""
     path = (p.path or "/").lower()
     tail = (path + "?" + p.query).lower()
-    return not path.endswith(_SKIP_EXT) and not any(x in tail for x in _SKIP_PATH)
+    if path.endswith(_SKIP_EXT) or any(x in tail for x in _SKIP_PATH):
+        return False
+    return not any(part in _MONEY_STEPS for part in path.split("/"))
 
 
 # --- raw crafted DNS packets (clearnet DNS engine, stdlib only) ---

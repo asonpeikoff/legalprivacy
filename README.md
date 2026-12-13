@@ -456,9 +456,14 @@ All optional:
   site itself. With the second option on (the default), about 85% of DNS noise lookups are followed by such a burst
   (usually 3 or 4 names), using real names only
 - **Your own activity:** by default the noise fills exactly the gap your own traffic leaves, so your total traffic stays steady (timing stays random); or ignore you
-- **Persona:** who the noise mostly looks like (Data scientist by default, Developer, Sports fan, Student, Home
-  cook and gardener, Traveller, or neutral), followed mostly but not perfectly (90% by default). Searches are mostly
-  real people's searches on the theme; popular sites on the theme come up more often
+- **Persona:** who the noise mostly looks like (Default mix, Data scientist, Developer, Sports fan, Student, Home
+  cook and gardener, Traveller, Crypto enthusiast, Job seeker, Gamer, Everyday adult, or neutral), followed mostly but
+  not perfectly (80% by default). Searches are mostly real people's searches on the theme; popular sites on the theme
+  come up more often
+- **Kinds of browsing:** themes include crypto (price trackers, block explorers, exchanges' public price pages, crypto
+  news), banking and payments, health information, jobs, streaming, developer docs, maps and local search, and gaming,
+  alongside news, shopping, travel and the rest. Reading only: the noise never follows a link into buying, selling,
+  sending money, a wallet or a sign-in
 - **Package installs:** real `pip` (and `npm`) installs, downloads and uninstalls of popular packages, in
   legalPrivacy's own separate environment, removed again afterwards. On automatically for the Data scientist and
   Developer personas
