@@ -354,3 +354,49 @@ def test_shared_env_never_sets_tor_transproxy_which_switches_tor_browsers_proxy_
     assert env["TOR_CONTROL_COOKIE_AUTH_FILE"] == "/tmp/cookie"
     monkeypatch.setenv("TOR_TRANSPROXY", "0")
     assert "TOR_TRANSPROXY" not in tb.clean_env()                           # and one inherited from outside is dropped
+
+
+def test_desktop_env_is_found_from_the_users_own_programs_when_running_as_a_service(tmp_path):
+    import os
+
+    from legalprivacy import torbrowser as T
+    uid = os.getuid()
+    for pid, env in (("100", "PATH=/bin\0HOME=/x\0"), ("200", "DISPLAY=:1\0XAUTHORITY=/home/u/.Xauthority\0XDG_RUNTIME_DIR=/run/user/1000\0")):
+        d = tmp_path / pid
+        d.mkdir()
+        (d / "environ").write_bytes(env.encode())
+    assert T.desktop_env({}, proc=str(tmp_path), uid=uid) == {"DISPLAY": ":1", "XAUTHORITY": "/home/u/.Xauthority",
+                                                              "XDG_RUNTIME_DIR": "/run/user/1000"}
+    assert T.desktop_env({"DISPLAY": ":0"}, proc=str(tmp_path / "none"), uid=uid)["DISPLAY"] == ":0"     # already has one: used as is
+    assert T.desktop_env({}, proc=str(tmp_path / "none"), uid=uid) == {}                                  # no desktop session at all
+
+
+def test_launch_says_why_when_there_is_no_desktop_session(tmp_path, monkeypatch):
+    import pytest
+
+    from legalprivacy import torbrowser as T
+    monkeypatch.setattr(T, "supported", lambda: True)
+    monkeypatch.setattr(T.os, "geteuid", lambda: 1000, raising=False)
+    start = tmp_path / "tor-browser" / "Browser" / "start-tor-browser"
+    start.parent.mkdir(parents=True)
+    start.write_text("#!/bin/sh\n")
+    monkeypatch.setattr(T, "tb_dir", lambda: tmp_path)
+    monkeypatch.setattr(T, "verify_install", lambda: None)
+    monkeypatch.setattr(T, "customize", lambda tree=None: None)
+    monkeypatch.setattr(T, "desktop_env", lambda *a, **k: {})
+    monkeypatch.setattr(T.sys, "platform", "linux")
+    with pytest.raises(T.TorBrowserError, match="no desktop session"):
+        T.launch()
+
+
+def test_when_the_apps_tor_cannot_be_shared_tor_browser_opens_with_its_own_tor():
+    from legalprivacy import torbrowser as T
+    launched = []
+
+    def no_share():
+        raise T.TorBrowserError("the app's Tor isn't connected")
+    m = T.TorBrowserManager(install_fn=lambda **k: "1.0", latest_fn=lambda: "1.0",
+                            launch_fn=lambda shared=None: launched.append(shared))
+    m.shared_fn = no_share
+    m._launch_now()
+    assert launched == [None]
