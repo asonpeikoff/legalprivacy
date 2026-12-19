@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Releases build again.** The Linux build now runs in an AlmaLinux container as root, which left dist/ root-owned and made the AppImage step fail with "Permission denied"; the files are handed back to the runner user first.
 - **Tor Browser opens again when legalPrivacy runs as a background service.** The service (and the `.deb`/`.rpm` package) has no screen of its own, so Tor Browser, started from it, had no desktop to open on and exited without a word. It now finds your desktop session from your own running programs, starts Tor Browser inside that session (so it is not tied to the service's private /tmp or stopped when the service restarts), and says so plainly when no desktop session exists. A Tor Browser that exits straight away now reports why (and the last lines of `torbrowser.log`) instead of nothing. If the app's own Tor is not connected within 45 seconds, Tor Browser opens with its own Tor that time instead of refusing. Not yet confirmed on your own machine: this was reproduced here with a service-like environment, not with your systemd setup.
 
 - **New kinds of browsing: crypto, banking, health, jobs, streaming, developer docs, local search and gaming.**

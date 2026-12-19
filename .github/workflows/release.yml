@@ -70,6 +70,12 @@ jobs:
             pyinstaller legalprivacy.spec --clean --noconfirm
           '
 
+      # The container ran as root, so dist/ and build/ are root-owned; the AppImage, .deb and .rpm steps below write into
+      # dist/ as the runner user ("Could not create destination file: Permission denied" otherwise).
+      - name: Give the build files back to the runner user
+        if: runner.os == 'Linux'
+        run: sudo chown -R "$(id -u):$(id -g)" dist build
+
       - name: Wrap the Linux program in an AppImage
         if: runner.os == 'Linux'
         run: |
