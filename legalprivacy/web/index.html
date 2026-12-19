@@ -1952,13 +1952,14 @@ async function tbRefresh(){try{const s=await api('/api/torbrowser');
   let t=s.installed?`Installed: ${s.installed}`:'Not installed yet';if(s.latest)t+=` · newest: ${s.latest}`;
   if(s.update_available)t+=' · an update will be installed when you open it';
   if(s.state==='installing')t=`Downloading and checking… ${Math.round(s.progress*100)}%`;
+  if(s.state==='launching')t='Opening Tor Browser… (it waits for this app’s Tor if sharing is on)';
   if(s.state==='error')t=`Problem: ${s.error}`;
   $('#tbSig').textContent=s.signature?`Signature verified against the Tor Browser Developers key ${s.signature.fingerprint.slice(-16)} on ${new Date(s.signature.at*1000).toLocaleString([],{hour12:true})}; files re-checked at each launch.`:'';
   $('#tbShare').checked=!!(S&&S.profile.transports.tor.share_browser);
   $('#tbStat').textContent=t;$('#tbStat').className='small'+(s.state==='error'?' warnc':'');
-  clearTimeout(tbTimer);if(s.state==='installing')tbTimer=setTimeout(tbRefresh,1500);return s}catch(e){$('#tbStat').textContent=e.message}}
+  clearTimeout(tbTimer);if(s.state==='installing'||s.state==='launching')tbTimer=setTimeout(tbRefresh,1500);return s}catch(e){$('#tbStat').textContent=e.message}}
 $('#tbOpen').onclick=async()=>{const s=await tbRefresh();if(s&&!s.supported){window.open(s.download_page,'_blank','noopener');return}
-  try{await api('/api/torbrowser/open',{});toast('Opening Tor Browser…');setTimeout(tbRefresh,800)}catch(e){toast(e.message,1)}};
+  try{await api('/api/torbrowser/open',{});toast('Opening Tor Browser…');setTimeout(tbRefresh,400)}catch(e){toast(e.message,1)}};
 $('#tbShare').onchange=async()=>{try{await api('/api/config',{transports:{tor:{share_browser:$('#tbShare').checked}}});
   toast($('#tbShare').checked?'Sharing on. Restart Tor (Tor tab) to apply.':'Sharing off.');
   if(S)S.profile.transports.tor.share_browser=$('#tbShare').checked}catch(e){toast(e.message,1);tbRefresh()}};

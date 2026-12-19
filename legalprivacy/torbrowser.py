@@ -372,8 +372,18 @@ def launch(shared: dict[str, str] | None = None) -> None:
         log.flush()
     except OSError:
         log = subprocess.DEVNULL
-    subprocess.Popen([str(start), "--detach"], cwd=str(start.parent), stdin=subprocess.DEVNULL, env=env,
-                     stdout=log, stderr=log, start_new_session=True)
+    proc = subprocess.Popen([str(start), "--detach"], cwd=str(start.parent), stdin=subprocess.DEVNULL, env=env,
+                            stdout=log, stderr=log, start_new_session=True)
+    try:                                    # --detach returns at once; a failure to even start shows in its exit code
+        rc = proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        rc = 0
+    if rc:
+        try:
+            tail = " ".join(launch_log().read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:])
+        except OSError:
+            tail = ""
+        raise TorBrowserError(f"Tor Browser did not start (exit code {rc}). {tail[:300]} (log: {launch_log()})")
 
 
 class TorBrowserManager:
@@ -438,6 +448,26 @@ class TorBrowserManager:
         if snap["update_available"] and self.state != "installing" and not running():
             self._say("info", f"Updating Tor Browser {snap['installed']} to {snap['latest']} (signature is checked).")
             self.install_async()
+
+    def open_async(self) -> dict:
+        """The button's call: returns at once (waiting for the app's Tor can take two minutes, and an error from a
+        request that long was easy to miss); the result shows in the status line and the App log."""
+        with self._lock:
+            if self.state in ("installing", "launching"):
+                return self.snapshot()
+            self.state, self.error = "launching", None
+
+        def run() -> None:
+            try:
+                self.open()
+                if self.state == "launching":
+                    self.state = "idle"
+                    self._say("info", "Tor Browser is opening.")
+            except Exception as exc:
+                self.state, self.error = "error", str(exc)
+                self._say("warn", f"Tor Browser could not open: {exc}")
+        threading.Thread(target=run, daemon=True, name="torbrowser-open").start()
+        return self.snapshot()
 
     def open(self) -> dict:
         """Launch it, installing or updating first when needed. Never launches a copy that is out of date

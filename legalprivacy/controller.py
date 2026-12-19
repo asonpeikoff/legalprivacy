@@ -1667,7 +1667,7 @@ class Controller:
         torbrowser.extra_bookmarks_fn = self._seed_bookmarks
         self.torbrowser.shared_fn = self._shared_tor_env
         try:
-            return self.torbrowser.open()
+            return self.torbrowser.open_async()
         except TorBrowserError as exc:
             raise ConfigError(str(exc)) from exc
 

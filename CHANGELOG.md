@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Open Tor Browser no longer looks dead.** The button returns at once and shows "Opening Tor Browser…" while the app's Tor
+  comes up (it could block ~2 minutes with no feedback); failures appear in the status line and App log. A launch that
+  exits immediately now reports its exit code and the end of `torbrowser.log`.
+
 - **Tor keeps trying the by-hand fix until a page loads.** From just before the Tor alarm until an onion page loads,
   the app now stops Tor, switches to a different type of bridges while it is down, and starts it again, every ~4
   minutes (before: once per round). The simpler steps (test page, new identity, plain restart) still come first.
