@@ -1709,7 +1709,7 @@ class Controller:
         if tm.state != "ready":                      # sharing is on by default: bring the app's Tor up so the click just works
             self.log.info("app", "Tor Browser is set to share this app's Tor, which isn't connected yet: starting it first.")
             tm.start()
-            deadline = time.time() + 120
+            deadline = time.time() + 45
             while time.time() < deadline and tm.state in ("installing", "starting", "bootstrapping"):
                 time.sleep(1.0)
         if tm.state != "ready" or not tm.user_socks_port:
