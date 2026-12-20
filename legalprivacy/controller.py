@@ -2632,7 +2632,7 @@ class Controller:
         from .torbrowser import socks_answers
         host, _, port = (t.socks_addr or "").rpartition(":")
         try:
-            why = socks_answers(host or "127.0.0.1", int(port), timeout=2.0)
+            why = socks_answers(host or "127.0.0.1", int(port), timeout=self._tor_fast.greet_timeout)
         except (TypeError, ValueError):
             return True, True, ""
         if why:
@@ -2646,8 +2646,8 @@ class Controller:
             pass                                         # cannot ask: do not blame Tor for that
         r = getattr(self, "runner", None)
         now = time.time()
-        faults = [x for x in (getattr(r, "door_faults", None) or []) if now - x < 40]
-        if len(faults) >= 2:
+        faults = [x for x in (getattr(r, "door_faults", None) or []) if now - x < self._tor_fast.door_window]
+        if len(faults) >= self._tor_fast.door_need:
             return True, False, "the noise's onion visits cannot use Tor's SOCKS door"
         return True, True, ""
 
