@@ -213,6 +213,7 @@ class Runner:
         self.session_started = self.started_at  # "Running for": a restart (settings, Max traffic, keep-alive) keeps it
         self._carry_hour: dict | None = None    # this hour's spending from the run before, applied by plan_hour
         self.onion_streak = 0           # onion hits failed in a row (across different sites)
+        self.door_faults: list[float] = []   # when onion visits failed on Tor's SOCKS door itself (torfast.py reads these)
         self.nodesc_streak = 0          # of those, how many in a row could not fetch the site's descriptor (no HSDir)
         self._nodesc_fix_at: float = 0.0
         self.on_tor_trouble = None      # callback(level): 1 = ask Tor for fresh circuits, 2 = restart Tor
@@ -1061,6 +1062,7 @@ class Runner:
             if eng_name == "onion":
                 self.onion_streak = 0
                 self.nodesc_streak = 0
+                self.door_faults = []
                 self.last_onion_ok = time.time()
                 self._onion_seen_alive(target.url)
                 try:                                       # remember what the site calls itself, for Tor Browser's bookmarks
@@ -1112,6 +1114,9 @@ class Runner:
         if not result.ok:
             if eng_name == "onion":
                 self.day_onion_failures += 1
+                from .torfast import door_fault
+                if door_fault(result.error):
+                    self.door_faults = (self.door_faults + [time.time()])[-20:]
                 if _no_descriptor(result):
                     self._onion_nodesc()
                 else:
@@ -1169,6 +1174,7 @@ class Runner:
             self.last_onion_ok = prev.last_onion_ok
             self.onion_streak, self.nodesc_streak = prev.onion_streak, prev.nodesc_streak
             self._nodesc_fix_at, self._tor_fix_at = prev._nodesc_fix_at, list(prev._tor_fix_at)
+            self.door_faults = list(getattr(prev, "door_faults", []))
             for k in ("_onion_dead", "_tor_recover_at", "_tor_state"):
                 if k in prev.__dict__:
                     self.__dict__[k] = prev.__dict__[k]

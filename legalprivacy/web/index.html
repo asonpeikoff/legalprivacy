@@ -1617,6 +1617,8 @@ function render(){
   const pt=$('#pTor');
   const torLane=(s.lanes||[]).find(l=>l.name==='tor'),inUse=!!(torLane&&torLane.last_hit_ts&&Date.now()/1000-torLane.last_hit_ts<150&&s.running&&!s.paused);
   if(!torCfg.enabled){pt.className='pill';pt.textContent='Tor: off';pt.title='Tor is off, so no .onion sites are visited. Turn it on in the Tor tab.'}
+  else if(tor.recovery&&tor.recovery.active){pt.className='pill warn';pt.textContent='Tor: recovering'+(tor.state==='ready'?'':' ('+(tor.state==='bootstrapping'&&tor.bootstrap_pct?'connecting '+tor.bootstrap_pct+'%':tor.state)+')');
+    pt.title=(tor.recovery.last||'Tor failed right after it started; the app is fixing it.')+' Step '+tor.recovery.steps+'. Details in the Tor log on the Tor tab.'}
   else if(tor.state==='ready'){pt.className='pill ok';pt.textContent=inUse?'Tor: connected · in use':'Tor: connected';
     pt.title='Connected: Tor has finished starting and can reach the Tor network. "In use" appears while the noise is visiting .onion sites (one in the last couple of minutes).'}
   else if(tor.state==='error'){pt.className='pill bad';pt.textContent='Tor: problem';pt.title='Tor could not start or lost its connection. Details on the Tor tab.'}
