@@ -7,9 +7,10 @@ way of connecting. This watches Tor itself instead, every few seconds:
   * does the SOCKS door answer (a SOCKS5 greeting), and has Tor got circuits (GETINFO status/circuit-established)?
   * did the noise's own onion visits just fail with an error about the door itself ("Tor isn't accepting connections")?
 
-Two failed checks in a row (about 8 seconds) ask for new circuits. If it still fails after about 25 seconds, Tor is stopped
-and started again with a DIFFERENT way of connecting (direct, then each bridge type); then again every ~45 seconds for as
-long as it keeps failing. Each step is logged, and `snapshot()` is what the Tor pill and the Tor tab show.
+Two or three failed checks in a row (about 8 to 12 seconds) ask for new circuits. If it still fails after about 25 seconds
+(and Tor has been ready for about 30), Tor is stopped and started again with a DIFFERENT way of connecting (direct, then each
+bridge type); then again after a wait that doubles each time, until 5 to 8 ways have been tried. Every number above is a
+centre times a fresh draw (0.6 to 1.5), the check interval included, and a new set is drawn for each recovery. Each step is logged, and `snapshot()` is what the Tor pill and the Tor tab show.
 
 The decision (`fast_step`) takes plain numbers, like core_logic.py; every wait is a centre times a drawn number, never a
 fixed delay.
@@ -44,18 +45,20 @@ def door_fault(error: str | None) -> bool:
 
 
 def fast_step(fails: int, steps_done: int, since_last_step: float, u: float = 4 / 9,
-              ready_for: float = 1e9, rotations: int = 0) -> str | None:
+              ready_for: float = 1e9, rotations: int = 0, fails_needed: int = FAILS_FOR_NEWID,
+              min_ready: float = MIN_READY_BEFORE_ROTATE, max_rotations: int = MAX_ROTATIONS) -> str | None:
     """What to do now. fails: failed checks in a row. steps_done: steps taken in this recovery. since_last_step: seconds
     since the last one. u: a uniform(0, 1) draw that scales the wait. ready_for: seconds Tor has been ready. rotations: other
     ways of connecting tried so far in this recovery. Returns None, "newid" or "rotate".
     A new way is only tried once Tor has been ready for MIN_READY_BEFORE_ROTATE seconds (so a slow bridge is never cut off
     while it is still connecting), the wait doubles with every way tried (45, 90, 180, 360, 600 s ...), and after
-    MAX_ROTATIONS the rule stops, leaving the slower rules to carry on."""
-    if fails < FAILS_FOR_NEWID:
+    MAX_ROTATIONS the rule stops, leaving the slower rules to carry on. fails_needed, min_ready and max_rotations default to the
+    centres above; FastWatch draws its own for every recovery, so none of them is a fixed number."""
+    if fails < fails_needed:
         return None
     if steps_done == 0:
         return "newid"
-    if rotations >= MAX_ROTATIONS or ready_for < MIN_READY_BEFORE_ROTATE:
+    if rotations >= max_rotations or ready_for < min_ready:
         return None
     base = ROTATE_AFTER if rotations == 0 else min(ROTATE_BACKOFF_CAP, ROTATE_EVERY * 2 ** (rotations - 1))
     return "rotate" if since_last_step >= base * core.scale(u) else None
@@ -67,6 +70,7 @@ class FastWatch:
 
     def __init__(self, rng: random.Random | None = None):
         self.rng = rng or random.Random()
+        self.redraw()
         self.fails = 0
         self.oks = 0
         self.steps = 0
@@ -78,15 +82,26 @@ class FastWatch:
         self.ready_since: float | None = None
         self.history: list[tuple[float, str]] = []
 
+    def redraw(self) -> None:
+        """This recovery's own numbers (a new set after each recovery ends): nothing here runs on a fixed, trackable amount."""
+        r = self.rng
+        self.fails_needed = r.choice((2, 2, 3))                         # failed checks in a row before new circuits
+        self.min_ready = MIN_READY_BEFORE_ROTATE * core.scale(r.random())
+        self.max_rotations = r.randint(5, 8)
+        self.startup_window = STARTUP_WINDOW * core.scale(r.random())
+        self.door_window = 40.0 * core.scale(r.random())                # seconds in which door-faulting visits are counted
+        self.door_need = r.choice((2, 2, 3))                            # ...and how many of them count as a failed check
+        self.greet_timeout = 2.0 * core.scale(r.random())               # seconds the SOCKS greeting is given
+
     def note_action(self, now: float, text: str) -> None:
         self.last_action = text
         self.history = (self.history + [(now, text)])[-20:]
 
     def interval(self, now: float) -> float:
         """Seconds until the next check: often while starting up or recovering, rarely once Tor has been fine a while."""
-        if self.active_since is not None or self.ready_since is None or now - self.ready_since < STARTUP_WINDOW:
-            return CHECK_EVERY
-        return CALM_EVERY
+        base = CHECK_EVERY if (self.active_since is not None or self.ready_since is None
+                               or now - self.ready_since < self.startup_window) else CALM_EVERY
+        return base * core.scale(self.rng.random())             # every wait is its own draw
 
     def tick(self, now: float, ready: bool, ok: bool, why: str = "") -> str | None:
         if not ready:                          # Tor is starting or being restarted: its own watchdog handles that
@@ -101,12 +116,14 @@ class FastWatch:
             if self.active_since is not None and self.oks >= OK_TO_CLEAR:
                 self.note_action(now, f"Tor works again (after {int(now - self.active_since)} s).")
                 self.active_since, self.steps, self.rotations = None, 0, 0
+                self.redraw()
             return None
         self.oks = 0
         self.fails += 1
         self.last_why = why
         step = fast_step(self.fails, self.steps, now - self.last_step_at, self.rng.random(),
-                         now - (self.ready_since if self.ready_since is not None else now), self.rotations)
+                         now - (self.ready_since if self.ready_since is not None else now), self.rotations,
+                         self.fails_needed, self.min_ready, self.max_rotations)
         if step is not None:
             if step == "rotate":
                 self.rotations += 1

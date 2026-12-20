@@ -38,14 +38,16 @@ def test_a_door_that_fails_at_startup_is_acted_on_within_seconds_and_cleared_whe
         return s
     assert tick(ready=False) is None                           # starting: Tor's own watchdog handles it
     assert tick(ok=False, why="door") is None                  # one failed check: not yet
-    t += F.CHECK_EVERY
-    assert tick(ok=False, why="door") == "newid" and acts[0] == ("newid", 4)       # about 8 s after ready, not minutes
+    for _ in range(w.fails_needed - 1):
+        t += F.CHECK_EVERY
+        step = tick(ok=False, why="door")
+    assert step == "newid" and acts[0][0] == "newid" and acts[0][1] <= 12          # within seconds of ready, not minutes
     assert w.snapshot()["active"] and w.snapshot()["steps"] == 1
     for _ in range(40):                                        # keeps failing: another way is tried within about a minute
         t += F.CHECK_EVERY
         if tick(ok=False, why="door") == "rotate":
             break
-    assert acts[-1][0] == "rotate" and acts[-1][1] < 90
+    assert acts[-1][0] == "rotate" and acts[-1][1] < 130
     tick(ready=False)                                          # Tor restarts on the other way
     t += 10
     tick(ok=True)
@@ -56,10 +58,35 @@ def test_a_door_that_fails_at_startup_is_acted_on_within_seconds_and_cleared_whe
 
 
 def test_checks_are_often_during_startup_and_rare_once_tor_has_been_fine_a_while():
-    w = F.FastWatch()
+    w = F.FastWatch(random.Random(5))
     w.tick(0.0, True, True)
-    assert w.interval(10.0) == F.CHECK_EVERY
-    assert w.interval(F.STARTUP_WINDOW + 1) == F.CALM_EVERY
+    often = [w.interval(10.0) for _ in range(50)]
+    assert all(F.CHECK_EVERY * 0.6 <= x <= F.CHECK_EVERY * 1.5 for x in often)
+    calm = [w.interval(F.STARTUP_WINDOW * 2) for _ in range(50)]
+    assert all(F.CALM_EVERY * 0.6 <= x <= F.CALM_EVERY * 1.5 for x in calm)
+    assert min(calm) > max(often) * 0.9 and len(set(often)) > 40          # never the same wait twice in a row
+
+
+def test_nothing_in_the_recovery_runs_on_a_fixed_number():
+    seen = {k: set() for k in ("fails_needed", "min_ready", "max_rotations", "startup_window", "door_window", "door_need",
+                               "greet_timeout")}
+    for seed in range(60):
+        w = F.FastWatch(random.Random(seed))
+        for k in seen:
+            seen[k].add(round(getattr(w, k), 3))
+        assert w.fails_needed in (2, 3) and w.door_need in (2, 3) and 5 <= w.max_rotations <= 8
+        assert F.MIN_READY_BEFORE_ROTATE * 0.6 <= w.min_ready <= F.MIN_READY_BEFORE_ROTATE * 1.5
+        assert 40 * 0.6 <= w.door_window <= 40 * 1.5 and 2.0 * 0.6 <= w.greet_timeout <= 2.0 * 1.5
+    assert all(len(v) > 1 for v in seen.values())                          # every one of them varies
+    w = F.FastWatch(random.Random(9))
+    before = (w.min_ready, w.door_window, w.greet_timeout)
+    w.tick(0.0, True, True)
+    w.tick(4.0, True, False)
+    w.tick(8.0, True, False)
+    w.tick(12.0, True, False)
+    w.tick(16.0, True, True)
+    w.tick(20.0, True, True)                                                 # the recovery ended: a new set is drawn
+    assert (w.min_ready, w.door_window, w.greet_timeout) != before
 
 
 def test_the_tor_pill_says_recovering(tmp_path):
@@ -132,6 +159,7 @@ def test_a_slow_bridge_is_never_cut_off_and_restarts_back_off_and_stop():
     assert waits == sorted(waits) and waits[-1] == F.ROTATE_BACKOFF_CAP
     # after MAX_ROTATIONS the rule leaves it to the slower rules
     assert F.fast_step(2, F.MAX_ROTATIONS + 1, 10_000.0, 0.5, 1e9, F.MAX_ROTATIONS) is None
+    assert F.fast_step(2, 7, 10_000.0, 0.5, 1e9, 7, 2, 30.0, 8) == "rotate"                # the cap is a drawn number too
 
 
 def test_a_watch_that_keeps_failing_gives_up_after_the_cap_but_starts_afresh_once_tor_works():
@@ -143,7 +171,7 @@ def test_a_watch_that_keeps_failing_gives_up_after_the_cap_but_starts_afresh_onc
         t += F.CHECK_EVERY
         if w.tick(t, True, False, "door") == "rotate":
             rotated += 1
-    assert rotated == F.MAX_ROTATIONS                          # and no more, however long it fails
+    assert rotated == w.max_rotations                          # and no more, however long it fails
     w.tick(t + 10, True, True)
     w.tick(t + 14, True, True)
     assert not w.snapshot()["active"] and w.rotations == 0     # it works again: the next trouble starts from scratch
