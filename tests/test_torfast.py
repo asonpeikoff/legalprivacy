@@ -116,3 +116,34 @@ def test_a_dead_socks_door_is_a_failed_check(tmp_path, monkeypatch):
     assert ready and not ok and "nothing is listening" in why
     c.tor.state = "bootstrapping"
     assert c._tor_fast_check() == (False, True, "")            # starting: not this watcher's business
+
+
+def test_a_slow_bridge_is_never_cut_off_and_restarts_back_off_and_stop():
+    # not ready long enough: no new way yet, however long ago the last step was
+    assert F.fast_step(2, 1, 600.0, ready_for=5.0) is None
+    assert F.fast_step(2, 1, 600.0, ready_for=F.MIN_READY_BEFORE_ROTATE) == "rotate"
+    # the wait doubles with every way tried (centres 25, 45, 90, 180, 360, 600 s (capped); each scaled by 0.6 to 1.5)
+    waits = []
+    for rot in range(F.MAX_ROTATIONS):
+        base = F.ROTATE_AFTER if rot == 0 else min(F.ROTATE_BACKOFF_CAP, F.ROTATE_EVERY * 2 ** (rot - 1))
+        waits.append(base)
+        assert F.fast_step(2, rot + 1, base * 1.51, 1.0, 1e9, rot) == "rotate"
+        assert F.fast_step(2, rot + 1, base * 0.59, 0.0, 1e9, rot) is None
+    assert waits == sorted(waits) and waits[-1] == F.ROTATE_BACKOFF_CAP
+    # after MAX_ROTATIONS the rule leaves it to the slower rules
+    assert F.fast_step(2, F.MAX_ROTATIONS + 1, 10_000.0, 0.5, 1e9, F.MAX_ROTATIONS) is None
+
+
+def test_a_watch_that_keeps_failing_gives_up_after_the_cap_but_starts_afresh_once_tor_works():
+    import random as _r
+    w = F.FastWatch(_r.Random(3))
+    t, rotated = 0.0, 0
+    w.tick(t, True, True)
+    for _ in range(4000):                                       # about 4.5 hours of failing checks, Tor always "ready"
+        t += F.CHECK_EVERY
+        if w.tick(t, True, False, "door") == "rotate":
+            rotated += 1
+    assert rotated == F.MAX_ROTATIONS                          # and no more, however long it fails
+    w.tick(t + 10, True, True)
+    w.tick(t + 14, True, True)
+    assert not w.snapshot()["active"] and w.rotations == 0     # it works again: the next trouble starts from scratch

@@ -29,6 +29,9 @@ FAILS_FOR_NEWID = 2          # failed checks in a row before new circuits are as
 ROTATE_AFTER = 25.0          # centre: seconds after the new circuits request, still failing, before another way is tried
 ROTATE_EVERY = 45.0          # centre: and every this often after that
 OK_TO_CLEAR = 2              # good checks in a row that end a recovery
+MIN_READY_BEFORE_ROTATE = 30.0   # Tor must have been "ready" this long before another way is tried (a slow bridge has finished)
+MAX_ROTATIONS = 6            # ways tried in one recovery; after that the slower rules (keepalive.py) carry on alone
+ROTATE_BACKOFF_CAP = 600.0   # the wait between ways doubles each time, up to this (centre)
 
 _DOOR_WORDS = ("isn't accepting", "isnt accepting", "socks", "proxy", "connection refused")
 _SITE_WORDS = ("0xf", "onion address", "hidden service", "descriptor", "offline", "moved")
@@ -40,15 +43,22 @@ def door_fault(error: str | None) -> bool:
     return bool(e) and not any(w in e for w in _SITE_WORDS) and any(w in e for w in _DOOR_WORDS)
 
 
-def fast_step(fails: int, steps_done: int, since_last_step: float, u: float = 4 / 9) -> str | None:
+def fast_step(fails: int, steps_done: int, since_last_step: float, u: float = 4 / 9,
+              ready_for: float = 1e9, rotations: int = 0) -> str | None:
     """What to do now. fails: failed checks in a row. steps_done: steps taken in this recovery. since_last_step: seconds
-    since the last one. u: a uniform(0, 1) draw that scales the wait. Returns None, "newid" or "rotate"."""
+    since the last one. u: a uniform(0, 1) draw that scales the wait. ready_for: seconds Tor has been ready. rotations: other
+    ways of connecting tried so far in this recovery. Returns None, "newid" or "rotate".
+    A new way is only tried once Tor has been ready for MIN_READY_BEFORE_ROTATE seconds (so a slow bridge is never cut off
+    while it is still connecting), the wait doubles with every way tried (45, 90, 180, 360, 600 s ...), and after
+    MAX_ROTATIONS the rule stops, leaving the slower rules to carry on."""
     if fails < FAILS_FOR_NEWID:
         return None
     if steps_done == 0:
         return "newid"
-    wait = (ROTATE_AFTER if steps_done == 1 else ROTATE_EVERY) * core.scale(u)
-    return "rotate" if since_last_step >= wait else None
+    if rotations >= MAX_ROTATIONS or ready_for < MIN_READY_BEFORE_ROTATE:
+        return None
+    base = ROTATE_AFTER if rotations == 0 else min(ROTATE_BACKOFF_CAP, ROTATE_EVERY * 2 ** (rotations - 1))
+    return "rotate" if since_last_step >= base * core.scale(u) else None
 
 
 class FastWatch:
@@ -60,6 +70,7 @@ class FastWatch:
         self.fails = 0
         self.oks = 0
         self.steps = 0
+        self.rotations = 0
         self.last_step_at = 0.0
         self.active_since: float | None = None
         self.last_why = ""
@@ -89,13 +100,16 @@ class FastWatch:
             self.oks += 1
             if self.active_since is not None and self.oks >= OK_TO_CLEAR:
                 self.note_action(now, f"Tor works again (after {int(now - self.active_since)} s).")
-                self.active_since, self.steps = None, 0
+                self.active_since, self.steps, self.rotations = None, 0, 0
             return None
         self.oks = 0
         self.fails += 1
         self.last_why = why
-        step = fast_step(self.fails, self.steps, now - self.last_step_at, self.rng.random())
+        step = fast_step(self.fails, self.steps, now - self.last_step_at, self.rng.random(),
+                         now - (self.ready_since if self.ready_since is not None else now), self.rotations)
         if step is not None:
+            if step == "rotate":
+                self.rotations += 1
             if self.active_since is None:
                 self.active_since = now
             self.steps += 1

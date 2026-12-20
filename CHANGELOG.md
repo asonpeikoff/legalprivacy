@@ -1,5 +1,9 @@
 # Changelog
 
+## v2.27.2
+
+- **The fast Tor recovery can no longer thrash.** A new way of connecting is only tried once Tor has been connected for at least 30 seconds (so a slow bridge such as Snowflake is never cut off while it is still connecting), the wait doubles with every way tried (about 25, 45, 90, 180, 360, then 600 seconds), and after 6 ways in one recovery it stops and leaves the slower rules to carry on. A recovery that ends because Tor works again starts from scratch next time.
+
 ## v2.27.1
 
 - **A Tor whose SOCKS door fails at startup is fixed in seconds, and you can see it.** It used to take about ten minutes: the fixes were triggered by four failed onion visits in a row (visits are sparse on purpose), then waited a drawn 3 to 7 minutes between steps, and bridges only changed after three fixes in ten minutes. Now Tor itself is checked every 4 seconds (does the SOCKS door answer, does Tor have circuits, are the noise's visits failing on the door), for the first 10 minutes after it connects and every 20 seconds after that. Two failed checks (about 8 seconds) ask for new circuits; if it still fails after about 25 seconds Tor is stopped and started again with a different way of connecting (direct, then each bridge type), then again about every 45 seconds while it keeps failing. Every step is written to the Tor log, and the Tor pill (web and desktop app) says "Tor: recovering" with the last step as its tooltip until Tor works again. Not yet seen on your own machine: this is based on how the slow rules were built, not on your log, so if it recurs, copy the Tor log lines around it.
