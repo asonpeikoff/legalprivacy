@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v2.27.1
+
+- **A Tor whose SOCKS door fails at startup is fixed in seconds, and you can see it.** It used to take about ten minutes: the fixes were triggered by four failed onion visits in a row (visits are sparse on purpose), then waited a drawn 3 to 7 minutes between steps, and bridges only changed after three fixes in ten minutes. Now Tor itself is checked every 4 seconds (does the SOCKS door answer, does Tor have circuits, are the noise's visits failing on the door), for the first 10 minutes after it connects and every 20 seconds after that. Two failed checks (about 8 seconds) ask for new circuits; if it still fails after about 25 seconds Tor is stopped and started again with a different way of connecting (direct, then each bridge type), then again about every 45 seconds while it keeps failing. Every step is written to the Tor log, and the Tor pill (web and desktop app) says "Tor: recovering" with the last step as its tooltip until Tor works again. Not yet seen on your own machine: this is based on how the slow rules were built, not on your log, so if it recurs, copy the Tor log lines around it.
+
+## v2.27.0
 
 - **Releases build again.** The Linux build now runs in an AlmaLinux container as root, which left dist/ root-owned and made the AppImage step fail with "Permission denied"; the files are handed back to the runner user first.
 - **Tor Browser opens again when legalPrivacy runs as a background service.** The service (and the `.deb`/`.rpm` package) has no screen of its own, so Tor Browser, started from it, had no desktop to open on and exited without a word. It now finds your desktop session from your own running programs, starts Tor Browser inside that session (so it is not tied to the service's private /tmp or stopped when the service restarts), and says so plainly when no desktop session exists. A Tor Browser that exits straight away now reports why (and the last lines of `torbrowser.log`) instead of nothing. If the app's own Tor is not connected within 45 seconds, Tor Browser opens with its own Tor that time instead of refusing. Not yet confirmed on your own machine: this was reproduced here with a service-like environment, not with your systemd setup.

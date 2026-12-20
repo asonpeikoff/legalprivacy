@@ -376,6 +376,9 @@ class Controller:
         self.installer = Installer(self.log)          # installs a missing noise browser by itself (see autoinstall.py)
         from .keepalive import KeepAlive
         self._keepalive = KeepAlive(self)
+        from .torfast import FastWatch
+        self._tor_fast = FastWatch()                   # startup SOCKS failure: fast recovery (torfast.py)
+        self._tor_fast_thread: threading.Thread | None = None
         self._keepalive_thread: threading.Thread | None = None
         from .spray import Spray
         self.spray = Spray(self.feeds, lambda: {"on": self.profile.extras.spray, "level": self.profile.extras.spray_level},
@@ -1615,6 +1618,7 @@ class Controller:
         d["version_status"], d["alert"] = tm.version_status, tm.alert
         d["selftest"] = getattr(self, "tor_test", None)
         d["dns_test"] = getattr(self, "_dns_test", None)
+        d["recovery"] = self._tor_fast.snapshot()
         return d
 
     # ── Tor DNS (optional) ──────────────────────────────────────────────────
@@ -2477,6 +2481,13 @@ class Controller:
                     self.log.warn("app", f"Keep-alive check failed: {exc!r}")
         self._keepalive_thread = threading.Thread(target=_loop, daemon=True, name="keep-alive")
         self._keepalive_thread.start()
+        if self._tor_fast_thread is None or not self._tor_fast_thread.is_alive():
+            from . import torfast
+            gate = threading.Event()
+            self._tor_fast_thread = threading.Thread(
+                target=torfast.run, name="tor-fast", daemon=True,
+                args=(self._tor_fast, lambda: False, lambda secs: gate.wait(secs), self._tor_fast_check, self._tor_fast_act))
+            self._tor_fast_thread.start()
 
     def _resume_later(self) -> None:
         """End the 3-second Stop or Pause you asked for (the watchdog does the same if this timer is missed)."""
@@ -2610,6 +2621,60 @@ class Controller:
                            "role": None, "detail": "Tor check", "on_page_s": 0}])
         except Exception:
             pass
+
+    # ── fast recovery of a Tor whose SOCKS door fails right after it starts (torfast.py) ──
+    def _tor_fast_check(self) -> tuple[bool, bool, str]:
+        """(Tor is ready, it is healthy, why not): does the SOCKS door answer, does Tor have circuits, and are the noise's own
+        onion visits failing on the door itself? Quick (a couple of seconds at most); never raises."""
+        t = self.tor
+        if t is None or not self._tor_cfg().enabled or getattr(self, "tor_user_stopped", False) or t.state != "ready":
+            return False, True, ""
+        from .torbrowser import socks_answers
+        host, _, port = (t.socks_addr or "").rpartition(":")
+        try:
+            why = socks_answers(host or "127.0.0.1", int(port), timeout=2.0)
+        except (TypeError, ValueError):
+            return True, True, ""
+        if why:
+            return True, False, why
+        try:
+            from .torcontrol import TorControl
+            with TorControl(t.control_host, t.control_port, t.control_password, t.cookie_path) as c:
+                if str(c.getinfo("status/circuit-established")).strip() == "0":
+                    return True, False, "Tor has no working circuits"
+        except Exception:
+            pass                                         # cannot ask: do not blame Tor for that
+        r = getattr(self, "runner", None)
+        now = time.time()
+        faults = [x for x in (getattr(r, "door_faults", None) or []) if now - x < 40]
+        if len(faults) >= 2:
+            return True, False, "the noise's onion visits cannot use Tor's SOCKS door"
+        return True, True, ""
+
+    def _tor_fast_act(self, step: str, why: str) -> None:
+        """One step of the fast recovery: new circuits first, then (and again every ~45 s while it keeps failing) a different
+        way of connecting. Said in the Tor log and kept for the Tor pill."""
+        t, w, now = self.tor, self._tor_fast, time.time()
+        if t is None:
+            return
+        managed = getattr(t, "mode", "") == "managed"
+        if step == "rotate" and managed and not t.browser_open():
+            before = t.bridge_mode
+            way = t.change_bridge_type()
+            names = lambda m: "a direct connection" if m == "off" else f"its {'saved' if m == 'custom' else m} bridges"   # noqa: E731
+            text = (f"Tor's SOCKS door is still failing ({why}): stopping Tor, switching from {names(before)} to "
+                    f"{names(way)} and starting it again.") if way != before else \
+                   f"Tor's SOCKS door is still failing ({why}) and there is no other way to connect to try; starting Tor again."
+            self.log.warn("tor", text)
+            w.note_action(now, text)
+            if way == before:
+                t.restart()                              # only one way to connect: at least start Tor afresh
+            self._reset_tor_lanes()
+            return
+        text = f"Tor's SOCKS door is failing right after it started ({why}): asking for new circuits now."
+        self.log.warn("tor", text)
+        w.note_action(now, text)
+        self.new_identity(spare_browser=False)
 
     def _reset_tor_lanes(self) -> None:
         """Every Tor fix also gives the noise's Tor lane a fresh start: its hidden browser is closed (the next onion
