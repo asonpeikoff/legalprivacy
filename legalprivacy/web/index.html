@@ -51,6 +51,7 @@ th{color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--pane
 td.url{font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 #actTable{table-layout:fixed;width:100%}#actTable td{overflow:hidden}
 #actTable tr.open td.url{white-space:normal;word-break:break-all}
+#actTable .ufull,#actTable tr.open .ushort{display:none}#actTable tr.open .ufull{display:inline}
 #actTable td.beh{white-space:nowrap;text-overflow:ellipsis;cursor:pointer}#actTable tr.open td.beh{white-space:normal}
 @media (max-width:700px){#actTable .acol{display:none}}
 .scroll{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
@@ -1242,7 +1243,7 @@ const fmtB=n=>n>1e9?(n/1e9).toFixed(2)+' GB':n>1e6?(n/1e6).toFixed(1)+' MB':n>1e
 $$('#nav button').forEach(b=>b.onclick=()=>{$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('.tab').forEach(t=>t.classList.toggle('on',t.id==='t-'+b.dataset.t));if(b.dataset.t==='log')renderLog(true);if(b.dataset.t==='set')fillSettings(true);if(b.dataset.t==='tor')fillTor(true);if(b.dataset.t==='tools')$('#toolCfg').textContent=S?S.config_path:'';if(b.dataset.t==='mylist')loadML();if(b.dataset.t==='ml')loadMLTab();if(b.dataset.t==='proof'){pollProof();loadLeak()}});
 
 let logEpoch=null,bootId=null;
-let S=null, hits=[], hitAfter=0, logs=[], logAfter=0, errCount=0, srcOn=new Set(), srcAll=new Set(['app','scheduler','clearnet','browser','tor','onion','tools','mylist']);
+let S=null, openHits=new Set(), hits=[], hitAfter=0, logs=[], logAfter=0, errCount=0, srcOn=new Set(), srcAll=new Set(['app','scheduler','clearnet','browser','tor','onion','tools','mylist']);
 let dirty={set:false,tor:false};
 
 // ---------- header buttons
@@ -1322,7 +1323,7 @@ async function poll(){
     // numbers start again at 1): empty our copy and read everything from the start, or nothing new would ever show.
     if(bootId!==null&&S.boot!==undefined&&S.boot!==bootId){location.reload();return}   // a new run (update/restart): load its page
     if((S.log_epoch!==undefined&&S.log_epoch!==logEpoch)||(S.boot!==undefined&&S.boot!==bootId)){
-      if(logEpoch!==null||bootId!==null){logs=[];hits=[];errCount=0;logAfter=0;hitAfter=0;renderLog(true);renderAct();renderTorLog()}
+      if(logEpoch!==null||bootId!==null){logs=[];hits=[];openHits.clear();errCount=0;logAfter=0;hitAfter=0;renderLog(true);renderAct();renderTorLog()}
       logEpoch=S.log_epoch;bootId=S.boot===undefined?null:S.boot}
     const [h,l]=await Promise.all([api('/api/hits?after='+hitAfter),api('/api/logs?after='+logAfter+'&level=debug')]);
     if(h.hits.length){hits.push(...h.hits);hitAfter=h.hits[h.hits.length-1].seq;if(hits.length>3000)hits=hits.slice(-2000);renderAct()}
@@ -1728,21 +1729,23 @@ $('#sparkRange').onchange=()=>{sparkRange=parseFloat($('#sparkRange').value);his
 $('#histClear').onclick=async()=>{if(!confirm('Delete the saved graph history? The App log and Requests are not touched.'))return;try{await api('/api/history/clear',{});histData=null;histAt=0;toast('Graph history cleared');renderSpark();loadHistory(true)}catch(e){toast(e.message,1)}};
 // activity
 ['aLane','aEng','aErr','aQ'].forEach(id=>$('#'+id).oninput=renderAct);
-// long .onion names are shortened in the middle; the full address is in the tooltip
+// long .onion names are shortened in the middle; the full address is in the tooltip and in the opened row
 function shortUrl(u){return String(u).replace(/([a-z2-7]{10})[a-z2-7]{30,}([a-z2-7]{6}\.onion)/g,'$1…$2')}
 function renderNow(){const all=S&&(S.current_all&&S.current_all.length?S.current_all:(S.current?[S.current]:[])), el=$('#aNow');if(!el)return;
   if(!all.length){el.style.display='none';return}
   const lane=l=>l==='tor'?'🧅 tor':l==='clearnet-plain'?'no browser':'browser';
   const what=c=>c.role==='search'?'looking at search results':c.engine==='dns'?'DNS lookup':c.engine==='packages'?'installing a package':c.role==='result'?'reading a result':'on a page';
   el.style.display='';el.innerHTML=`<b>Now (${all.length} at once):</b><ul style="margin:4px 0 0 18px;padding:0">`+all.map(c=>`<li>${esc(lane(c.lane))} — ${esc(what(c))} — <code>${esc(shortUrl(c.url))}</code> <span class="mute">for ${Math.max(0,Math.round(Date.now()/1000-c.started))} s</span></li>`).join('')+'</ul>'}
+function urlCell(u){const s=shortUrl(u);return s===String(u)?esc(u):`<span class="ushort">${esc(s)}</span><span class="ufull">${esc(u)}</span>`}
 function renderAct(){
   const ln=$('#aLane').value,en=$('#aEng').value,er=$('#aErr').checked,q=$('#aQ').value.toLowerCase();
   const rows=hits.filter(h=>(!ln||h.lane===ln)&&(!en||h.engine===en)&&(!er||!h.ok)&&(!q||h.url.toLowerCase().includes(q))).slice(-400).reverse();
   $('#aCount').textContent=rows.length+' shown / '+hits.length;
   const lane=l=>l==='tor'?'🧅 tor':l==='clearnet-plain'?'no browser':'clearnet';
   const onP=s=>!s?'':s<60?Math.round(s)+' s':s<3600?Math.floor(s/60)+' m '+Math.round(s%60)+' s':'1 h+';
-  $('#aBody').innerHTML=rows.map(h=>`<tr><td>${fmtT(h.ts)}</td><td class="acol">${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${esc(shortUrl(h.url))}</td>${(b=>`<td class="small beh" title="${esc(b)}">${esc(b)}</td>`)([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}<td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error'))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
-  $$('#aBody tr').forEach(tr=>tr.onclick=()=>tr.classList.toggle('open'));
+  $('#aBody').innerHTML=rows.map(h=>`<tr data-seq="${h.seq}"${openHits.has(h.seq)?' class="open"':''}><td>${fmtT(h.ts)}</td><td class="acol">${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${urlCell(h.url)}</td>${(b=>`<td class="small beh" title="${esc(b)}">${esc(b)}</td>`)([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}<td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error'))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
+  // remembered by request number, because every new request redraws the table
+  $$('#aBody tr').forEach(tr=>tr.onclick=()=>{const n=+tr.dataset.seq;tr.classList.toggle('open')?openHits.add(n):openHits.delete(n)});
 }
 // log
 function renderChips(){

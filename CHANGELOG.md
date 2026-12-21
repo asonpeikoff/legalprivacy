@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Clicking a row in Requests shows the full `.onion` address.** The opened row still showed the shortened name
+  (`abcdefghij…uvwxyz.onion`), so on onion visits the click seemed to do nothing. An opened row also stays open now
+  when new requests arrive; before, each new request redrew the table and closed it.
+
 ## v2.27.2
 
 - **The fast Tor recovery can no longer thrash.** A new way of connecting is only tried once Tor has been connected for at least 30 seconds (so a slow bridge such as Snowflake is never cut off while it is still connecting), the wait doubles with every way tried (about 25, 45, 90, 180, 360, then 600 seconds), and after 6 ways in one recovery it stops and leaves the slower rules to carry on. A recovery that ends because Tor works again starts from scratch next time. None of these numbers is fixed: the check interval, how many failed checks (2 or 3), the 25 and 30 second waits, the way cap (5 to 8), the window for failing visits and the SOCKS greeting time are each a centre times a fresh draw (0.6 to 1.5), and a new set is drawn for every recovery, so nothing runs on a trackable cadence.
