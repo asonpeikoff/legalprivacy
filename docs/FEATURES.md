@@ -156,7 +156,8 @@ visits (section 3b) are part of the same extension.
 
 - **Reading a page** (`humanize.HumanDriver`): scrolls in bursts, pauses to read, scrolls back up, moves the mouse,
   selects text, sometimes clicks a link or a search result. Every visit in Requests says what it did ("12 scrolls, 64%
-  depth, 48s on page, 1 scroll-back"); click a row to read all of it.
+  depth, 48s on page, 1 scroll-back"); click a row to read all of it and
+  see the full address (`.onion` names are shortened until then). An opened row stays open as new requests arrive.
 - **Search pages** are read one of three ways: a quick glance, half a screen and a pause, or one smooth skim.
 - **Searches lead to visits**: a result is clicked right after the search, not at random later.
 - **Second tabs** (`multi_tab`, **on**): now and then a link opens in a new tab, the first page is read, then the new
