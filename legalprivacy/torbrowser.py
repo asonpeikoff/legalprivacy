@@ -353,6 +353,72 @@ def launch_log() -> Path:
     return app_dir() / "torbrowser.log"
 
 
+_DESKTOP_VARS = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS",
+                 "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_DATA_DIRS")
+
+
+def desktop_env(environ: dict[str, str] | None = None, proc: str = "/proc", uid: int | None = None) -> dict[str, str]:
+    """The variables a program needs to open a window (Linux). When legalPrivacy runs as a background service they are
+    missing (a service has no screen), so they are read from one of this user's own running desktop programs. Empty when
+    there is no desktop session to be found (nobody is logged in to a screen)."""
+    env = dict(os.environ if environ is None else environ)
+    if uid is None:
+        uid = os.getuid() if hasattr(os, "getuid") else 0
+    have = {k: env[k] for k in _DESKTOP_VARS if env.get(k)}
+    if have.get("DISPLAY") or have.get("WAYLAND_DISPLAY"):
+        if "XDG_RUNTIME_DIR" not in have and os.path.isdir(f"/run/user/{uid}"):
+            have["XDG_RUNTIME_DIR"] = f"/run/user/{uid}"
+        return have
+    try:
+        pids = [p for p in os.listdir(proc) if p.isdigit()]
+    except OSError:
+        return {}
+    for pid in pids:
+        try:
+            if os.stat(f"{proc}/{pid}").st_uid != uid:
+                continue
+            raw = Path(f"{proc}/{pid}/environ").read_bytes().decode("utf-8", "ignore")
+        except OSError:
+            continue
+        found = dict(kv.split("=", 1) for kv in raw.split("\0") if "=" in kv)
+        if found.get("DISPLAY") or found.get("WAYLAND_DISPLAY"):
+            cand = {k: found[k] for k in _DESKTOP_VARS if found.get(k)}
+            if "XDG_RUNTIME_DIR" not in cand and os.path.isdir(f"/run/user/{uid}"):
+                cand["XDG_RUNTIME_DIR"] = f"/run/user/{uid}"
+            return cand
+    return {}
+
+
+def _in_service() -> bool:
+    return os.environ.get("LEGALPRIVACY_SERVICE") == "1" or not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def _launch_via_user_manager(start: Path, env: dict[str, str], logfile: str | None) -> bool:
+    """Start Tor Browser as a transient unit of the user's own systemd session. A background service has its own private
+    /tmp (so the X11 socket is hidden) and Tor Browser started inside it would die with the service; the user's session has
+    neither problem. False when that is not possible here (the caller then starts it directly)."""
+    import shutil
+    exe = shutil.which("systemd-run")
+    rt = env.get("XDG_RUNTIME_DIR")
+    if not exe or not rt or not os.path.exists(f"{rt}/bus"):
+        return False
+    cmd = [exe, "--user", "--collect", "--quiet", f"--unit=legalprivacy-torbrowser-{int(time.time())}",
+           f"--working-directory={start.parent}", "-p", "KillMode=process"]
+    if logfile:
+        cmd += ["-p", f"StandardOutput=append:{logfile}", "-p", f"StandardError=append:{logfile}"]
+    for k, v in env.items():
+        if k in _DESKTOP_VARS or k.startswith("TOR_") or k in ("PATH", "HOME", "LANG", "LD_LIBRARY_PATH"):
+            cmd.append(f"--setenv={k}={v}")
+    cmd.append(str(start))
+    run_env = {**os.environ, "XDG_RUNTIME_DIR": rt,
+               "DBUS_SESSION_BUS_ADDRESS": env.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path={rt}/bus"}
+    try:
+        r = subprocess.run(cmd, env=run_env, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
 def launch(shared: dict[str, str] | None = None) -> None:
     if not supported():
         raise TorBrowserError("On this system, get Tor Browser from " + DOWNLOAD_PAGE)
@@ -365,25 +431,40 @@ def launch(shared: dict[str, str] | None = None) -> None:
     verify_install()
     customize()
     env = {**clean_env(), **(shared or {})}
+    via_manager = False
+    if sys.platform.startswith("linux"):
+        desk = desktop_env()
+        if not (desk.get("DISPLAY") or desk.get("WAYLAND_DISPLAY")):
+            raise TorBrowserError("legalPrivacy is running in the background and no desktop session was found for this user, so "
+                                  "Tor Browser has no screen to open on. Log in to the desktop on this computer (not only "
+                                  "over SSH) and try again.")
+        env.update(desk)
+        via_manager = _in_service()
     try:                                    # keep what it prints: when it cannot connect, the reason is usually here
         log = open(launch_log(), "ab")  # noqa: SIM115 (handed to the child process, which keeps it)
         log.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} start-tor-browser "
-                  f"({'shared Tor' if shared else 'its own Tor'}) ---\n".encode())
+                  f"({'shared Tor' if shared else 'its own Tor'}{', in your desktop session' if via_manager else ''}) ---\n".encode())
         log.flush()
     except OSError:
         log = subprocess.DEVNULL
-    proc = subprocess.Popen([str(start), "--detach"], cwd=str(start.parent), stdin=subprocess.DEVNULL, env=env,
-                            stdout=log, stderr=log, start_new_session=True)
-    try:                                    # --detach returns at once; a failure to even start shows in its exit code
-        rc = proc.wait(timeout=10)
+    if via_manager and _launch_via_user_manager(start, env, str(launch_log())):
+        return
+    try:
+        proc = subprocess.Popen([str(start), "--detach"], cwd=str(start.parent), stdin=subprocess.DEVNULL, env=env,
+                                stdout=log, stderr=log, start_new_session=True)
+    except OSError as exc:
+        raise TorBrowserError(f"Tor Browser could not be started: {exc}") from exc
+    try:                                    # --detach: the script hands over and exits at once; a failure shows as a non-zero exit
+        rc = proc.wait(timeout=15)
     except subprocess.TimeoutExpired:
-        rc = 0
-    if rc:
+        return
+    if rc != 0:
+        tail = ""
         try:
-            tail = " ".join(launch_log().read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:])
+            tail = " ".join(launch_log().read_text(errors="ignore").split()[-40:])
         except OSError:
-            tail = ""
-        raise TorBrowserError(f"Tor Browser did not start (exit code {rc}). {tail[:300]} (log: {launch_log()})")
+            pass
+        raise TorBrowserError(f"Tor Browser did not start (it exited with code {rc}). {tail}".strip())
 
 
 class TorBrowserManager:
@@ -438,7 +519,11 @@ class TorBrowserManager:
             self._say("warn", f"Tor Browser: {exc}")
 
     def _launch_now(self) -> None:
-        shared = self.shared_fn()                       # raises if sharing is on but the app's Tor isn't ready
+        try:
+            shared = self.shared_fn()                   # raises if sharing is on but the app's Tor isn't ready
+        except TorBrowserError as exc:                  # still open Tor Browser: with its own Tor, this once
+            self._say("warn", f"Tor Browser will use its own Tor this time, not the app's: {exc}")
+            shared = None
         self._launch(shared) if shared else self._launch()
 
     def auto_update(self) -> None:

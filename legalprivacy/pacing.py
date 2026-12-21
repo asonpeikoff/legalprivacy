@@ -37,20 +37,28 @@ class ShapingProfile:
     seed: int = 0                  # re-seeds the lane's transport randomness for this session
 
     @classmethod
-    def draw(cls, rng: random.Random, base_min: float = 3.0, base_max: float = 25.0) -> "ShapingProfile":
+    def draw(cls, rng: random.Random, base_min: float = 3.0, base_max: float = 25.0,
+             rhythm: dict | None = None) -> "ShapingProfile":
         """Draw a fresh profile around the hour's base delay range, jittering the parameters
-        themselves — not just the draws from them — so the machine differs every session."""
+        themselves — not just the draws from them — so the machine differs every session.
+
+        `rhythm` is the persona's online hours (interests.PERSONA_RHYTHM): the ranges its busy evening, day/night
+        swing and sitting size are drawn from. Without one, the general ranges below."""
+        r = rhythm or {}
+        sit = r.get("sitting", (2.0, 6.0))
+        peak = r.get("peak", (18.0, 23.0))
+        strength = r.get("strength", (0.5, 1.0))
         min_delay = max(0.8, base_min * rng.uniform(0.6, 1.5))
         max_delay = max(min_delay + 2.0, base_max * rng.uniform(0.7, 1.6))
         return cls(
             min_delay=min_delay,
             max_delay=max_delay,
             min_gap=min(min_delay, rng.uniform(0.8, 2.5)),
-            sitting_median=rng.uniform(2.0, 6.0),
+            sitting_median=rng.uniform(*sit),
             sitting_sigma=rng.uniform(0.4, 0.9),
             gap_median=rng.uniform(6.0, 15.0),
-            diurnal_peak=rng.uniform(18.0, 23.0),
-            diurnal_strength=rng.uniform(0.5, 1.0),
+            diurnal_peak=rng.uniform(*peak) % 24.0,
+            diurnal_strength=rng.uniform(*strength),
             burst_max=rng.randint(3, 8),
             burst_stagger_max=rng.uniform(0.05, 0.25),
             burst_parallel=rng.randint(2, 6),

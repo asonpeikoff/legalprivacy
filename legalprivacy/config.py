@@ -304,6 +304,8 @@ class ExtrasConfig:
     packages: str = "auto"        # real pip/npm installs (removed again): auto (techy personas) | on | off
     household: bool = False       # noise from a virtual household of several people
     household_size: int = 3       # 2..5 people, member 1 = you
+    cover_topics: list = field(default_factory=list)   # topics you search for and want hidden among their neighbours
+    cover_share: float = 0.15     # share of searches about the cover topics (only when there are some)
 
     def validate(self) -> None:
         self.geoban = True   # always on
@@ -345,6 +347,12 @@ class ExtrasConfig:
             raise ConfigError("extras.packages must be auto, on or off")
         if not 2 <= int(self.household_size) <= 5:
             raise ConfigError("extras.household_size must be 2 to 5")
+        from .cover import MAX_TOPICS
+        self.cover_topics = [" ".join(str(t).split())[:60] for t in (self.cover_topics or []) if str(t).strip()]
+        if len(self.cover_topics) > MAX_TOPICS:
+            raise ConfigError(f"Cover topics: at most {MAX_TOPICS} topics.")
+        if not 0 <= float(self.cover_share) <= 0.5:
+            raise ConfigError("extras.cover_share must be between 0 and 0.5")
         if self.site_list not in ("both", "tranco"):
             raise ConfigError("extras.site_list must be both or tranco")
         if int(self.busy_kbps) < 10:
@@ -615,6 +623,9 @@ def apply_overrides(profile: Profile, raw: dict[str, Any]) -> Profile:
             persona=_persona_name(m.get("persona")), persona_share=float(m.get("persona_share", 0.8)),
             packages=str(m.get("packages") or "auto"))
         profile.extras.spray_level = str(m.get("spray_level") or "medium")
+        _cov = m.get("cover_topics") or []
+        profile.extras.cover_topics = [str(x) for x in (_cov.splitlines() if isinstance(_cov, str) else _cov)]
+        profile.extras.cover_share = float(m.get("cover_share", 0.15))
         for _k, _d in (("long_sessions", True), ("multi_tab", True), ("duck_chat", True), ("duck_images", True), ("file_transfers", True), ("keep_alive", True), ("spray", False)):    # fields the call above does not take
             setattr(profile.extras, _k, bool(m.get(_k, _d)))
         if (profile.extras.interests or profile.extras.household) and not profile.extras.interest_salt:

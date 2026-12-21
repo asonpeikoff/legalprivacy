@@ -46,6 +46,9 @@ SPRAY_URLS = {   # big public lists of domains (checked to exist): OpenDNS top a
     "opendns_random": "https://raw.githubusercontent.com/opendns/public-domain-lists/master/opendns-random-domains.txt",
     "top_million": "https://raw.githubusercontent.com/zer0h/top-1000000-domains/master/top-1000000-domains",
 }
+# Hosts currently spreading malware (abuse.ch URLhaus, public domain). Used only to refuse those hosts inside the noise
+# browser; ordinary ad and tracker hosts are deliberately NOT on it, so the noise still looks like a person to them.
+MALWARE_URL = "https://urlhaus.abuse.ch/downloads/hostfile/"
 OPENNIC_URL = "https://servers.opennic.org/"     # the public server table (features + Pass/Fail)
 DS_ROWS = "https://datasets-server.huggingface.co/rows"
 DATASETS = [  # (dataset, config, split, field, conservative max row index)
@@ -55,6 +58,7 @@ DATASETS = [  # (dataset, config, split, field, conservative max row index)
 # A shipped snapshot (data/feeds/snapshot.json.gz) means users never need to fetch these.
 # If they opt in to auto-refresh, sources are re-fetched only this rarely.
 TTL = {k: 90 * 86400 for k in ("trends", "wiki", "news", "dataset", "tranco", "deny", "opennic", "crux", "spray")}
+TTL["malware"] = 7 * 86400          # malware hosts change quickly: a week-old copy is the oldest worth keeping
 _SKIP_WIKI = re.compile(r"^(Main_Page|Special:|Wikipedia:|Portal:|File:|Help:|Category:|Template:|Talk:|User:|-$)")
 
 
@@ -91,7 +95,8 @@ class FeedStore:
         self.fetchers: dict[str, Callable[[], list]] = fetchers or {
             "deny": self._fetch_deny, "trends": self._fetch_trends, "wiki": self._fetch_wiki,
             "news": self._fetch_news, "dataset": self._fetch_dataset, "tranco": self._fetch_tranco,
-            "opennic": self._fetch_opennic, "crux": self._fetch_crux, "spray": self._fetch_spray}
+            "opennic": self._fetch_opennic, "crux": self._fetch_crux, "spray": self._fetch_spray,
+            "malware": self._fetch_malware}
         self.refreshing = False
         self._load()
 
@@ -127,6 +132,14 @@ class FeedStore:
         if getattr(self, "_deny_key", None) != key:          # building a 160k-entry set is not free
             self._deny_set, self._deny_key = set(ent.get("items", [])) | getattr(self, "user_block", set()), key
         return self._deny_set
+
+    def malware_hosts(self) -> set[str]:
+        """Hosts spreading malware right now (URLhaus), for the noise browser to refuse. Empty until fetched."""
+        ent = self._entry("malware")
+        key = (id(ent), ent.get("ts"))
+        if getattr(self, "_mal_key", None) != key:
+            self._mal_set, self._mal_key = set(ent.get("items", [])), key
+        return self._mal_set
 
     def set_user_block(self, hosts: set[str]) -> None:
         """Sites the user told the app to leave alone (from the network map): added to the deny list."""
@@ -286,6 +299,9 @@ class FeedStore:
                     out.append(f"{tag}|{d}")
         return out
 
+    def _fetch_malware(self) -> list[str]:
+        return parse_hostfile(_get(MALWARE_URL, timeout=60).text)
+
     def _fetch_opennic(self) -> list[str]:
         return parse_opennic_servers(_get(OPENNIC_URL, timeout=40).text)
 
@@ -298,6 +314,19 @@ class FeedStore:
                 if host not in ("0.0.0.0", "localhost"):
                     out.append(host)
         return out
+
+
+def parse_hostfile(txt: str) -> list[str]:
+    """Host names from a hosts-format list ("127.0.0.1 host" or "0.0.0.0 host" lines; comments skipped)."""
+    out, seen = [], set()
+    for ln in txt.splitlines():
+        parts = ln.split("#", 1)[0].split()
+        if len(parts) >= 2 and parts[0] in ("127.0.0.1", "0.0.0.0"):
+            host = parts[1].lower().strip(".")
+            if host and host not in ("localhost", "0.0.0.0", "127.0.0.1") and "." in host and host not in seen:
+                seen.add(host)
+                out.append(host)
+    return out
 
 
 def parse_opennic_servers(html: str) -> list[str]:

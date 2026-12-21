@@ -364,7 +364,7 @@ class SettingsTab(Tab):
         self.se_mix.on_change = self._se_touched
         r = c.row((6, 0))
         self.app.btn(r, "Back to defaults", None, "secondary", self.se_defaults).pack(side="left")
-        c.lbl(r, "  Defaults recommended: mostly Google and DuckDuckGo, like real people.", True).pack(side="left")
+        c.lbl(r, "  Defaults recommended: the persona's own engines; each made-up person keeps a home engine.", True).pack(side="left")
 
     def _se_touched(self) -> None:
         self.se_touched = True
@@ -374,8 +374,11 @@ class SettingsTab(Tab):
         return self.se_mix.values() if self.se_touched else {}
 
     def _set_search(self, custom) -> None:
-        from .controller import ENGINE_NAMES, SEARCH_WEIGHTS
-        defaults = dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS))
+        from .controller import ENGINE_NAMES
+        from .engines import engine_defaults
+        # with nothing chosen, the mix shown is the persona's own (each persona has its person's engines)
+        pers = self._get_persona() if hasattr(self, "pers_var") else self.app.ctl.profile.extras.persona
+        defaults = engine_defaults(pers)
         self.se_touched = bool(custom)
         names = list(ENGINE_NAMES)
         items = [{"key": n, "label": n, "value": (custom.get(n, 0) if custom else defaults.get(n, 0))} for n in names]
@@ -407,6 +410,15 @@ class SettingsTab(Tab):
         self.persona_pct.pack(side="left")
         c.lbl(r, "  (90% recommended)", True).pack(side="left")
         self.pers_mix = c.note("", pady=(2, 2))
+        r = c.row()
+        c.lbl(r, "Cover topics").pack(side="left", anchor="n")
+        self.f_text(r, "cover_topics", height=2, width=40).pack(side="left", padx=8)
+        c.lbl(r, "one per line", True).pack(side="left", anchor="n")
+        c.note("None by default. Topics you really search for and would rather not stand out, such as a health worry, a "
+               "legal question or a visa. About 15% of the searches then go to these topics and the ones next to them, "
+               "written the way real people write such searches, so yours are a few among many. Add two or three "
+               "ordinary topics next to a sensitive one. Kept only in your settings on this computer; words the noise "
+               "never searches are skipped, and the log says so.")
         r = c.row()
         c.lbl(r, "Package installs").pack(side="left")
         self.f_combo(r, "packages", [("auto", "Automatic: on for Default mix, Data scientist and Developer (recommended)"), ("on", "On"),
@@ -453,6 +465,8 @@ class SettingsTab(Tab):
         self._persona_changed()
 
     def _persona_changed(self) -> None:
+        if hasattr(self, "se_mix") and not self.se_touched:
+            self._set_search({})                          # the shown engine mix follows the persona
         m = (self.interest.get("personas") or {}).get(self._get_persona())
         self.pers_mix.configure(text=("Mostly: " + " · ".join(f"{k} {round(v * 100)}%" for k, v in m.items()) +
                                       ". A persona takes the place of rotating Interests.") if m else "")

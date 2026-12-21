@@ -270,17 +270,37 @@ def test_the_tor_ladder_tests_then_new_identity_then_restart_then_alarms_at_15_m
     assert steps.count(2) >= 2 and steps.count(3) >= 2 and ka.alarm()
 
 
-def test_a_successful_test_page_does_not_clear_the_alarm_only_a_real_visit_does():
+def test_a_working_tor_is_never_restarted_or_alarmed_over_while_onion_visits_are_simply_not_due():
+    """Dec 11 report: Tor worked (circuits built, an onion page loaded) yet the app kept restarting it and the alarm
+    went off. A test page that loads proves Tor is usable: it ends the episode, so no new identity, restart, wipe,
+    bridge switch or alarm follows, however long the noise's own onion visits are not due."""
     ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=True)
+    swaps = []
+    ctl.tor_change_bridge_type = lambda: swaps.append(wall[0]) or "obfs4"
     start_ok = r.last_onion_ok
+    for _ in range(9):                                              # 45 minutes with no onion visit by the noise
+        advance(5 * 60)
+        assert ka.alarm() is None
+    assert steps == [] and swaps == []                              # never torn down
+    assert probes and len(probes) <= 9                              # one check per quiet stretch, not a burst
+    assert r.last_onion_ok == start_ok                              # the check is not counted as a visit by the noise
+
+
+def test_a_passing_check_gives_a_failing_noise_lane_a_fresh_start_not_a_tor_restart():
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=True)
+    resets = []
+    ctl._reset_tor_lanes = lambda: resets.append(1)
+    r.onion_streak = 4                                              # the noise's own onion visits keep failing
     advance(5 * 60 + 5)
-    assert len(probes) == 1 and steps == []                         # the test page worked: Tor itself is fine
-    assert r.last_onion_ok == start_ok                             # but a probe is not a visit: it stamps nothing
-    assert ka._last_probe_ok == wall[0]
-    advance(11 * 60)                                                # 16+ min, still no real visit: the alarm fires
+    assert probes and resets and steps == [] and ka.alarm() is None
+
+
+def test_the_alarm_still_fires_when_tor_really_is_unusable_and_clears_on_a_page():
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=False)
+    advance(16 * 60)
     al = ka.alarm()
     assert al and al["kind"] == "tor" and "No Tor page has loaded" in al["message"]
-    r.last_onion_ok = wall[0]                                       # a normal visit loaded
+    ka._last_probe_ok = wall[0]                                     # Test Tor (or a check) loaded a page
     advance(5)
     assert ka.alarm() is None
 
@@ -290,11 +310,41 @@ def test_no_ladder_or_alarm_while_no_onion_pages_are_expected():
     r.hour_target = 0                                               # nothing planned this hour
     advance(30 * 60)
     assert not probes and not steps and (ka.alarm() or {}).get('kind') != 'tor'
-    lane = next(ln for ln in r.lanes if ln.name == "tor")
-    lane.budgets["onion"].spent = lane.budgets["onion"].per_day     # the day's onion allowance is used up: not a fault
-    r.hour_target = 5.0
-    advance(30 * 60)
-    assert not probes and (ka.alarm() or {}).get('kind') != 'tor'
+
+
+def test_tor_is_still_watched_after_the_hours_onion_visits_are_used_up():
+    """Dec 21: "last result success, 31 minutes ago", a green pill and no alarm. With the allowance used up nothing was
+    checked, so a Tor that died after the last visit went unnoticed until the next hour."""
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=False)
+    budget = next(ln for ln in r.lanes if ln.name == "tor").budgets["onion"]
+    budget.spent = budget.per_day
+    advance(16 * 60)
+    assert probes and steps and (ka.alarm() or {}).get("kind") == "tor"
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=True)
+    budget = next(ln for ln in r.lanes if ln.name == "tor").budgets["onion"]
+    budget.spent = budget.per_day
+    advance(31 * 60)
+    assert probes and not steps and ka.alarm() is None                # a working Tor is only checked, never touched
+    assert ka.proof()["state"] == "ok"
+
+
+def test_tor_is_only_proven_by_a_page_that_loaded_lately():
+    from legalprivacy.keepalive import tor_proof
+    now = 1_000_000.0
+    assert tor_proof(now - 60, now - 9000, now)["state"] == "ok"
+    assert tor_proof(now - 31 * 60, now - 9000, now) == {"state": "stale", "ts": now - 31 * 60}
+    assert tor_proof(0.0, now - 30, now)["state"] == "checking"
+    assert tor_proof(0.0, now - 9000, now)["state"] == "stale"
+    assert tor_proof(now - 31 * 60, now - 9000, now, quiet=True)["state"] == "quiet"
+
+
+def test_the_desktop_tor_chip_is_not_green_without_recent_proof():
+    import time
+
+    from legalprivacy import gui_logic as L
+    chip = L.tor_chip({"state": "ready", "proof": {"state": "stale", "ts": time.time() - 31 * 60}}, True)
+    assert chip == ("Tor: not confirmed · last worked 31 min ago", "warn")
+    assert L.tor_chip({"state": "ready", "proof": {"state": "ok", "ts": time.time() - 120}}, True)[1] == "ok"
 
 
 def _controller(tmp_path, monkeypatch):
@@ -432,7 +482,7 @@ def test_a_restart_of_the_noise_keeps_todays_counts_this_hours_spending_and_tor_
     assert fresh.last_onion_ok == 0.0                         # a fresh run claims no onion page has loaded
 
 
-def test_the_bridge_type_is_changed_once_just_before_the_alarm_not_at_the_start_of_the_quiet():
+def test_the_bridge_type_is_changed_just_before_the_alarm_not_at_the_start_of_the_quiet():
     ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=False)
     swaps = []
     ctl.tor_change_bridge_type = lambda: swaps.append(wall[0]) or "snowflake"
@@ -455,3 +505,15 @@ def test_the_bridge_type_keeps_being_switched_every_few_minutes_until_a_page_loa
     assert len(swaps) >= first + 3                                  # not once per round: again and again
     gaps = [b - a for a, b in zip(swaps, swaps[1:])]
     assert min(gaps) >= 140
+
+
+def test_test_tor_or_any_check_that_loads_ends_the_alarm_at_once_even_while_the_lane_waits():
+    """Dec 11, second report: Test Tor and the automatic check both got HTTP 200 three times, a minute apart, and the
+    alarm stayed on. A page that loads through Tor ends the alarm the moment it loads, not at some later tick."""
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=False)
+    advance(16 * 60)
+    assert (ka.alarm() or {}).get("kind") == "tor"
+    ka.tor_usable("Test Tor")
+    assert ka.alarm() is None                                       # at once, no tick needed
+    advance(3 * 60)
+    assert ka.alarm() is None

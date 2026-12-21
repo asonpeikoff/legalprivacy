@@ -51,6 +51,7 @@ th{color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--pane
 td.url{font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 #actTable{table-layout:fixed;width:100%}#actTable td{overflow:hidden}
 #actTable tr.open td.url{white-space:normal;word-break:break-all}
+#actTable .ufull,#actTable tr.open .ushort{display:none}#actTable tr.open .ufull{display:inline}
 #actTable td.beh{white-space:nowrap;text-overflow:ellipsis;cursor:pointer}#actTable tr.open td.beh{white-space:normal}
 @media (max-width:700px){#actTable .acol{display:none}}
 .scroll{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
@@ -765,6 +766,8 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="row">How closely it's followed <input type="range" id="persShare" min="10" max="95" step="5" style="flex:1;max-width:220px"> <b class="small" id="persShareP"></b>
       <span class="small mute">(80% recommended, default: mostly, not perfectly; the rest is random)</span></div>
     <div class="small mute" id="persMix"></div>
+    <div class="row">Cover topics <textarea id="eCover" rows="2" style="flex:1;min-width:220px" placeholder="one per line, for example: knee surgery"></textarea></div>
+    <div class="small mute">None by default. Topics you really search for and would rather not stand out, such as a health worry, a legal question or a visa. About 15% of the searches then go to these topics and the ones next to them, written the way real people write such searches, so yours are a few among many. Add two or three ordinary topics next to a sensitive one. Kept only in your settings on this computer; words the noise never searches are skipped, and the log says so.</div>
     <div class="row">📦 Package installs <select id="ePkg"><option value="auto">Automatic: on for Default mix, Data scientist and Developer (recommended, default)</option><option value="on">On</option><option value="off">Off</option></select></div>
     <div class="small mute">Real <code>pip install</code>, <code>pip download</code> and <code>pip uninstall</code> of popular packages (and <code>npm</code>, if you have it), the way someone who codes talks to PyPI and npm. Everything happens in legalPrivacy's own separate environment, never in yours: only ready-built packages, nothing is ever run, and what's installed is removed again. The environment is wiped and rebuilt daily.</div>
     <div style="margin-top:10px"><b>Interests</b> <span class="small mute">— a person has a few steady interests, not random everything. Only used when Persona is “Nobody in particular”: a persona already sets its own themes, and Allowed themes don't change it. “My own corners” are sites and searches from your own life (your sites and repos, Royal Road, PBS NewsHour, Udemy and the like).</span></div>
@@ -783,7 +786,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
       <label class="chk"><input type="checkbox" id="eMetrics"><span><b>Publish numbers for a monitoring dashboard</b> <span class="mute">(off by default; most people never need this) — for people who already run a tool such as Prometheus or Grafana. It adds a page at <code>/metrics?t=&lt;your dashboard token&gt;</code> with counts like hits and failures. Nothing leaves this computer.</span></span></label></details>
     <div style="margin-top:8px"><b>Search engines</b> <span class="small mute">— always adds up to 100%. Every engine also has a hard limit of 20 searches an hour.</span></div>
     <div id="eEngines"></div>
-    <div class="row"><button id="eEngReset">Back to defaults</button> <span class="small mute">(defaults recommended: mostly Google and DuckDuckGo, like real people)</span></div>
+    <div class="row"><button id="eEngReset">Back to defaults</button> <span class="small mute">(defaults recommended: the persona's own engines; a person mostly sticks to one, so each made-up person keeps a home engine)</span></div>
   </div>
   <div class="card"><h3>General</h3>
     <div class="row">Clearnet proxy <input type="text" id="sProxy" placeholder="optional  http:// or socks5://…" style="flex:1;min-width:220px"></div>
@@ -1025,7 +1028,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div id="harMsg" class="small" role="status" aria-live="polite"></div>
     <details class="small" id="harTopWrap" style="display:none"><summary>Sites in your recording: names and counts only</summary><div id="harTop" class="mute"></div></details>
   </div>
-  <div class="card act"><h3>1. Intended pattern <details class="why"><summary>ⓘ</summary><div>What your current settings are meant to produce: expected requests per hour of the day. It comes from the same planner the noise uses (level, random or steady, how random, active hours), run over many simulated days. The shaded band is the usual spread (10th to 90th percentile), the line the middle. Persona changes which sites are visited, not how many or when.</div></details></h3>
+  <div class="card act"><h3>1. Intended pattern <details class="why"><summary>ⓘ</summary><div>What your current settings are meant to produce: expected requests per hour of the day. It comes from the same planner the noise uses (level, random or steady, how random, active hours), run over many simulated days. The shaded band is the usual spread (10th to 90th percentile), the line the middle. Persona changes which sites and search engines are used and where in the day its sessions are busiest, not how many requests an hour.</div></details></h3>
     <div id="aIntended"></div><div class="small"><span class="lgd"><i style="background:var(--acc);opacity:.35"></i>planned range</span><span class="lgd"><i style="background:var(--ink)"></i>typical hour</span></div>
     <div id="aIntendedV" class="gv neutral"></div></div>
   <div class="card act"><h3>2. This session: actual vs intended <details class="why"><summary>ⓘ</summary><div>Requests the noise really made in each 10 minutes over the last 6 hours, over the planned range for that hour. Whole hours where the noise ran well above or below the plan are drawn in red. The teal line is how many different addresses your own apps were connected to (a different measure from requests, shown for rhythm only).</div></details></h3>
@@ -1240,7 +1243,7 @@ const fmtB=n=>n>1e9?(n/1e9).toFixed(2)+' GB':n>1e6?(n/1e6).toFixed(1)+' MB':n>1e
 $$('#nav button').forEach(b=>b.onclick=()=>{$$('#nav button').forEach(x=>x.classList.toggle('on',x===b));$$('.tab').forEach(t=>t.classList.toggle('on',t.id==='t-'+b.dataset.t));if(b.dataset.t==='log')renderLog(true);if(b.dataset.t==='set')fillSettings(true);if(b.dataset.t==='tor')fillTor(true);if(b.dataset.t==='tools')$('#toolCfg').textContent=S?S.config_path:'';if(b.dataset.t==='mylist')loadML();if(b.dataset.t==='ml')loadMLTab();if(b.dataset.t==='proof'){pollProof();loadLeak()}});
 
 let logEpoch=null,bootId=null;
-let S=null, hits=[], hitAfter=0, logs=[], logAfter=0, errCount=0, srcOn=new Set(), srcAll=new Set(['app','scheduler','clearnet','browser','tor','onion','tools','mylist']);
+let S=null, openHits=new Set(), hits=[], hitAfter=0, logs=[], logAfter=0, errCount=0, srcOn=new Set(), srcAll=new Set(['app','scheduler','clearnet','browser','tor','onion','tools','mylist']);
 let dirty={set:false,tor:false};
 
 // ---------- header buttons
@@ -1320,7 +1323,7 @@ async function poll(){
     // numbers start again at 1): empty our copy and read everything from the start, or nothing new would ever show.
     if(bootId!==null&&S.boot!==undefined&&S.boot!==bootId){location.reload();return}   // a new run (update/restart): load its page
     if((S.log_epoch!==undefined&&S.log_epoch!==logEpoch)||(S.boot!==undefined&&S.boot!==bootId)){
-      if(logEpoch!==null||bootId!==null){logs=[];hits=[];errCount=0;logAfter=0;hitAfter=0;renderLog(true);renderAct();renderTorLog()}
+      if(logEpoch!==null||bootId!==null){logs=[];hits=[];openHits.clear();errCount=0;logAfter=0;hitAfter=0;renderLog(true);renderAct();renderTorLog()}
       logEpoch=S.log_epoch;bootId=S.boot===undefined?null:S.boot}
     const [h,l]=await Promise.all([api('/api/hits?after='+hitAfter),api('/api/logs?after='+logAfter+'&level=debug')]);
     if(h.hits.length){hits.push(...h.hits);hitAfter=h.hits[h.hits.length-1].seq;if(hits.length>3000)hits=hits.slice(-2000);renderAct()}
@@ -1615,8 +1618,15 @@ function render(){
   const pt=$('#pTor');
   const torLane=(s.lanes||[]).find(l=>l.name==='tor'),inUse=!!(torLane&&torLane.last_hit_ts&&Date.now()/1000-torLane.last_hit_ts<150&&s.running&&!s.paused);
   if(!torCfg.enabled){pt.className='pill';pt.textContent='Tor: off';pt.title='Tor is off, so no .onion sites are visited. Turn it on in the Tor tab.'}
-  else if(tor.state==='ready'){pt.className='pill ok';pt.textContent=inUse?'Tor: connected · in use':'Tor: connected';
-    pt.title='Connected: Tor has finished starting and can reach the Tor network. "In use" appears while the noise is visiting .onion sites (one in the last couple of minutes).'}
+  else if(tor.recovery&&tor.recovery.active){pt.className='pill warn';pt.textContent='Tor: recovering'+(tor.state==='ready'?'':' ('+(tor.state==='bootstrapping'&&tor.bootstrap_pct?'connecting '+tor.bootstrap_pct+'%':tor.state)+')');
+    pt.title=(tor.recovery.last||'Tor failed right after it started; the app is fixing it.')+' Step '+tor.recovery.steps+'. Details in the Tor log on the Tor tab.'}
+  else if(tor.state==='ready'){const pf=tor.proof||{},ago=pf.ts?agoTxt(pf.ts):'';
+    if(pf.state==='stale'){pt.className='pill warn';pt.textContent='Tor: not confirmed · '+(ago?'last worked '+ago:'no page loaded yet');
+      pt.title='Tor says it is running, but no .onion page has loaded in the last 10 minutes. The app is checking and fixing it; the alarm goes off at about 15 minutes.'}
+    else if(pf.state==='checking'){pt.className='pill warn';pt.textContent='Tor: connected · checking';pt.title='Tor has just connected. It turns green when the first .onion page loads.'}
+    else if(pf.state==='quiet'){pt.className='pill';pt.textContent='Tor: connected · quiet hour';pt.title='Nothing is planned this hour, so Tor is not being used or checked.'+(ago?' It last worked '+ago+'.':'')}
+    else{pt.className='pill ok';pt.textContent=(inUse?'Tor: connected · in use':'Tor: connected')+(ago?' · worked '+ago:'');
+      pt.title='An .onion page loaded through Tor within the last 10 minutes, for the noise or an automatic check, so Tor works.'}}
   else if(tor.state==='error'){pt.className='pill bad';pt.textContent='Tor: problem';pt.title='Tor could not start or lost its connection. Details on the Tor tab.'}
   else {pt.className='pill warn';pt.title='Tor is starting. .onion visits begin when it says connected.';
     const word={installing:'installing',starting:'starting',bootstrapping:'connecting',stopped:'stopped'}[tor.state]||tor.state;
@@ -1654,13 +1664,14 @@ function laneCard(l){
   const EN={search:'Web searches',crawl:'Visits to websites',dns:'Name (DNS) lookups',onion:'Visits to .onion sites (Tor)',packages:'Package installs (pip, npm)'};
   const isT=l.name==='tor';
   const rows=Object.entries(l.engines).map(([e,b])=>`<tr><td style="width:90px" title="${esc(EN[e]||e)}">${e==='onion'?'🧅 ':''}${esc(e)}</td><td><div class="bar ${isT?'tor':''}"><i style="width:${Math.min(100,100*b.spent/Math.max(1,b.per_day))}%"></i></div></td><td style="width:150px" class="mute"><span title="Done so far this hour, out of the most allowed this hour (a ceiling, not a plan). Onion and file ceilings are low on purpose, so Tor traffic is sparse.">${b.spent} of ${b.per_day} max this hour</span></td></tr>`).join('');
-  const st=!l.open?'<span class="pill warn" title="Tor is still starting. This lane begins as soon as Tor is ready.">waiting for Tor</span>':isT?(l.linger==='work'?'<span class="pill ok" title="Using one onion site for 20 to 30 minutes, the way a person does: typing searches, or reading page after page. Other onion visits carry on.">active session</span>':'<span class="pill ok" title="Visiting onion sites on your list: some for a quick look, some read for a while. A site that is offline is skipped and the next one tried.">browsing</span>'):l.linger==='away'?'<span class="pill" title="Long session: a page was left open as if you stepped away. This route stays quiet for a few hours, then comes back to the same page.">stepped away</span>':l.linger==='work'?'<span class="pill ok" title="Long session: it keeps going back to the same page for a while, like working on something.">long session</span>':l.dimmed?'<span class="pill warn" title="A website pushed back, so noise moves on to other sites and this route is used a little less for a while. Normal; it recovers by itself.">slowed down</span>':'<span class="pill ok">active</span>';
+  const st=!l.open?'<span class="pill warn" title="Tor is still starting. This lane begins as soon as Tor is ready.">waiting for Tor</span>':isT?(l.linger!=='work'&&l.engines.onion&&l.engines.onion.spent>=l.engines.onion.per_day?'<span class="pill" title="All of this hour\'s onion visits are done. More come next hour. Tor itself is still checked every few minutes.">done for this hour</span>':l.linger==='work'?'<span class="pill ok" title="Using one onion site for 20 to 30 minutes, the way a person does: typing searches, or reading page after page. Other onion visits carry on.">active session</span>':'<span class="pill ok" title="Visiting onion sites on your list: some for a quick look, some read for a while. A site that is offline is skipped and the next one tried.">browsing</span>'):l.linger==='away'?'<span class="pill" title="Long session: a page was left open as if you stepped away. This route stays quiet for a few hours, then comes back to the same page.">stepped away</span>':l.linger==='work'?'<span class="pill ok" title="Long session: it keeps going back to the same page for a while, like working on something.">long session</span>':l.dimmed?'<span class="pill warn" title="A website pushed back, so noise moves on to other sites and this route is used a little less for a while. Normal; it recovers by itself.">slowed down</span>':'<span class="pill ok">active</span>';
   return `<div class="card"><h3>${isT?'🧅 Through Tor':'Regular internet'} ${st}</h3><table><tbody>${rows}</tbody></table>${laneResult(l)}</div>`
 }
 function agoTxt(ts){if(!ts)return '';const d=Math.max(0,Date.now()/1000-ts);return d<90?Math.round(d)+' s ago':d<5400?Math.round(d/60)+' min ago':(d/3600).toFixed(1)+' h ago'}
 function laneResult(l){
-  let h='';
-  if(l.last_result)h+=`<div class="small ${l.last_result==='success'?'':'warnc'}" style="margin-top:6px">last result: <b>${l.last_result==='success'?'success':'fail'}</b> · ${esc(new Date(l.last_result_ts*1000).toLocaleTimeString())} (${agoTxt(l.last_result_ts)})</div>`;
+  let h='';const pf=l.name==='tor'&&S.tor&&S.tor.proof;
+  if(pf)h+=`<div class="small ${pf.state==='stale'?'warnc':''}" style="margin-top:6px">Tor last worked: <b>${pf.ts?agoTxt(pf.ts):'no page loaded yet'}</b> <span class="mute">(a visit or an automatic check)</span></div>`;
+  if(l.last_result)h+=`<div class="small ${l.last_result==='success'?'':'warnc'}" style="margin-top:6px">${pf?'last visit by the noise':'last result'}: <b>${l.last_result==='success'?'success':'fail'}</b> · ${esc(new Date(l.last_result_ts*1000).toLocaleTimeString())} (${agoTxt(l.last_result_ts)})</div>`;
   if(l.last_error_kept)h+=`<div class="small mute">last error: ${esc(l.last_error_kept)} · ${esc(new Date(l.last_error_ts*1000).toLocaleTimeString())} (${agoTxt(l.last_error_ts)}) · ${l.errors_last_hour||0} error${l.errors_last_hour===1?'':'s'} in the last hour</div>`;
   return h}
 let sparkRange=0.5,histData=null,histAt=0,histBusy=false;
@@ -1724,21 +1735,23 @@ $('#sparkRange').onchange=()=>{sparkRange=parseFloat($('#sparkRange').value);his
 $('#histClear').onclick=async()=>{if(!confirm('Delete the saved graph history? The App log and Requests are not touched.'))return;try{await api('/api/history/clear',{});histData=null;histAt=0;toast('Graph history cleared');renderSpark();loadHistory(true)}catch(e){toast(e.message,1)}};
 // activity
 ['aLane','aEng','aErr','aQ'].forEach(id=>$('#'+id).oninput=renderAct);
-// long .onion names are shortened in the middle; the full address is in the tooltip
+// long .onion names are shortened in the middle; the full address is in the tooltip and in the opened row
 function shortUrl(u){return String(u).replace(/([a-z2-7]{10})[a-z2-7]{30,}([a-z2-7]{6}\.onion)/g,'$1…$2')}
 function renderNow(){const all=S&&(S.current_all&&S.current_all.length?S.current_all:(S.current?[S.current]:[])), el=$('#aNow');if(!el)return;
   if(!all.length){el.style.display='none';return}
   const lane=l=>l==='tor'?'🧅 tor':l==='clearnet-plain'?'no browser':'browser';
   const what=c=>c.role==='search'?'looking at search results':c.engine==='dns'?'DNS lookup':c.engine==='packages'?'installing a package':c.role==='result'?'reading a result':'on a page';
   el.style.display='';el.innerHTML=`<b>Now (${all.length} at once):</b><ul style="margin:4px 0 0 18px;padding:0">`+all.map(c=>`<li>${esc(lane(c.lane))} — ${esc(what(c))} — <code>${esc(shortUrl(c.url))}</code> <span class="mute">for ${Math.max(0,Math.round(Date.now()/1000-c.started))} s</span></li>`).join('')+'</ul>'}
+function urlCell(u){const s=shortUrl(u);return s===String(u)?esc(u):`<span class="ushort">${esc(s)}</span><span class="ufull">${esc(u)}</span>`}
 function renderAct(){
   const ln=$('#aLane').value,en=$('#aEng').value,er=$('#aErr').checked,q=$('#aQ').value.toLowerCase();
   const rows=hits.filter(h=>(!ln||h.lane===ln)&&(!en||h.engine===en)&&(!er||!h.ok)&&(!q||h.url.toLowerCase().includes(q))).slice(-400).reverse();
   $('#aCount').textContent=rows.length+' shown / '+hits.length;
   const lane=l=>l==='tor'?'🧅 tor':l==='clearnet-plain'?'no browser':'clearnet';
   const onP=s=>!s?'':s<60?Math.round(s)+' s':s<3600?Math.floor(s/60)+' m '+Math.round(s%60)+' s':'1 h+';
-  $('#aBody').innerHTML=rows.map(h=>`<tr><td>${fmtT(h.ts)}</td><td class="acol">${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${esc(shortUrl(h.url))}</td>${(b=>`<td class="small beh" title="${esc(b)}">${esc(b)}</td>`)([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}<td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error'))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
-  $$('#aBody tr').forEach(tr=>tr.onclick=()=>tr.classList.toggle('open'));
+  $('#aBody').innerHTML=rows.map(h=>`<tr data-seq="${h.seq}"${openHits.has(h.seq)?' class="open"':''}><td>${fmtT(h.ts)}</td><td class="acol">${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${urlCell(h.url)}</td>${(b=>`<td class="small beh" title="${esc(b)}">${esc(b)}</td>`)([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}<td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error'))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
+  // remembered by request number, because every new request redraws the table
+  $$('#aBody tr').forEach(tr=>tr.onclick=()=>{const n=+tr.dataset.seq;tr.classList.toggle('open')?openHits.add(n):openHits.delete(n)});
 }
 // log
 function renderChips(){
@@ -1819,7 +1832,7 @@ function renderTorStatus(){
   $('#tState').textContent=({stopped:'Stopped',installing:'Installing…',starting:'Starting…',bootstrapping:'Connecting…',ready:'Connected',error:'Problem'})[t.state]||t.state;
   $('#tBar').style.width=(t.state==='installing'?t.install_progress*100:t.bootstrap_pct)+'%';
   $('#tSum').textContent=(t.error?t.error:t.state==='installing'?'Downloading & verifying the official Tor bundle…':t.bootstrap_summary||'')+(t.hint?'  ⚠ '+t.hint:'');
-  $('#tKv').innerHTML=[['Mode',t.anon_os?t.anon_os+' gateway':t.mode],['Bridge',t.bridge_label||'—'],['Version',t.version||'—'],['SOCKS',t.socks||'—'],['Control',t.control||'—'],['PID',t.pid||'—'],['Uptime',t.uptime?fmtDur(t.uptime):'—'],['Downloaded',fmtB(t.read)],['Uploaded',fmtB(t.written)],['Program',t.binary||'not installed']].map(([k,v])=>`<b>${k}</b><span style="word-break:break-all">${esc(v)}</span>`).join('');
+  $('#tKv').innerHTML=[['Mode',t.anon_os?t.anon_os+' gateway':t.mode],['Bridge',t.bridge_label||'—'],...(t.bridges_source?[['Bridges from',t.bridges_source]]:[]),...((t.bridges_dead||[]).length?[['Bridges left out',t.bridges_dead.map(d=>d.bridge+': '+d.reason).join('; ')]]:[]),['Version',t.version||'—'],['SOCKS',t.socks||'—'],['Control',t.control||'—'],['PID',t.pid||'—'],['Uptime',t.uptime?fmtDur(t.uptime):'—'],['Downloaded',fmtB(t.read)],['Uploaded',fmtB(t.written)],['Program',t.binary||'not installed']].map(([k,v])=>`<b>${k}</b><span style="word-break:break-all">${esc(v)}</span>`).join('');
   $('#cCount').textContent=circuitsBuiltText(t);
   $('#cBody').innerHTML=(t.circuits||[]).map(c=>`<tr><td>${esc(c.id)}</td><td class="${c.status==='BUILT'?'ok':''}">${esc(c.status)}</td><td>${esc(c.purpose)}</td><td class="url">${esc(c.path.join(' → '))}</td></tr>`).join('')||'<tr><td colspan=4 class="mute">no circuits</td></tr>';
   $('#tInstallNote').textContent=!t.supported_platform?'Automatic install is not available on this platform — install Tor with your package manager.':t.installed_bundle?'Official Tor bundle installed by legalPrivacy.':t.binary?'Using Tor found on this computer.':'Tor is not installed yet — it will be downloaded automatically when needed.';
@@ -2120,7 +2133,7 @@ function fillSettings(force){
   $('#ePolite').checked=!!ex.polite;$('#eLow').checked=!!ex.low_data;$('#eCap').value=ex.daily_data_mb||0;
   renderEngines(ex.search_engines||{});
   $('#ePkg').value=ex.packages||'auto';
-  $('#persShare').value=Math.round((ex.persona_share??0.8)*100);$('#persShareP').textContent=$('#persShare').value+'%';
+  $('#eCover').value=(ex.cover_topics||[]).join('\n');$('#persShare').value=Math.round((ex.persona_share??0.8)*100);$('#persShareP').textContent=$('#persShare').value+'%';
   $('#persShare').addEventListener('input',()=>{$('#persShareP').textContent=$('#persShare').value+'%'});
   $('#iOn').checked=!!ex.interests;$('#iDays').value=ex.interest_rotate_days||10;
   $('#iShare').value=Math.round((ex.interest_share??0.3)*100);$('#iShareP').textContent=$('#iShare').value+'%';
@@ -2136,7 +2149,7 @@ function fillSettings(force){
     $('#pers').innerHTML='<option value="">Nobody in particular (neutral)</option>'+Object.keys(d.personas).map(n=>`<option value="${esc(n)}">${esc(n)}${n==='Default mix'?' (default)':''}</option>`).join('');
     $('#pers').value=ex.persona??'Default mix';$('#pers').dataset.ready='1';
     const mixTxt=()=>{const m=d.personas[$('#pers').value];$('#persMix').textContent=m?('Mostly: '+Object.entries(m).map(([k,v])=>`${k} ${Math.round(v*100)}%`).join(' · ')+'. A persona takes the place of rotating Interests.'):''};
-    mixTxt();$('#pers').addEventListener('change',mixTxt);
+    mixTxt();$('#pers').addEventListener('change',mixTxt);$('#pers').addEventListener('change',()=>{if(!engTouched)renderEngines({})});
     $('#hNow').textContent=(d.household||[]).length?('Your household right now: '+d.household.join(' · ')):'';
     $$('[data-th]').forEach(c=>c.addEventListener('change',()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'}));
     $('#iN').onchange=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'};
@@ -2177,7 +2190,7 @@ async function saveSettings(auto){
               activity:(document.querySelector('input[name=iact]:checked')||{}).value||'balance',
               metrics:$('#eMetrics').checked,site_list:$('#eSites').value,
               household:$('#hOn').checked,household_size:parseInt($('#hSize').value||3),
-              ...($('#pers').dataset.ready?{persona:$('#pers').value}:{}),persona_share:parseInt($('#persShare').value||80)/100,packages:$('#ePkg').value}});
+              ...($('#pers').dataset.ready?{persona:$('#pers').value}:{}),persona_share:parseInt($('#persShare').value||80)/100,cover_topics:$('#eCover').value.split('\n').map(x=>x.trim()).filter(Boolean),packages:$('#ePkg').value}});
     await api('/api/app',{update_check:$('#sUpd').checked,keep_settings_on_update:$('#sKeepUpd').checked,alarm:$('#sAlarm').checked,tor_exit_check:$('#sExitCheck').checked,auto_update:$('#sAutoUpd').checked,clear_logs_on_restart:$('#sClearLogs').checked,log_keep_days:parseInt($('#sKeepDays').value||0),history_keep_days:parseInt($('#sHistDays').value||0)});dirty.set=false;$('#sSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');poll()}catch(e){$('#sSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
 }
 // ---------- optional signed-in accounts (Settings → Accounts)
@@ -2249,7 +2262,8 @@ function MixBar(root,items,onChange){
 // search engines: one 100% mix; untouched = the defaults (saved as {})
 let engTouched=false;
 function renderEngines(custom){
-  const names=S.engine_names||[], def=S.engine_defaults||{};
+  // with nothing chosen, the mix shown is the persona's own (each persona has its person's engines)
+  const pv=$('#pers')?$('#pers').value:'', names=S.engine_names||[], def=(S.engine_persona_defaults||{})[pv]||S.engine_defaults||{};
   engTouched=Object.keys(custom).length>0;
   window._seMix=MixBar($('#eEngines'),names.map(n=>({key:n,label:n,value:engTouched?(custom[n]??0):(def[n]||0)})),()=>{engTouched=true});
 }
@@ -2464,7 +2478,7 @@ function renderRealism(){
   renderDnsHealth();
   const b=S.browser;
   $('#sBrowserInfo').innerHTML=b.active?`<span class="ok">✓ ${b.summary?'in use: '+esc(b.summary):'available'}</span>`:b.setting==='off'?'<span class="mute">off</span>':`<span class="warnc">⚠ ${esc(b.detail)}</span>`;
-  const label={deny:'Safety blocklist',trends:'Google Trends',wiki:'Wikipedia most-read',news:'BBC headlines',dataset:'Real past searches',tranco:'Popular sites (Tranco)',opennic:'OpenNIC resolvers',crux:'Popular sites (Chrome / CrUX)'};
+  const label={deny:'Safety blocklist',trends:'Google Trends',wiki:'Wikipedia most-read',news:'BBC headlines',dataset:'Real past searches',tranco:'Popular sites (Tranco)',opennic:'OpenNIC resolvers',crux:'Popular sites (Chrome / CrUX)',malware:'Malware hosts (URLhaus)'};
   $('#fBody').innerHTML=S.feeds.map(f=>`<tr><td>${esc(label[f.name]||f.name)}</td><td>${f.count.toLocaleString()}</td><td class="small">${esc(f.origin||'')}</td><td>${f.updated?fmtDur(Date.now()/1000-f.updated)+' ago':'—'}</td><td class="${f.error?'warnc':f.count&&!f.stale?'ok':'mute'}">${esc(f.error?'unavailable — '+f.error.slice(0,60):f.count?(f.stale?'old — consider refreshing':'ok'):'missing')}</td></tr>`).join('');
   $('#fNote').textContent=S.feeds_refreshing?'refreshing…':'';
   if(document.activeElement!==$('#fAuto'))$('#fAuto').checked=!!S.app.auto_refresh_sources;

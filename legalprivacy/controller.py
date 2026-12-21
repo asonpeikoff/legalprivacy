@@ -26,7 +26,7 @@ import yaml
 from . import __version__
 from . import core_logic as core
 from .config import (ConfigError, Profile, apply_overrides, profile_to_dict, valid_bridge_line)
-from .engines import ENGINE_NAMES, SEARCH_WEIGHTS, load_wordlist
+from .engines import ENGINE_NAMES, PERSONA_SEARCH, SEARCH_WEIGHTS, load_wordlist
 from .dnsplan import DnsPlan
 from .domains import DomainPool
 from .rate import RatePlanner, describe as describe_rate
@@ -284,6 +284,8 @@ class Controller:
         self._extension_reports_by_id: dict[str, dict] = {}  # the same reports, keyed by visit id, for waiters
         self._extension_report_cond = threading.Condition()
         self._extension_last_poll: float | None = None       # last time the plugin asked for its next visit
+        self._extension_search_until: float = 0.0            # the extension makes the searches until then (monotonic)
+        self._extension_hello: dict = {}                     # what the extension last said about itself
         self._save_lock = threading.RLock()       # autosave: concurrent saves are serialised
         self.profile_path = profile_path or str(config_path())
         self.first_run = not Path(self.profile_path).exists()
@@ -374,6 +376,9 @@ class Controller:
         self.installer = Installer(self.log)          # installs a missing noise browser by itself (see autoinstall.py)
         from .keepalive import KeepAlive
         self._keepalive = KeepAlive(self)
+        from .torfast import FastWatch
+        self._tor_fast = FastWatch()                   # startup SOCKS failure: fast recovery (torfast.py)
+        self._tor_fast_thread: threading.Thread | None = None
         self._keepalive_thread: threading.Thread | None = None
         from .spray import Spray
         self.spray = Spray(self.feeds, lambda: {"on": self.profile.extras.spray, "level": self.profile.extras.spray_level},
@@ -731,6 +736,7 @@ class Controller:
                                   exclude_nodes=cfg.exclude_nodes,
                                   share_browser=cfg.share_browser)
             self.tor.anon_os = aos
+            self.tor.on_bridges_dead = self._bridges_dead
         self.tor.geoban = bool(self.profile.extras.geoban)
         return self.tor
 
@@ -844,8 +850,11 @@ class Controller:
         plan.cfg = self.profile.dns
         return plan.report()
 
-    def get_bridges(self, country: str = "") -> dict:
-        """Ask the Tor Project's bridge service for bridges that work in a country; save them."""
+    def get_bridges(self, country: str = "", keep: list[str] | None = None, why: str = "") -> dict:
+        """Ask the Tor Project's bridge service for bridges that work in a country, TEST each one, and save the ones that
+        answer, with where and when they came from (see bridgehealth.py: a bridge the service still hands out can be
+        dead, as a webtunnel bridge whose certificate had expired was). keep: lines to keep after the new ones."""
+        from .bridgehealth import check_bridges, describe
         from .tormanager import bridge_refusal, fetch_bridges_for_country
         got = fetch_bridges_for_country(country)
         cc = (got.get("country") or "").upper() or "unknown"
@@ -853,27 +862,75 @@ class Controller:
         tm = self.tor_manager()
         _excl, countries, nets, fps = tm.avoid_list()
         geo = tm._bundle_data() / "geoip"
-        lines, dropped, types = [], 0, set()
+        offered, dropped = [], 0
         for s in got["sets"]:
             for ln in s["lines"]:
                 if valid_bridge_line(ln) and not bridge_refusal(ln, countries, nets, fps, geo):
-                    lines.append(ln)
-                    types.add(s["type"])
+                    offered.append((ln, s["type"]))
                 else:
                     dropped += 1
+        tested = check_bridges([ln for ln, _t in offered])
+        kind = dict(offered)
+        lines = [ln for ln, ok, _w in tested if ok is not False]
+        dead = [(ln, w) for ln, ok, w in tested if ok is False]
+        types = {kind[ln] for ln in lines}
+        for ln, w in dead:
+            self.log.warn("tor", f"bridges.torproject.org offered a bridge that does not work ({describe(ln)}: {w}); "
+                                 "not saved.")
         skipped = f" {dropped} more were left out because your avoid list rules them out." if dropped else ""
+        failed = f" {len(dead)} did not work when tested and were not saved." if dead else ""
         if not lines:
             return {"ok": False, "country": cc,
-                    "message": f"bridges.torproject.org had no usable bridges for {where}.{skipped} The automatic "
-                               "fallback (direct, then the built-in obfs4, Snowflake and meek) still runs; you can also "
-                               "request private bridges by email (bridges@torproject.org)."}
-        self.apply_config({"transports": {"tor": {"bridges": lines, "bridge_mode": "custom"}}})
+                    "message": f"bridges.torproject.org had no working bridges for {where}.{skipped}{failed} The "
+                               "automatic fallback (direct, then the built-in obfs4, Snowflake and meek) still runs; you "
+                               "can also request private bridges by email (bridges@torproject.org)."}
+        saved = lines + [k for k in (keep or []) if k not in lines]
+        source = "bridges.torproject.org" + ("" if got["source"] == "country" else " defaults")
+        self.apply_config({"transports": {"tor": {"bridges": saved, "bridge_mode": "custom"}}})
+        self.tor_manager().health.set_source(source, cc.lower() if cc != "UNKNOWN" else "", lines)
         note = ("" if got["source"] == "country" else
                 f" The service sees no blocking in {cc}, so these are its general default bridges.")
+        untested = sum(1 for _ln, ok, _w in tested if ok is None)
+        checked = (f" {len(lines) - untested} answered a test" + (f", {untested} (Snowflake/meek) are tested by Tor itself"
+                                                                    if untested else "") + ".")
         self.log.info("tor", f"Got {len(lines)} bridge(s) for {where} from bridges.torproject.org "
-                             f"({', '.join(sorted(types))}); saved as your bridges.{note}{skipped}")
+                             f"({', '.join(sorted(types))}){' because ' + why if why else ''}; saved as your bridges."
+                             f"{checked}{note}{skipped}{failed}")
         return {"ok": True, "count": len(lines), "types": sorted(types), "country": cc, "source": got["source"],
-                "message": f"Saved {len(lines)} bridge(s) for {where}: {', '.join(sorted(types))}.{note}{skipped}"}
+                "failed": len(dead),
+                "message": f"Saved {len(lines)} working bridge(s) for {where}: {', '.join(sorted(types))}.{note}"
+                           f"{skipped}{failed}"}
+
+    BRIDGE_CHECK_EVERY = 3600
+
+    def refresh_bridges_if_stale(self, why: str | None = None, now: float | None = None) -> dict | None:
+        """Fetch fresh bridges when the saved ones are dead, or came from the bridge service over a week ago. Only with
+        "try other ways by itself" on and only for a Tor this app runs; never more than once an hour. Bridges you typed
+        in yourself are kept (after the fresh ones): only bridges the service handed out are replaced."""
+        now = time.time() if now is None else now
+        t = self.tor
+        if t is None or getattr(t, "mode", "") != "managed" or not getattr(t, "bridge_auto", False) or not t.bridges:
+            return None
+        if now - getattr(self, "_bridges_checked_at", 0.0) < self.BRIDGE_CHECK_EVERY:
+            return None
+        reason = why or t.health.stale(t.bridges)
+        if not reason or (why is None and t.ready and t.health.alive(t.bridges) and t.bridge_mode == "custom"):
+            return None              # old but still carrying Tor: replaced at a later start, never by tearing down a working Tor
+        self._bridges_checked_at = now
+        keep = [] if t.health.from_service(t.bridges) else list(t.bridges)
+        try:
+            res = self.get_bridges(t.health.meta.get("country", ""), keep=keep, why=reason)
+        except Exception as exc:
+            self.log.warn("tor", f"Your bridges need replacing ({reason}), but bridges.torproject.org could not be "
+                                 f"reached: {exc}. The app falls back to the built-in bridges meanwhile and tries "
+                                 "again in an hour.")
+            return {"ok": False, "error": str(exc)}
+        if not res.get("ok"):
+            self.log.warn("tor", res.get("message", "No fresh bridges."))
+        return res
+
+    def _bridges_dead(self, why: str) -> None:
+        threading.Thread(target=self.refresh_bridges_if_stale, args=(why,), daemon=True, name="tor-bridges").start()
 
     def _tor_exit_check(self, tm) -> dict:
         """One clearnet request through a Tor exit, to check.torproject.org, and nothing else. An exit relay sees
@@ -889,6 +946,14 @@ class Controller:
         except Exception as exc:
             return {"ok": False, "error": explain_tor_error(str(exc), tm.socks_addr)}
 
+    def _tor_usable(self, why: str) -> None:
+        ka = getattr(self, "_keepalive", None)
+        if ka is not None:
+            try:
+                ka.tor_usable(why)
+            except Exception as exc:
+                self.log.warn("tor", f"Could not clear the Tor alarm: {exc}")
+
     def tor_exit_check(self) -> dict:
         """User-initiated, one-off: show the Tor exit IP. One request to check.torproject.org through Tor, at the
         user's explicit request — this is the only way the exit address is ever shown, and it does not turn the
@@ -899,6 +964,8 @@ class Controller:
         else:
             res = self._tor_exit_check(tm)
         res = {**res, "ts": time.time()}
+        if res.get("ok"):
+            self._tor_usable("the Tor exit check")
         self.tor_exit = res
         cur = getattr(self, "tor_test", None) or {}
         if not cur.get("running"):
@@ -912,9 +979,9 @@ class Controller:
         """User-initiated check: does an onion site load through Tor? Onion-only by default — proving Tor works
         for this app needs no clearnet request at all, because the noise never uses a Tor exit. The exit check
         (one clearnet request to check.torproject.org through an exit) runs only when opted in
-        (Settings → Tor exit check) or when `check_exit` is passed True. It does NOT clear the Tor alarm: it proves
-        Tor works, not that the noise's onion visits do, and only a real onion visit by the noise ends the alarm. When
-        it works while the alarm is on, the Tor lane is given a fresh start, since then the lane is what is stuck."""
+        (Settings → Tor exit check) or when `check_exit` is passed True. An onion page that loads proves Tor is usable,
+        so it ends a Tor alarm (the keep-alive watchdog counts it like its own automatic check). When it works while the
+        noise's own onion visits keep failing, the Tor lane is given a fresh start, since then the lane is what is stuck."""
         tm = self.tor_manager()
         self.tor_test = {"running": True, "ts": time.time()}
         want_exit = self.app.get("tor_exit_check", False) if check_exit is None else bool(check_exit)
@@ -937,6 +1004,8 @@ class Controller:
             if err:
                 res["onion"]["error"] = explain_tor_error(err, tm.socks_addr)
             self._list_check(url, ok1, status, ms, err, "Test Tor")
+            if ok1:
+                self._tor_usable("Test Tor")                 # Tor is usable: any Tor alarm ends now
             if ok1 and self.runner is not None and getattr(self.runner, "onion_streak", 0):
                 self._reset_tor_lanes()      # Tor works but the noise's onion visits fail: the lane is what's stuck
             ok = res["onion"].get("ok") and (not want_exit or res.get("exit", {}).get("ok"))
@@ -1549,6 +1618,8 @@ class Controller:
         d["version_status"], d["alert"] = tm.version_status, tm.alert
         d["selftest"] = getattr(self, "tor_test", None)
         d["dns_test"] = getattr(self, "_dns_test", None)
+        d["recovery"] = self._tor_fast.snapshot()
+        d["proof"] = self._keepalive.proof()      # when an onion page last loaded: "ready" alone does not prove Tor works
         return d
 
     # ── Tor DNS (optional) ──────────────────────────────────────────────────
@@ -1643,7 +1714,7 @@ class Controller:
         if tm.state != "ready":                      # sharing is on by default: bring the app's Tor up so the click just works
             self.log.info("app", "Tor Browser is set to share this app's Tor, which isn't connected yet: starting it first.")
             tm.start()
-            deadline = time.time() + 120
+            deadline = time.time() + 45
             while time.time() < deadline and tm.state in ("installing", "starting", "bootstrapping"):
                 time.sleep(1.0)
         if tm.state != "ready" or not tm.user_socks_port:
@@ -1950,14 +2021,21 @@ class Controller:
         if cfg.browser_window == "offscreen" and not offscreen:     # Wayland won't let a window sit off-screen
             self.log.info("browser", "An off-screen window isn't possible on this system, so the noise browser "
                                      "runs hidden instead.")
+        try:
+            deny = self.feeds.malware_hosts() or None   # hosts spreading malware: refused inside the noise browser
+        except Exception:
+            deny = None
+
         def make(eng: str):
-            return BrowserTransport(proxy=cfg.proxy, headless=not (cfg.browser_visible or offscreen),
-                                    engine=eng, cookie_hours=cfg.cookie_hours, cookie_vary=cfg.cookie_vary,
-                                    offscreen=offscreen and not cfg.browser_visible,
-                                    executable=None if ff_only else info["detail"],
-                                    low_data=self.profile.extras.low_data,
-                                    stop_event=stop, scale=lambda: self.profile.realtime_scale,
-                                    on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
+            bt = BrowserTransport(proxy=cfg.proxy, headless=not (cfg.browser_visible or offscreen),
+                                  engine=eng, cookie_hours=cfg.cookie_hours, cookie_vary=cfg.cookie_vary,
+                                  offscreen=offscreen and not cfg.browser_visible,
+                                  executable=None if ff_only else info["detail"],
+                                  low_data=self.profile.extras.low_data,
+                                  stop_event=stop, scale=lambda: self.profile.realtime_scale,
+                                  on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
+            bt.deny_hosts = deny
+            return bt
         if ff_only:                                   # no Chromium-family browser here, but the app's Firefox is
             from . import useragents as _ua1
             _ua1.set_firefox_engine(True)
@@ -2034,6 +2112,18 @@ class Controller:
         q = self.profile.queries
         qs = QuerySource(_r.Random(), self.feeds, QueryConfig(q.live, q.dataset, q.builtin, q.words), words)
         qs.interests, qs.interest_share = self._interests(), self._interest_share()
+        ex = self.profile.extras
+        if ex.cover_topics:
+            from .cover import CoverTopics
+            from .interests import real_queries
+            pools = [x for k, v in qs._pools().items() if k != "words" for x in v]
+            pools += [x for t in ("Data science",) for x in real_queries(t)]
+            cover = CoverTopics(_r.Random(), ex.cover_topics, pools)
+            if cover.skipped:
+                self.log.warn("settings", "Cover topics skipped (the noise never searches words like these): "
+                                          + ", ".join(cover.skipped))
+            if cover:
+                qs.cover, qs.cover_share = cover, ex.cover_share
         return qs
 
     def _start_feed_timer(self) -> None:
@@ -2121,6 +2211,7 @@ class Controller:
                                  guard=self._oracle_guard(),
                                  mix=True, side_streams=("dns", "packages", "files"))
             self.runner.on_tor_trouble = self._tor_trouble
+            self.runner.searches_elsewhere = self.extension_handles_searches
             self.runner.mix_hold_until = float(self.app.get("mix_hold_until", 0) or 0)
             if prev is not None:                  # same day, same session, same Tor: see Runner.carry_over
                 self.runner.carry_over(prev)
@@ -2391,6 +2482,13 @@ class Controller:
                     self.log.warn("app", f"Keep-alive check failed: {exc!r}")
         self._keepalive_thread = threading.Thread(target=_loop, daemon=True, name="keep-alive")
         self._keepalive_thread.start()
+        if self._tor_fast_thread is None or not self._tor_fast_thread.is_alive():
+            from . import torfast
+            gate = threading.Event()
+            self._tor_fast_thread = threading.Thread(
+                target=torfast.run, name="tor-fast", daemon=True,
+                args=(self._tor_fast, lambda: False, lambda secs: gate.wait(secs), self._tor_fast_check, self._tor_fast_act))
+            self._tor_fast_thread.start()
 
     def _resume_later(self) -> None:
         """End the 3-second Stop or Pause you asked for (the watchdog does the same if this timer is missed)."""
@@ -2532,6 +2630,60 @@ class Controller:
                            "role": None, "detail": "Tor check", "on_page_s": 0}])
         except Exception:
             pass
+
+    # ── fast recovery of a Tor whose SOCKS door fails right after it starts (torfast.py) ──
+    def _tor_fast_check(self) -> tuple[bool, bool, str]:
+        """(Tor is ready, it is healthy, why not): does the SOCKS door answer, does Tor have circuits, and are the noise's own
+        onion visits failing on the door itself? Quick (a couple of seconds at most); never raises."""
+        t = self.tor
+        if t is None or not self._tor_cfg().enabled or getattr(self, "tor_user_stopped", False) or t.state != "ready":
+            return False, True, ""
+        from .torbrowser import socks_answers
+        host, _, port = (t.socks_addr or "").rpartition(":")
+        try:
+            why = socks_answers(host or "127.0.0.1", int(port), timeout=self._tor_fast.greet_timeout)
+        except (TypeError, ValueError):
+            return True, True, ""
+        if why:
+            return True, False, why
+        try:
+            from .torcontrol import TorControl
+            with TorControl(t.control_host, t.control_port, t.control_password, t.cookie_path) as c:
+                if str(c.getinfo("status/circuit-established")).strip() == "0":
+                    return True, False, "Tor has no working circuits"
+        except Exception:
+            pass                                         # cannot ask: do not blame Tor for that
+        r = getattr(self, "runner", None)
+        now = time.time()
+        faults = [x for x in (getattr(r, "door_faults", None) or []) if now - x < self._tor_fast.door_window]
+        if len(faults) >= self._tor_fast.door_need:
+            return True, False, "the noise's onion visits cannot use Tor's SOCKS door"
+        return True, True, ""
+
+    def _tor_fast_act(self, step: str, why: str) -> None:
+        """One step of the fast recovery: new circuits first, then (and again every ~45 s while it keeps failing) a different
+        way of connecting. Said in the Tor log and kept for the Tor pill."""
+        t, w, now = self.tor, self._tor_fast, time.time()
+        if t is None:
+            return
+        managed = getattr(t, "mode", "") == "managed"
+        if step == "rotate" and managed and not t.browser_open():
+            before = t.bridge_mode
+            way = t.change_bridge_type()
+            names = lambda m: "a direct connection" if m == "off" else f"its {'saved' if m == 'custom' else m} bridges"   # noqa: E731
+            text = (f"Tor's SOCKS door is still failing ({why}): stopping Tor, switching from {names(before)} to "
+                    f"{names(way)} and starting it again.") if way != before else \
+                   f"Tor's SOCKS door is still failing ({why}) and there is no other way to connect to try; starting Tor again."
+            self.log.warn("tor", text)
+            w.note_action(now, text)
+            if way == before:
+                t.restart()                              # only one way to connect: at least start Tor afresh
+            self._reset_tor_lanes()
+            return
+        text = f"Tor's SOCKS door is failing right after it started ({why}): asking for new circuits now."
+        self.log.warn("tor", text)
+        w.note_action(now, text)
+        self.new_identity(spare_browser=False)
 
     def _reset_tor_lanes(self) -> None:
         """Every Tor fix also gives the noise's Tor lane a fresh start: its hidden browser is closed (the next onion
@@ -2704,6 +2856,10 @@ class Controller:
             if t.is_alive():
                 self.log.warn("app", "The noise is taking a while to wind down; it will stop on its own.")
         self._stop_packet_shaper()  # the plain lane's shaping proxy ends with the run
+        for lane in (self.runner.lanes if self.runner else []):
+            forget = getattr(lane.transport, "forget_cookies", None)
+            if forget:
+                forget()                          # the made-up people's cookies end with the run, too
         self.log.info("app", "Stopped.")
         if stop_tor and self.tor:
             self.tor.stop()
@@ -2953,6 +3109,7 @@ class Controller:
             "bytes_today": stats.get("bytes_today", 0) if self.running else 0,
             "data_cap_mb": self.profile.extras.daily_data_mb,
             "engine_names": ENGINE_NAMES, "engine_defaults": dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS)),
+            "engine_persona_defaults": dict(PERSONA_SEARCH),
             "profile": profile_to_dict(self.profile)["profile"],
             "tor": self.tor_state(), "log_last_id": self.log.last_id(),
             "builtin_onion_seeds": [{"name": n, "url": u} for n, u in BUILTIN_ONION_SEEDS],
@@ -3016,6 +3173,40 @@ class Controller:
         except queue.Empty:
             return {"visit": None}
 
+    EXTENSION_SEARCH_LEASE_S = 180.0
+
+    def extension_hello(self, body: dict) -> dict:
+        """The browser extension, paired with this app, checks in (every minute or so) and gets the persona to follow.
+
+        With `searching: true` the extension is making the decoy searches in your browser, so for the next few minutes
+        the app holds its own searches back (see Runner.searches_elsewhere): one made-up person, searching from one
+        place. The lease runs out by itself if the extension goes quiet (browser closed), and the app's own searches
+        come back. Nothing here leaves this computer."""
+        from .engines import ENGINE_NAMES, engine_defaults
+        body = body if isinstance(body, dict) else {}
+        searching = bool(body.get("searching"))
+        now = time.monotonic()
+        was = self.extension_handles_searches()
+        self._extension_search_until = now + self.EXTENSION_SEARCH_LEASE_S if searching else 0.0
+        self._extension_last_poll = now
+        self._extension_hello = {"browser": str(body.get("browser") or "")[:40],
+                                 "version": str(body.get("version") or "")[:20], "searching": searching}
+        if searching != was:
+            self.log.info("extension", "The browser extension is making the searches now; the app holds its own back."
+                          if searching else "The browser extension stopped searching; the app makes the searches again.")
+        ex = self.profile.extras
+        engines = {n: float(w) for n, w in (ex.search_engines or engine_defaults(ex.persona)).items() if n in ENGINE_NAMES}
+        return {"ok": True, "app": "legalPrivacy", "running": bool(self.running), "persona": ex.persona,
+                "persona_share": ex.persona_share, "engines": engines, "typos": bool(ex.typos),
+                "cover_topics": list(ex.cover_topics), "cover_share": ex.cover_share,
+                "level": float(self.profile.rate.level), "active_hours": bool(ex.active_hours),
+                "active_from": int(ex.active_from), "active_to": int(ex.active_to),
+                "lease_s": self.EXTENSION_SEARCH_LEASE_S if searching else 0}
+
+    def extension_handles_searches(self) -> bool:
+        """True while the paired extension's search lease is current (see extension_hello)."""
+        return time.monotonic() < self._extension_search_until
+
     def extension_connected(self, within_s: float = 15.0) -> bool:
         """Has the plugin polled lately? It polls every few seconds, so silence means it is not there."""
         return self._extension_last_poll is not None and time.monotonic() - self._extension_last_poll <= within_s
@@ -3056,6 +3247,7 @@ class Controller:
     def extension_state(self) -> dict:
         """What the plugin queue holds and what it reported back lately."""
         return {"queued": self._extension_queue.qsize(), "connected": self.extension_connected(),
+                "searching": self.extension_handles_searches(), "hello": dict(self._extension_hello),
                 "reports": self._extension_reports[-10:][::-1]}
 
     def browser_trace(self) -> dict:

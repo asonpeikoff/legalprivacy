@@ -46,7 +46,8 @@ FIELDS: dict[str, tuple[tuple, str]] = {
     "typos": (("extras", "typos"), "bool"), "polite": (("extras", "polite"), "bool"),
     "low_data": (("extras", "low_data"), "bool"), "data_cap": (("extras", "daily_data_mb"), "float"),
     "site_list": (("extras", "site_list"), "str"), "persona": (("extras", "persona"), "str"),
-    "persona_share": (("extras", "persona_share"), "pct"), "packages": (("extras", "packages"), "str"),
+    "persona_share": (("extras", "persona_share"), "pct"),
+    "cover_topics": (("extras", "cover_topics"), "lines"), "packages": (("extras", "packages"), "str"),
     "interests": (("extras", "interests"), "bool"), "interest_active": (("extras", "interest_active"), "int"),
     "interest_days": (("extras", "interest_rotate_days"), "int"),
     "interest_share": (("extras", "interest_share"), "pct"), "interest_list": (("extras", "interest_list"), "raw"),
@@ -382,7 +383,8 @@ def account_note(a: dict) -> str:
 
 FEED_LABELS = {"deny": "Safety blocklist", "trends": "Google Trends", "wiki": "Wikipedia most-read",
                "news": "BBC headlines", "dataset": "Real past searches", "tranco": "Popular sites (Tranco)",
-               "opennic": "OpenNIC resolvers", "crux": "Popular sites (Chrome / CrUX)"}
+               "opennic": "OpenNIC resolvers", "crux": "Popular sites (Chrome / CrUX)",
+               "malware": "Malware hosts (URLhaus)"}
 
 
 def _dur(s: float) -> str:

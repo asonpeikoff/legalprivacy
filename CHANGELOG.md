@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Tor only shows green when an onion page has really loaded lately.** The pill said "Tor: connected" for as long as the
+  Tor program was running, even when nothing had loaded for half an hour. And once the hour's onion visits were used up,
+  the watchdog stopped checking Tor until the next hour, so a Tor that died then set off no alarm. Now the checks go on
+  whenever the noise has an active hour. The pill shows how long ago Tor was last proven to work and turns amber after
+  10 minutes without proof; the alarm still follows at about 15. The Tor card shows that time next to the noise's own
+  last visit, and says "done for this hour" when no more visits are due.
+
+- **Clicking a row in Requests shows the full `.onion` address.** The opened row still showed the shortened name
+  (`abcdefghij…uvwxyz.onion`), so on onion visits the click seemed to do nothing. An opened row also stays open now
+  when new requests arrive; before, each new request redrew the table and closed it.
+
 - **Open Tor Browser no longer looks dead.** The button returns at once and shows "Opening Tor Browser…" while the app's Tor
   comes up (it could block ~2 minutes with no feedback); failures appear in the status line and App log. A launch that
   exits immediately now reports its exit code and the end of `torbrowser.log`.
@@ -9,6 +20,71 @@
 - **Tor keeps trying the by-hand fix until a page loads.** From just before the Tor alarm until an onion page loads,
   the app now stops Tor, switches to a different type of bridges while it is down, and starts it again, every ~4
   minutes (before: once per round). The simpler steps (test page, new identity, plain restart) still come first.
+
+## v2.27.2
+
+- **The fast Tor recovery can no longer thrash.** A new way of connecting is only tried once Tor has been connected for at least 30 seconds (so a slow bridge such as Snowflake is never cut off while it is still connecting), the wait doubles with every way tried (about 25, 45, 90, 180, 360, then 600 seconds), and after 6 ways in one recovery it stops and leaves the slower rules to carry on. A recovery that ends because Tor works again starts from scratch next time. None of these numbers is fixed: the check interval, how many failed checks (2 or 3), the 25 and 30 second waits, the way cap (5 to 8), the window for failing visits and the SOCKS greeting time are each a centre times a fresh draw (0.6 to 1.5), and a new set is drawn for every recovery, so nothing runs on a trackable cadence.
+
+## v2.27.1
+
+- **A Tor whose SOCKS door fails at startup is fixed in seconds, and you can see it.** It used to take about ten minutes: the fixes were triggered by four failed onion visits in a row (visits are sparse on purpose), then waited a drawn 3 to 7 minutes between steps, and bridges only changed after three fixes in ten minutes. Now Tor itself is checked every 4 seconds (does the SOCKS door answer, does Tor have circuits, are the noise's visits failing on the door), for the first 10 minutes after it connects and every 20 seconds after that. Two failed checks (about 8 seconds) ask for new circuits; if it still fails after about 25 seconds Tor is stopped and started again with a different way of connecting (direct, then each bridge type), then again about every 45 seconds while it keeps failing. Every step is written to the Tor log, and the Tor pill (web and desktop app) says "Tor: recovering" with the last step as its tooltip until Tor works again. Not yet seen on your own machine: this is based on how the slow rules were built, not on your log, so if it recurs, copy the Tor log lines around it.
+
+## v2.27.0
+
+- **Releases build again.** The Linux build now runs in an AlmaLinux container as root, which left dist/ root-owned and made the AppImage step fail with "Permission denied"; the files are handed back to the runner user first.
+- **Tor Browser opens again when legalPrivacy runs as a background service.** The service (and the `.deb`/`.rpm` package) has no screen of its own, so Tor Browser, started from it, had no desktop to open on and exited without a word. It now finds your desktop session from your own running programs, starts Tor Browser inside that session (so it is not tied to the service's private /tmp or stopped when the service restarts), and says so plainly when no desktop session exists. A Tor Browser that exits straight away now reports why (and the last lines of `torbrowser.log`) instead of nothing. If the app's own Tor is not connected within 45 seconds, Tor Browser opens with its own Tor that time instead of refusing. Not yet confirmed on your own machine: this was reproduced here with a service-like environment, not with your systemd setup.
+
+- **New kinds of browsing: crypto, banking, health, jobs, streaming, developer docs, local search and gaming.**
+  Eight new themes give the noise more of the everyday web: coin price trackers, block explorers, exchanges' public
+  price pages and crypto news; banks' and payment apps' public pages; health information; job boards; streaming
+  sites; programming documentation; maps, weather and local search; and game stores and news. Four new personas use
+  them (Crypto enthusiast, Job seeker, Gamer, Everyday adult), each with its own search engines and online hours. The
+  Default mix now spends about 5% on crypto and a little on streaming and local search, taken from its everyday part
+  (data science and Objectivism keep their shares). It is all reading: links into buying, selling, sending money,
+  wallets, identity checks or sign-ups are never followed, by the main page or the second-tab glance.
+
+- **Test Tor ends the Tor alarm at once.** A Test Tor, automatic check or exit check that loads through Tor now clears
+  the alarm the moment it loads, instead of waiting for the watchdog (which skipped that step while the noise's Tor
+  lane was between visits). Tor's "Proxy Client: unable to connect … general SOCKS server failure" lines, one per failed
+  try at one bridge, moved to the Debug level; a bridge that keeps failing is named once as a warning.
+
+- **Tor no longer sets off the alarm while it works, and dead bridges are dropped.**
+  - **What was wrong with the alarm.** The keep-alive check loaded an onion page through Tor and it worked, but by a
+    Dec 4 rule a check did not count: only an onion visit by the noise did. Onion visits are spread through the hour,
+    so in a quiet stretch the app went on to a new identity, a Tor restart, wiping Tor's state and switching bridges,
+    every 10 to 15 minutes, and then the alarm, over a Tor that was fine. Now a check that loads (or Test Tor) proves
+    Tor is usable: the episode ends there, nothing is restarted and no alarm is shown. The alarm still fires when the
+    checks fail too, for about 15 minutes.
+  - **What was wrong with the bridges.** "Get bridges that work here" saved whatever bridges.torproject.org handed out,
+    untested and undated, and nothing ever checked them again. One, a webtunnel bridge, stopped working on Nov 13 when
+    its operator's TLS certificate expired; Tor was still given it at every start, and its helper logged "certificate
+    has expired" in red each time. Now fetched bridges are tested before they are saved, their source and date are
+    recorded, a bridge Tor's log shows to be dead is said once and left out, service bridges are fetched again after 7
+    days or when all are dead, and the Tor tab shows where the bridges came from and which were left out.
+
+- **Lessons from TrackMeNot's questions.** Daniel Howe (TrackMeNot, AdNauseam) asked what legalPrivacy defends against,
+  how its queries and engines are chosen, and whether its browsers are safe and believable. Each question pointed at a
+  gap, and these close them:
+  - **A written threat model** (docs/THREAT-MODEL.md): which observer each kind of noise is for, and what is out of reach.
+  - **The persona picks the search engines.** Every persona had the same DuckDuckGo-first mix; now each has its
+    person's engines (Default mix keeps DuckDuckGo first). Settings still wins, and both UIs show the persona's mix.
+  - **A made-up person keeps one search engine.** The engine used to be re-drawn for every search, even inside a run of
+    related searches. Now each identity has a home engine (85% of its searches, all of a run), and about 5% of searches
+    are tried again on another engine, as a DuckDuckGo user does with `!g`.
+  - **The persona decides when, too.** Each session's busy hour, day/night swing and sitting length come from the
+    persona (a home cook before dinner, a student late at night). The hourly amount is unchanged.
+  - **Cover topics.** Name a topic you really search for; about 15% of searches go to it and its neighbours, from real
+    people's searches, in runs like a person's. Random noise on other subjects never hid that topic.
+  - **The plain lane looks more like its browser.** Handshakes now follow the installed curl_cffi (a Chrome 150 user agent
+    no longer gets a Chrome 133 handshake; phones and Macs get theirs), the encodings offered are the browser's own
+    (zstd included), Firefox identities send Firefox's header order and language weights, and each made-up person keeps
+    the cookies sites set (in memory only, gone when the noise stops).
+  - **Malware hosts are refused inside the noise browser** (abuse.ch URLhaus list, refreshed with the other sources):
+    no page, frame or script from them loads. Ordinary ads are left alone on purpose. The app's Firefox keeps Firefox's
+    own cryptominer and fingerprinter blocking.
+  - **One extension for Firefox and Chromium, alone or paired** (browser-extension/legalprivacy/, replaces
+    browser-extension/firefox/): alone, it makes persona-driven decoy searches in your own browser; paired, it takes the
+    app's persona and the app holds its own searches back while it searches.
 
 - **More compact, less generic dashboard.** The five stat cards are one strip, the graph sits beside Nudge the mix, Quick
   controls is tighter, and the "Go to" button row (a copy of the left menu) is gone. Warm paper colours with serif

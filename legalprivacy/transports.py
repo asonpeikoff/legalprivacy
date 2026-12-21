@@ -422,11 +422,48 @@ def curl_cffi_available() -> bool:
         return False
 
 
-# curl_cffi's impersonation targets, by browser family and version. A Chrome 131 user
-# agent gets chrome131; anything newer than the newest target we know gets the newest
-# target (a close match beats a Python one), anything older gets the nearest below it.
-_CHROME_TARGETS = (99, 100, 101, 104, 105, 107, 108, 109, 110, 111, 114, 116, 117, 118, 119,
-                   120, 121, 124, 125, 126, 127, 128, 129, 130, 131, 133)
+# curl_cffi's impersonation targets, by browser family and version. The list is read from the installed curl_cffi, so a
+# newer curl_cffi brings newer browsers with it (a Chrome 150 user agent used to get a Chrome 133 handshake, because this
+# list was fixed at 133). The fixed list below is only used if curl_cffi cannot be asked.
+_FALLBACK_TARGETS = ("chrome99", "chrome100", "chrome101", "chrome104", "chrome107", "chrome110", "chrome116", "chrome119",
+                     "chrome120", "chrome123", "chrome124", "chrome131", "chrome133a", "chrome99_android",
+                     "chrome131_android", "firefox133", "firefox135", "safari15_3", "safari15_5", "safari17_0",
+                     "safari17_2_ios", "safari18_0", "safari18_0_ios")
+_TARGETS_CACHE: dict[str, list] = {}
+
+
+def _parse_target(name: str) -> tuple[str, tuple[int, ...], str] | None:
+    """('chrome', (131,), '') for chrome131; ('safari', (18, 4), 'ios') for safari184_ios; None for others."""
+    import re
+    m = re.fullmatch(r"(chrome|firefox|safari)(\d+)(?:_(\d+))?a?(?:_(android|ios|macos))?", name)
+    if not m:
+        return None
+    fam, digits, minor, variant = m.group(1), m.group(2), m.group(3), m.group(4) or ""
+    if fam == "safari":
+        if minor is not None:
+            ver = (int(digits), int(minor))
+        else:                                    # safari153 = 15.3, safari2601 = 26.0.1
+            ver = tuple(int(x) for x in (digits[:2],) + tuple(digits[2:]))
+    else:
+        ver = (int(digits),)
+    return fam, ver, variant
+
+
+def impersonation_targets() -> list[tuple[str, tuple[int, ...], str, str]]:
+    """(family, version, variant, target name) for every browser the installed curl_cffi can impersonate."""
+    if "all" not in _TARGETS_CACHE:
+        try:
+            from curl_cffi.requests import BrowserType
+            names = [b.value for b in BrowserType]
+        except Exception:
+            names = list(_FALLBACK_TARGETS)
+        out = []
+        for n in names:
+            p = _parse_target(n)
+            if p:
+                out.append((p[0], p[1], p[2], n))
+        _TARGETS_CACHE["all"] = sorted(out, key=lambda t: (t[0], t[2], t[1], t[3].endswith("a")))
+    return _TARGETS_CACHE["all"]
 
 
 def impersonate_for(user_agent: str) -> str:
@@ -434,22 +471,36 @@ def impersonate_for(user_agent: str) -> str:
 
     Plain language: this is what makes the plain lane's handshake look like that browser's
     instead of Python's. A wrong target here is worse than none — a Chrome handshake on a
-    Firefox user agent is an instant tell — so the mapping follows the user agent exactly.
+    Firefox user agent is an instant tell — so the mapping follows the user agent exactly:
+    the same browser, on the same kind of device (phone or Mac where curl_cffi has one), at the
+    newest version curl_cffi has that is not newer than the claimed one (or the oldest it has).
     """
     import re
     ua = user_agent or ""
+    fam, ver, variant = "chrome", (131,), ""
     m = re.search(r"Firefox/(\d+)", ua)
     if m:
-        return "firefox135" if int(m.group(1)) >= 135 else "firefox133"
-    m = re.search(r"Version/(\d+).*Safari/", ua)
-    if m:
-        return "safari18_0" if int(m.group(1)) >= 18 else "safari17_0"
-    m = re.search(r"Chrome/(\d+)", ua)
-    if m:
-        major = int(m.group(1))
-        below = [v for v in _CHROME_TARGETS if v <= major]
-        return f"chrome{below[-1]}" if below else "chrome99"
-    return "chrome131"
+        fam, ver = "firefox", (int(m.group(1)),)
+    else:
+        m = re.search(r"Version/(\d+)(?:\.(\d+))?.*Safari/", ua)
+        if m and "Chrome/" not in ua:
+            fam, ver = "safari", (int(m.group(1)), int(m.group(2) or 0))
+            variant = "ios" if re.search(r"iPhone|iPad|iPod", ua) else ""
+        else:
+            m = re.search(r"Chrome/(\d+)", ua)
+            if m:
+                ver = (int(m.group(1)),)
+                variant = "android" if "Android" in ua else "macos" if "Macintosh" in ua else ""
+            elif not re.search(r"Firefox|Safari|Chrome", ua):
+                return "chrome131" if any(t[3] == "chrome131" for t in impersonation_targets()) else \
+                    next((t[3] for t in reversed(impersonation_targets()) if t[0] == "chrome" and not t[2]), "chrome")
+    cands = [t for t in impersonation_targets() if t[0] == fam and t[2] == variant]
+    if not cands and variant:                    # no phone or Mac build of this one: the desktop build
+        cands = [t for t in impersonation_targets() if t[0] == fam and t[2] == ""]
+    if not cands:
+        return "chrome131"
+    below = [t for t in cands if t[1] <= ver]
+    return (below[-1] if below else cands[0])[3]
 
 
 class CurlCffiTransport(Transport):
@@ -479,6 +530,34 @@ class CurlCffiTransport(Transport):
         self.sleep_fn = sleep_fn or time.sleep
         self.burst_stagger_max = 0.1
         self.burst_parallel = 4
+        # Cookies the sites set, kept per made-up person for as long as the app runs (in memory only, never on disk, and
+        # never shared between identities). A person who comes back to a site brings its cookies; a client that never
+        # has any, visit after visit from the same address, does not look like a person.
+        self.keep_cookies = True
+        self._jars: dict = {}
+
+    def _restore_cookies(self, sess, identity: Identity) -> None:
+        if not self.keep_cookies:
+            return
+        for c in self._jars.get(getattr(identity, "id", None), ()):
+            try:
+                sess.cookies.jar.set_cookie(c)
+            except Exception:
+                pass
+
+    def _keep_cookies(self, sess, identity: Identity) -> None:
+        ident = getattr(identity, "id", None)
+        if not self.keep_cookies or ident is None:
+            return
+        try:
+            self._jars[ident] = [c for c in sess.cookies.jar][:200]
+        except Exception:
+            return
+        while len(self._jars) > 64:             # identities come and go: forget the oldest
+            self._jars.pop(next(iter(self._jars)))
+
+    def forget_cookies(self) -> None:
+        self._jars.clear()
 
     def apply_shaping(self, profile) -> None:
         """Take a freshly drawn shaping profile: the burst's size, stagger and parallelism
@@ -504,16 +583,17 @@ class CurlCffiTransport(Transport):
     async def _hit_async(self, identity: Identity, target: Target, proxies) -> HitResult:
         from curl_cffi import requests as crequests
         from .identity import navigation_headers, subresource_headers
-        headers = navigation_headers(identity, target.url, target.referer)
+        headers = navigation_headers(identity, target.url, target.referer, full_encodings=True)
         try:
             # One session for the whole visit — page and subresources together —
-            # impersonating the identity's own browser: no cookies are ever kept between
-            # visits, and the handshake matches the claimed browser. One session also
+            # impersonating the identity's own browser: it starts with this identity's own
+            # cookies (see _jars), and the handshake matches the claimed browser. One session also
             # means one connection: the subresource burst multiplexes on it the way a
             # browser's does, instead of each fetch opening its own connection (the old
             # per-fetch sessions were that tell, measured Dec 5 2026 on a local HTTP/2
             # server: six sessions, stream id 1 every time, where a real browser uses one).
             async with crequests.AsyncSession(impersonate=impersonate_for(identity.user_agent)) as sess:
+                self._restore_cookies(sess, identity)
                 resp = await sess.get(target.url, timeout=target.timeout, allow_redirects=True,
                                       proxies=proxies, headers=headers)
                 status = resp.status_code
@@ -524,10 +604,11 @@ class CurlCffiTransport(Transport):
                     async def _fetch(u: str, kind: str) -> None:
                         await sess.get(u, timeout=min(target.timeout, 5.0), allow_redirects=True,
                                        proxies=proxies,
-                                       headers=subresource_headers(identity, u, target.url, kind))
+                                       headers=subresource_headers(identity, u, target.url, kind, full_encodings=True))
                     await fetch_subresources_async(
                         _fetch, subresource_urls(text, target.url, self.max_subresources, self.rng),
                         self.rng, max_parallel=self.burst_parallel, stagger_max=self.burst_stagger_max)
+                self._keep_cookies(sess, identity)
                 return HitResult(status, text[:2_000_000])
         except Exception as exc:
             return HitResult(None, error=str(exc))
@@ -535,11 +616,12 @@ class CurlCffiTransport(Transport):
     def _hit_sync(self, identity: Identity, target: Target, proxies) -> HitResult:
         from curl_cffi import requests as crequests
         from .identity import navigation_headers, subresource_headers
-        headers = navigation_headers(identity, target.url, target.referer)
+        headers = navigation_headers(identity, target.url, target.referer, full_encodings=True)
         try:
-            # One session per visit, impersonating the identity's own browser: no cookies
-            # are ever kept between visits, and the handshake matches the claimed browser.
+            # One session per visit, impersonating the identity's own browser, starting with
+            # this identity's own cookies; the handshake matches the claimed browser.
             sess = crequests.Session(impersonate=impersonate_for(identity.user_agent))
+            self._restore_cookies(sess, identity)
             resp = sess.get(target.url, timeout=target.timeout, allow_redirects=True,
                             proxies=proxies, headers=headers)
             status = resp.status_code
@@ -551,10 +633,11 @@ class CurlCffiTransport(Transport):
                     crequests.get(u, impersonate=impersonate_for(identity.user_agent),
                                   timeout=min(target.timeout, 5.0), allow_redirects=True,
                                   proxies=proxies,
-                                  headers=subresource_headers(identity, u, target.url, kind))
+                                  headers=subresource_headers(identity, u, target.url, kind, full_encodings=True))
                 fetch_subresources(_fetch, subresource_urls(text, target.url, self.max_subresources, self.rng),
                                    self.rng, self.sleep_fn, max_parallel=self.burst_parallel,
                                    stagger_max=self.burst_stagger_max)
+            self._keep_cookies(sess, identity)
             return HitResult(status, text[:2_000_000])
         except Exception as exc:
             return HitResult(None, error=str(exc))

@@ -276,6 +276,90 @@ CATEGORIES: dict[str, dict] = {
               "queries": ["best {t} books", "{t} book recommendations", "books like {t}", "{t} reading list"],
               "topics": ["mystery", "historical fiction", "science fiction", "biography", "fantasy",
                          "self help", "poetry", "classic novels"]},
+    # Simulated crypto interest: public price pages, block explorers, exchanges' public price pages and crypto news.
+    # Reading only: no wallets, sign-ins, orders or keyed APIs (engines._MONEY_STEPS keeps link-following off those).
+    "Cryptocurrency": {"sites": {"coinmarketcap.com": 10, "www.coingecko.com": 10, "www.coindesk.com": 6,
+                                 "cointelegraph.com": 6, "decrypt.co": 4, "www.theblock.co": 3, "bitcoinmagazine.com": 3,
+                                 "mempool.space": 6, "www.blockchain.com/explorer": 4, "etherscan.io": 6,
+                                 "blockchair.com": 3, "solscan.io": 2, "ultrasound.money": 1, "defillama.com": 4,
+                                 "l2beat.com": 2, "messari.io": 2, "bitcoin.org": 3, "ethereum.org": 4,
+                                 "www.coinbase.com/price": 5, "www.kraken.com/prices": 4, "www.gemini.com/prices": 2,
+                                 "www.tradingview.com/markets/cryptocurrencies/": 3, "www.investopedia.com/cryptocurrency-4427699": 2,
+                                 "www.reddit.com/r/Bitcoin/": 4, "www.reddit.com/r/CryptoCurrency/": 4,
+                                 "www.reddit.com/r/ethereum/": 2, "github.com/bitcoin/bitcoin": 1, "lightning.network": 1},
+                       "queries": ["{t} price", "{t} price today", "{t} news", "{t} chart", "how does {t} work",
+                                   "{t} explained", "is {t} a good investment", "{t} vs ethereum", "what is {t}"],
+                       "topics": ["bitcoin", "ethereum", "solana", "bitcoin halving", "ethereum gas fees", "stablecoins",
+                                  "usdc", "cardano", "bitcoin etf", "lightning network", "hardware wallet", "layer 2",
+                                  "defi", "crypto taxes", "block explorer", "bitcoin mempool", "staking rewards",
+                                  "dogecoin", "xrp", "chainlink", "proof of stake", "bitcoin fees"]},
+    "Banking & payments": {"sites": {"www.chase.com": 6, "www.bankofamerica.com": 5, "www.wellsfargo.com": 4,
+                                     "www.capitalone.com": 4, "www.ally.com": 3, "www.discover.com": 3, "www.citi.com": 3,
+                                     "www.usbank.com": 2, "www.americanexpress.com": 3, "www.paypal.com": 5,
+                                     "venmo.com": 3, "www.zellepay.com": 2, "www.schwab.com": 2, "www.fidelity.com": 3,
+                                     "investor.vanguard.com": 2, "www.creditkarma.com": 3, "www.sofi.com": 2,
+                                     "www.navyfederal.org": 2, "wise.com": 2, "www.experian.com": 2},
+                           "queries": ["{t} hours", "{t} near me", "{t} fees", "{t} app review", "{t} customer service",
+                                       "how long does {t} take", "{t} interest rate", "best {t} 2026"],
+                           "topics": ["checking account", "savings account", "direct deposit", "wire transfer",
+                                      "bank branch", "credit card rewards", "cash back card", "atm fees",
+                                      "mobile check deposit", "overdraft protection", "money order", "cd rates"]},
+    "Health info": {"sites": {"www.mayoclinic.org": 8, "my.clevelandclinic.org": 6, "www.webmd.com": 6,
+                              "www.healthline.com": 5, "www.nhs.uk": 4, "www.drugs.com": 3, "www.verywellhealth.com": 3,
+                              "www.hopkinsmedicine.org": 2, "www.medicalnewstoday.com": 3, "kidshealth.org": 2,
+                              "www.goodrx.com": 2, "www.zocdoc.com": 2},
+                    "queries": ["{t} symptoms", "{t} treatment", "{t} causes", "how long does {t} last",
+                                "is {t} contagious", "{t} home remedies", "when to see a doctor for {t}"],
+                    "topics": ["common cold", "seasonal allergies", "migraine", "back pain", "vitamin d",
+                               "flu shot", "high blood pressure", "sleep apnea", "heartburn", "sprained ankle",
+                               "pink eye", "sinus infection", "tennis elbow", "dry skin"]},
+    "Jobs & careers": {"sites": {"www.indeed.com": 10, "www.linkedin.com/jobs/": 6, "www.glassdoor.com": 6,
+                                 "www.ziprecruiter.com": 4, "www.monster.com": 2, "www.levels.fyi": 3, "wellfound.com": 2,
+                                 "www.simplyhired.com": 2, "www.themuse.com": 2, "www.careerbuilder.com": 2,
+                                 "www.dice.com": 2, "www.payscale.com": 2, "resumegenius.com": 1},
+                       "queries": ["{t} jobs near me", "{t} salary", "{t} interview questions", "how to become a {t}",
+                                   "{t} resume example", "remote {t} jobs", "{t} job description"],
+                       "topics": ["data analyst", "nurse", "software engineer", "project manager", "electrician",
+                                  "teacher", "accountant", "ux designer", "product manager", "pharmacist",
+                                  "paralegal", "instructional designer"]},
+    "Streaming & video": {"sites": {"www.youtube.com": 12, "www.netflix.com": 6, "www.twitch.tv": 5, "vimeo.com": 3,
+                                    "www.hulu.com": 3, "www.max.com": 2, "www.primevideo.com": 3, "www.disneyplus.com": 2,
+                                    "tubitv.com": 3, "pluto.tv": 2, "www.crunchyroll.com": 2, "open.spotify.com": 5,
+                                    "soundcloud.com": 3, "www.justwatch.com": 3, "nebula.tv": 1, "www.dailymotion.com": 2},
+                          "queries": ["{t} streaming", "where to watch {t}", "{t} free", "{t} playlist",
+                                      "best {t} right now", "{t} new episodes"],
+                          "topics": ["nature documentaries", "lofi music", "cooking shows", "stand up comedy",
+                                     "anime", "true crime podcasts", "jazz playlist", "travel vlogs", "classic movies",
+                                     "live concerts", "science explainers", "sitcoms"]},
+    "Developer docs": {"sites": {"developer.mozilla.org": 10, "docs.python.org": 8, "stackoverflow.com": 10,
+                                 "docs.github.com": 5, "learn.microsoft.com": 5, "go.dev/doc/": 3, "doc.rust-lang.org": 3,
+                                 "nodejs.org/docs/": 3, "react.dev": 4, "kubernetes.io/docs/": 3, "docs.docker.com": 4,
+                                 "man7.org/linux/man-pages/": 2, "git-scm.com/doc": 3, "www.postgresql.org/docs/": 3,
+                                 "www.sqlite.org/docs.html": 2, "tailwindcss.com/docs": 2, "devdocs.io": 2,
+                                 "www.typescriptlang.org/docs/": 3, "docs.djangoproject.com": 2, "fastapi.tiangolo.com": 2},
+                       "queries": ["{t} docs", "{t} example", "{t} error", "{t} syntax", "how to use {t}", "{t} vs"],
+                       "topics": ["python asyncio", "rust lifetimes", "css grid", "git rebase", "docker compose",
+                                  "postgres index", "typescript generics", "kubernetes ingress", "bash for loop",
+                                  "javascript fetch", "go modules", "regex lookahead", "systemd unit file",
+                                  "react useeffect"]},
+    "Maps & local": {"sites": {"www.google.com/maps": 10, "www.openstreetmap.org": 3, "www.yelp.com": 6,
+                               "www.mapquest.com": 2, "www.waze.com/live-map": 2, "www.bing.com/maps": 2,
+                               "www.yellowpages.com": 2, "nextdoor.com": 2, "www.gasbuddy.com": 3, "www.weather.com": 5,
+                               "www.accuweather.com": 4, "www.opentable.com": 2, "www.groupon.com": 1},
+                     "queries": ["{t} near me", "{t} open now", "{t} hours", "directions to {t}", "best {t} near me",
+                                 "cheapest {t} near me"],
+                     "topics": ["gas station", "pharmacy", "hardware store", "coffee", "urgent care", "post office",
+                                "farmers market", "library", "car wash", "laundromat", "ramen", "grocery store",
+                                "tire shop", "dog park"]},
+    "Gaming": {"sites": {"store.steampowered.com": 8, "www.ign.com": 5, "www.gamespot.com": 4, "www.pcgamer.com": 4,
+                         "www.polygon.com": 3, "kotaku.com": 3, "www.rockpapershotgun.com": 2, "steamdb.info": 3,
+                         "howlongtobeat.com": 3, "www.nexusmods.com": 2, "www.reddit.com/r/gaming/": 4,
+                         "www.reddit.com/r/pcgaming/": 2, "www.gog.com": 2, "www.nintendo.com": 2, "www.xbox.com": 2,
+                         "www.playstation.com": 2, "itch.io": 2, "www.speedrun.com": 1},
+               "queries": ["{t} guide", "{t} tips", "{t} review", "{t} walkthrough", "best {t} 2026", "{t} patch notes"],
+               "topics": ["stardew valley", "minecraft seeds", "elden ring bosses", "baldurs gate 3", "zelda",
+                          "factorio", "indie roguelikes", "cozy games", "co-op games", "steam deck",
+                          "hades 2", "civilization", "racing games", "puzzle games"]},
 }
 
 
@@ -365,16 +449,47 @@ PERSONAS: dict[str, dict[str, float]] = {
         "Data science": 0.16, "AI tools": 0.08, "Technology": 0.06,
         # Objectivism: 22%
         "Objectivism": 0.22,
-        # a regular person: 48% (news light: mostly seen in passing)
-        "Everyday": 0.09, "Web 2.0": 0.08, "Wikipedia": 0.07, "Shopping": 0.05, "My own corners": 0.04,
+        # a regular person: 48% (news light: mostly seen in passing; a little crypto, streaming and local)
+        "Everyday": 0.07, "Web 2.0": 0.05, "Wikipedia": 0.06, "Shopping": 0.04, "My own corners": 0.04,
         "Bookmarks": 0.05,
-        "Authors and readers": 0.04, "Books": 0.03, "News": 0.02, "Science": 0.01},
+        "Authors and readers": 0.03, "Books": 0.02, "News": 0.02, "Science": 0.01,
+        "Cryptocurrency": 0.05, "Streaming & video": 0.02, "Maps & local": 0.02},
     "Developer": {"Technology": 0.6, "Data science": 0.2, "Science": 0.1, "Books": 0.1},
     "Sports fan": {"Sports": 0.7, "Fitness": 0.15, "Movies & TV": 0.15},
     "Student": {"Science": 0.3, "Books": 0.25, "Technology": 0.2, "Movies & TV": 0.15, "Personal finance": 0.1},
     "Home cook and gardener": {"Cooking": 0.5, "Gardening": 0.35, "Home & DIY": 0.15},
     "Traveller": {"Travel": 0.6, "News": 0.15, "Cooking": 0.15, "Personal finance": 0.1},
+    "Crypto enthusiast": {"Cryptocurrency": 0.55, "Personal finance": 0.1, "Banking & payments": 0.05,
+                          "Technology": 0.1, "News": 0.1, "Web 2.0": 0.1},
+    "Job seeker": {"Jobs & careers": 0.5, "Maps & local": 0.15, "Banking & payments": 0.1, "Everyday": 0.15,
+                   "News": 0.1},
+    "Gamer": {"Gaming": 0.5, "Streaming & video": 0.3, "Technology": 0.1, "Web 2.0": 0.1},
+    "Everyday adult": {"Everyday": 0.2, "Maps & local": 0.15, "Banking & payments": 0.1, "Health info": 0.1,
+                       "Streaming & video": 0.15, "Shopping": 0.1, "News": 0.1, "Cooking": 0.1},
 }
+
+
+# When each persona's person is online, so a persona decides when as well as what. Each new session draws its busy
+# evening hour, how strong the day/night swing is and how many visits a sitting usually has from these ranges (never one
+# fixed value: see pacing.ShapingProfile). Hours past 24 are after midnight (25.5 = 1:30 AM).
+PERSONA_RHYTHM: dict[str, dict[str, tuple[float, float]]] = {
+    DEFAULT_PERSONA: {"peak": (20.0, 23.5), "strength": (0.6, 1.0), "sitting": (2.5, 7.0)},   # late evenings, long reads
+    "Data scientist": {"peak": (14.0, 22.0), "strength": (0.4, 0.8), "sitting": (3.0, 8.0)},  # work hours, then evenings
+    "Developer": {"peak": (15.0, 23.5), "strength": (0.4, 0.8), "sitting": (3.0, 8.0)},
+    "Sports fan": {"peak": (19.0, 22.5), "strength": (0.8, 1.0), "sitting": (2.0, 5.0)},      # game nights
+    "Student": {"peak": (21.0, 25.5), "strength": (0.6, 1.0), "sitting": (2.0, 6.0)},         # late nights
+    "Home cook and gardener": {"peak": (17.0, 20.5), "strength": (0.7, 1.0), "sitting": (2.0, 4.5)},  # before dinner
+    "Traveller": {"peak": (18.0, 22.0), "strength": (0.5, 0.9), "sitting": (2.0, 5.0)},
+    "Crypto enthusiast": {"peak": (21.0, 26.0), "strength": (0.3, 0.7), "sitting": (2.0, 7.0)},   # markets never close
+    "Job seeker": {"peak": (10.0, 15.0), "strength": (0.4, 0.8), "sitting": (3.0, 7.0)},          # daytime searching
+    "Gamer": {"peak": (20.0, 26.0), "strength": (0.7, 1.0), "sitting": (3.0, 8.0)},               # late evenings
+    "Everyday adult": {"peak": (19.0, 22.0), "strength": (0.6, 1.0), "sitting": (2.0, 5.0)},
+}
+
+
+def persona_rhythm(name: str | None) -> dict | None:
+    """The persona's online hours (see PERSONA_RHYTHM), or None for no persona (the general ranges)."""
+    return PERSONA_RHYTHM.get(name or "")
 
 
 class Persona:

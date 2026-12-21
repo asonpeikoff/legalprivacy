@@ -332,8 +332,19 @@ def tor_chip(tor: dict | None, enabled: bool | None = None) -> tuple[str, str]:
         return "Tor: off", "off"
     st = tor.get("state") or "stopped"
     pct = tor.get("bootstrap_pct") or 0
+    rec = tor.get("recovery") or {}
+    if rec.get("active"):                      # the fast startup recovery (torfast.py) is working on it
+        return "Tor: recovering" + ("" if st == "ready" else f" ({'connecting ' + str(pct) + '%' if st == 'bootstrapping' and pct else st})"), "warn"
     if st == "ready":
-        return "Tor: connected", "ok"
+        proof = tor.get("proof") or {}
+        seen = f"last worked {ago(proof['ts'])}" if proof.get("ts") else "no page loaded yet"
+        if proof.get("state") == "stale":
+            return f"Tor: not confirmed · {seen}", "warn"
+        if proof.get("state") == "checking":
+            return "Tor: connected · checking", "warn"
+        if proof.get("state") == "quiet":
+            return "Tor: connected · quiet hour", "off"
+        return "Tor: connected" + (f" · worked {ago(proof['ts'])}" if proof.get("ts") else ""), "ok"
     if st == "error":
         return "Tor: problem", "bad"
     if st in ("bootstrapping", "starting", "installing"):

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>legalPrivacy</title>
+<link rel="stylesheet" href="../ui.css">
+</head>
+<body class="page">
+<header class="mast">
+  <img src="../icons/icon-48.png" alt="" width="40" height="40">
+  <div><h1>legalPrivacy</h1><p class="sub">Decoy searches for a made-up person, so yours are a few among many.</p></div>
+</header>
+
+<section class="card">
+  <h2>Decoy searches</h2>
+  <label class="chk"><input type="checkbox" id="enabled"> <span><b>Make decoy searches</b> <span class="mute">(on by default)</span></span></label>
+  <div class="row"><span class="lbl">Persona</span><select id="persona"></select></div>
+  <p class="mute" id="personaMix"></p>
+  <div class="row"><span class="lbl">How closely it's followed</span><input type="range" id="personaShare" min="10" max="95" step="5"> <b id="personaShareP"></b></div>
+  <div class="row"><span class="lbl">How many</span><input type="range" id="level" min="1" max="10" step="1"> <b id="levelP"></b></div>
+  <p class="mute">The persona decides the topics, the search engines (each made-up person mostly keeps one) and the hours it is busiest.</p>
+
+  <h3>How they're made</h3>
+  <label class="opt"><input type="radio" name="mode" value="quiet"> <span><b>Quietly</b> <span class="mute">(recommended) — the results page is fetched in the background and never shown or run, so nothing on it, ads included, can do anything</span></span></label>
+  <label class="opt"><input type="radio" name="mode" value="tab"> <span><b>In a background tab</b> <span class="mute">— the results page loads like any page for a few seconds, then the tab closes and leaves your history</span></span></label>
+
+  <h3>Whose searches they look like</h3>
+  <label class="opt"><input type="radio" name="cookies" value="apart"> <span><b>Keep them apart from me</b> <span class="mute">(default) — no cookies go with them, so a search engine can't file them under your account; they blur what your connection shows</span></span></label>
+  <label class="opt"><input type="radio" name="cookies" value="mine"> <span><b>Count them as mine</b> <span class="mute">— your cookies go with them, so they land in the profile a search engine keeps of you (the TrackMeNot way). Signed in, they may show in that account's history</span></span></label>
+  <p class="mute" id="chromeTabNote" hidden>In Chrome, Edge and Brave a background tab always uses your own cookies (there are no containers), so with "Keep them apart" the searches are made quietly.</p>
+
+  <h3>Cover topics</h3>
+  <textarea id="coverTopics" rows="3" placeholder="one per line, for example: knee surgery"></textarea>
+  <p class="mute">None by default. Topics you really search for and would rather not stand out. About 15% of the decoys then go to these topics and the ones next to them, so your own are a few among many. Add two or three ordinary topics next to a sensitive one. Kept only in this browser.</p>
+
+  <h3>Hours</h3>
+  <label class="chk"><input type="checkbox" id="activeHours"> <span>Only between <input type="number" id="activeFrom" min="0" max="23"> and <input type="number" id="activeTo" min="0" max="23"> o'clock</span></label>
+</section>
+
+<section class="card">
+  <h2>Pair with the desktop app</h2>
+  <p class="mute">If the legalPrivacy app runs on this computer, pair them: the extension then follows the app's persona and settings, and the app leaves the searching to the extension while it is on, so the one made-up person never searches from two places at once.</p>
+  <label class="chk"><input type="checkbox" id="pair"> <span><b>Pair with the app</b></span></label>
+  <div class="row"><span class="lbl">Dashboard address</span><input type="text" id="dashboardUrl" placeholder="http://127.0.0.1:8765"></div>
+  <div class="row"><span class="lbl">Dashboard token</span><input type="text" id="token" placeholder="the part after ?t= in the dashboard link"></div>
+  <div class="row"><button id="test" class="secondary">Check the connection</button> <span id="pairState" class="mute"></span></div>
+  <label class="chk" id="visitsRow"><input type="checkbox" id="desktopVisits"> <span><b>Let the app open its page visits here too</b> <span class="mute">(Firefox only) — in a separate "legalPrivacy" container, wiped from history after. Firefox asks you to allow access to all sites for this.</span></span></label>
+</section>
+
+<div class="bar"><button id="save">Save</button> <span id="saved" class="ok" hidden>Saved.</span></div>
+
+<section class="card quiet">
+  <h2>What it never does</h2>
+  <ul>
+    <li>It never reads your own searches, tabs, history, passwords or cookies. The decoys come from the persona, not from you.</li>
+    <li>It never opens a search result or clicks anything.</li>
+    <li>It never searches words to do with adult content, gambling, weapons, drugs, hacking or violence.</li>
+    <li>Its list of recent decoys is gone when the browser closes. Nothing is sent anywhere else.</li>
+  </ul>
+</section>
+<script src="../lib/compat.js"></script>
+<script src="../data.js"></script>
+<script src="../lib/engine.js"></script>
+<script src="options.js"></script>
+</body>
+</html>
