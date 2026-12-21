@@ -2,9 +2,24 @@
 
 ## Unreleased
 
+- **Tor only shows green when an onion page has really loaded lately.** The pill said "Tor: connected" for as long as the
+  Tor program was running, even when nothing had loaded for half an hour. And once the hour's onion visits were used up,
+  the watchdog stopped checking Tor until the next hour, so a Tor that died then set off no alarm. Now the checks go on
+  whenever the noise has an active hour. The pill shows how long ago Tor was last proven to work and turns amber after
+  10 minutes without proof; the alarm still follows at about 15. The Tor card shows that time next to the noise's own
+  last visit, and says "done for this hour" when no more visits are due.
+
 - **Clicking a row in Requests shows the full `.onion` address.** The opened row still showed the shortened name
   (`abcdefghij…uvwxyz.onion`), so on onion visits the click seemed to do nothing. An opened row also stays open now
   when new requests arrive; before, each new request redrew the table and closed it.
+
+- **Open Tor Browser no longer looks dead.** The button returns at once and shows "Opening Tor Browser…" while the app's Tor
+  comes up (it could block ~2 minutes with no feedback); failures appear in the status line and App log. A launch that
+  exits immediately now reports its exit code and the end of `torbrowser.log`.
+
+- **Tor keeps trying the by-hand fix until a page loads.** From just before the Tor alarm until an onion page loads,
+  the app now stops Tor, switches to a different type of bridges while it is down, and starts it again, every ~4
+  minutes (before: once per round). The simpler steps (test page, new identity, plain restart) still come first.
 
 ## v2.27.2
 

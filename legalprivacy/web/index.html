@@ -1599,7 +1599,7 @@ $('#nudgeRows').onclick=async e=>{const b=e.target.closest('button[data-n]');if(
   catch(err){toast(err.message||'Could not nudge the mix',true)}
   finally{nudging=false;renderNudge()}};
 function render(){
-  try{const ta=$('#torAlert'),al=S&&S.tor&&S.tor.alert;if(ta){ta.hidden=!al;ta.innerHTML=al?'<b>⚠ Tor problem.</b> '+esc(al):''}}catch(e){}
+  try{const ta=$('#torAlert'),al=S&&S.tor&&S.tor.alert;if(ta){ta.hidden=!al;ta.innerHTML=al?'<b>Tor problem.</b> '+esc(al)+' <span aria-hidden="true" style="float:right">⚠</span>':''}}catch(e){}
   try{const sp=(S&&S.spray)||{};const el=$('#sprayStat');if(el)el.textContent=sp.on?(sp.sent?`${sp.sent.toLocaleString()} lookups sent so far (${sp.per_second}/s on average, ${sp.answered.toLocaleString()} answered, ${sp.domains.toLocaleString()} domains${sp.slowed<1?', slowed to '+Math.round(sp.slowed*100)+'%':''})`:'waiting for the noise to run…'):''}catch(e){}
   const s=S; if(!s)return;
   try{renderAlarm(s)}catch(e){}
@@ -1620,8 +1620,13 @@ function render(){
   if(!torCfg.enabled){pt.className='pill';pt.textContent='Tor: off';pt.title='Tor is off, so no .onion sites are visited. Turn it on in the Tor tab.'}
   else if(tor.recovery&&tor.recovery.active){pt.className='pill warn';pt.textContent='Tor: recovering'+(tor.state==='ready'?'':' ('+(tor.state==='bootstrapping'&&tor.bootstrap_pct?'connecting '+tor.bootstrap_pct+'%':tor.state)+')');
     pt.title=(tor.recovery.last||'Tor failed right after it started; the app is fixing it.')+' Step '+tor.recovery.steps+'. Details in the Tor log on the Tor tab.'}
-  else if(tor.state==='ready'){pt.className='pill ok';pt.textContent=inUse?'Tor: connected · in use':'Tor: connected';
-    pt.title='Connected: Tor has finished starting and can reach the Tor network. "In use" appears while the noise is visiting .onion sites (one in the last couple of minutes).'}
+  else if(tor.state==='ready'){const pf=tor.proof||{},ago=pf.ts?agoTxt(pf.ts):'';
+    if(pf.state==='stale'){pt.className='pill warn';pt.textContent='Tor: not confirmed · '+(ago?'last worked '+ago:'no page loaded yet');
+      pt.title='Tor says it is running, but no .onion page has loaded in the last 10 minutes. The app is checking and fixing it; the alarm goes off at about 15 minutes.'}
+    else if(pf.state==='checking'){pt.className='pill warn';pt.textContent='Tor: connected · checking';pt.title='Tor has just connected. It turns green when the first .onion page loads.'}
+    else if(pf.state==='quiet'){pt.className='pill';pt.textContent='Tor: connected · quiet hour';pt.title='Nothing is planned this hour, so Tor is not being used or checked.'+(ago?' It last worked '+ago+'.':'')}
+    else{pt.className='pill ok';pt.textContent=(inUse?'Tor: connected · in use':'Tor: connected')+(ago?' · worked '+ago:'');
+      pt.title='An .onion page loaded through Tor within the last 10 minutes, for the noise or an automatic check, so Tor works.'}}
   else if(tor.state==='error'){pt.className='pill bad';pt.textContent='Tor: problem';pt.title='Tor could not start or lost its connection. Details on the Tor tab.'}
   else {pt.className='pill warn';pt.title='Tor is starting. .onion visits begin when it says connected.';
     const word={installing:'installing',starting:'starting',bootstrapping:'connecting',stopped:'stopped'}[tor.state]||tor.state;
@@ -1659,13 +1664,14 @@ function laneCard(l){
   const EN={search:'Web searches',crawl:'Visits to websites',dns:'Name (DNS) lookups',onion:'Visits to .onion sites (Tor)',packages:'Package installs (pip, npm)'};
   const isT=l.name==='tor';
   const rows=Object.entries(l.engines).map(([e,b])=>`<tr><td style="width:90px" title="${esc(EN[e]||e)}">${e==='onion'?'🧅 ':''}${esc(e)}</td><td><div class="bar ${isT?'tor':''}"><i style="width:${Math.min(100,100*b.spent/Math.max(1,b.per_day))}%"></i></div></td><td style="width:150px" class="mute"><span title="Done so far this hour, out of the most allowed this hour (a ceiling, not a plan). Onion and file ceilings are low on purpose, so Tor traffic is sparse.">${b.spent} of ${b.per_day} max this hour</span></td></tr>`).join('');
-  const st=!l.open?'<span class="pill warn" title="Tor is still starting. This lane begins as soon as Tor is ready.">waiting for Tor</span>':isT?(l.linger==='work'?'<span class="pill ok" title="Using one onion site for 20 to 30 minutes, the way a person does: typing searches, or reading page after page. Other onion visits carry on.">active session</span>':'<span class="pill ok" title="Visiting onion sites on your list: some for a quick look, some read for a while. A site that is offline is skipped and the next one tried.">browsing</span>'):l.linger==='away'?'<span class="pill" title="Long session: a page was left open as if you stepped away. This route stays quiet for a few hours, then comes back to the same page.">stepped away</span>':l.linger==='work'?'<span class="pill ok" title="Long session: it keeps going back to the same page for a while, like working on something.">long session</span>':l.dimmed?'<span class="pill warn" title="A website pushed back, so noise moves on to other sites and this route is used a little less for a while. Normal; it recovers by itself.">slowed down</span>':'<span class="pill ok">active</span>';
+  const st=!l.open?'<span class="pill warn" title="Tor is still starting. This lane begins as soon as Tor is ready.">waiting for Tor</span>':isT?(l.linger!=='work'&&l.engines.onion&&l.engines.onion.spent>=l.engines.onion.per_day?'<span class="pill" title="All of this hour\'s onion visits are done. More come next hour. Tor itself is still checked every few minutes.">done for this hour</span>':l.linger==='work'?'<span class="pill ok" title="Using one onion site for 20 to 30 minutes, the way a person does: typing searches, or reading page after page. Other onion visits carry on.">active session</span>':'<span class="pill ok" title="Visiting onion sites on your list: some for a quick look, some read for a while. A site that is offline is skipped and the next one tried.">browsing</span>'):l.linger==='away'?'<span class="pill" title="Long session: a page was left open as if you stepped away. This route stays quiet for a few hours, then comes back to the same page.">stepped away</span>':l.linger==='work'?'<span class="pill ok" title="Long session: it keeps going back to the same page for a while, like working on something.">long session</span>':l.dimmed?'<span class="pill warn" title="A website pushed back, so noise moves on to other sites and this route is used a little less for a while. Normal; it recovers by itself.">slowed down</span>':'<span class="pill ok">active</span>';
   return `<div class="card"><h3>${isT?'🧅 Through Tor':'Regular internet'} ${st}</h3><table><tbody>${rows}</tbody></table>${laneResult(l)}</div>`
 }
 function agoTxt(ts){if(!ts)return '';const d=Math.max(0,Date.now()/1000-ts);return d<90?Math.round(d)+' s ago':d<5400?Math.round(d/60)+' min ago':(d/3600).toFixed(1)+' h ago'}
 function laneResult(l){
-  let h='';
-  if(l.last_result)h+=`<div class="small ${l.last_result==='success'?'':'warnc'}" style="margin-top:6px">last result: <b>${l.last_result==='success'?'success':'fail'}</b> · ${esc(new Date(l.last_result_ts*1000).toLocaleTimeString())} (${agoTxt(l.last_result_ts)})</div>`;
+  let h='';const pf=l.name==='tor'&&S.tor&&S.tor.proof;
+  if(pf)h+=`<div class="small ${pf.state==='stale'?'warnc':''}" style="margin-top:6px">Tor last worked: <b>${pf.ts?agoTxt(pf.ts):'no page loaded yet'}</b> <span class="mute">(a visit or an automatic check)</span></div>`;
+  if(l.last_result)h+=`<div class="small ${l.last_result==='success'?'':'warnc'}" style="margin-top:6px">${pf?'last visit by the noise':'last result'}: <b>${l.last_result==='success'?'success':'fail'}</b> · ${esc(new Date(l.last_result_ts*1000).toLocaleTimeString())} (${agoTxt(l.last_result_ts)})</div>`;
   if(l.last_error_kept)h+=`<div class="small mute">last error: ${esc(l.last_error_kept)} · ${esc(new Date(l.last_error_ts*1000).toLocaleTimeString())} (${agoTxt(l.last_error_ts)}) · ${l.errors_last_hour||0} error${l.errors_last_hour===1?'':'s'} in the last hour</div>`;
   return h}
 let sparkRange=0.5,histData=null,histAt=0,histBusy=false;
@@ -1959,13 +1965,14 @@ async function tbRefresh(){try{const s=await api('/api/torbrowser');
   let t=s.installed?`Installed: ${s.installed}`:'Not installed yet';if(s.latest)t+=` · newest: ${s.latest}`;
   if(s.update_available)t+=' · an update will be installed when you open it';
   if(s.state==='installing')t=`Downloading and checking… ${Math.round(s.progress*100)}%`;
+  if(s.state==='launching')t='Opening Tor Browser… (it waits for this app’s Tor if sharing is on)';
   if(s.state==='error')t=`Problem: ${s.error}`;
   $('#tbSig').textContent=s.signature?`Signature verified against the Tor Browser Developers key ${s.signature.fingerprint.slice(-16)} on ${new Date(s.signature.at*1000).toLocaleString([],{hour12:true})}; files re-checked at each launch.`:'';
   $('#tbShare').checked=!!(S&&S.profile.transports.tor.share_browser);
   $('#tbStat').textContent=t;$('#tbStat').className='small'+(s.state==='error'?' warnc':'');
-  clearTimeout(tbTimer);if(s.state==='installing')tbTimer=setTimeout(tbRefresh,1500);return s}catch(e){$('#tbStat').textContent=e.message}}
+  clearTimeout(tbTimer);if(s.state==='installing'||s.state==='launching')tbTimer=setTimeout(tbRefresh,1500);return s}catch(e){$('#tbStat').textContent=e.message}}
 $('#tbOpen').onclick=async()=>{const s=await tbRefresh();if(s&&!s.supported){window.open(s.download_page,'_blank','noopener');return}
-  try{await api('/api/torbrowser/open',{});toast('Opening Tor Browser…');setTimeout(tbRefresh,800)}catch(e){toast(e.message,1)}};
+  try{await api('/api/torbrowser/open',{});toast('Opening Tor Browser…');setTimeout(tbRefresh,400)}catch(e){toast(e.message,1)}};
 $('#tbShare').onchange=async()=>{try{await api('/api/config',{transports:{tor:{share_browser:$('#tbShare').checked}}});
   toast($('#tbShare').checked?'Sharing on. Restart Tor (Tor tab) to apply.':'Sharing off.');
   if(S)S.profile.transports.tor.share_browser=$('#tbShare').checked}catch(e){toast(e.message,1);tbRefresh()}};
