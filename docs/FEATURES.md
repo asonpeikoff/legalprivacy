@@ -303,7 +303,9 @@ visits (section 3b) are part of the same extension.
   restarted, wiped or switched to other bridges, and no alarm is shown, however long the noise's own onion visits
   are not due (only its Tor lane gets a fresh start if its own visits were failing). If the check fails: a new
   identity (~8), a Tor restart (~11), deleting Tor's state and the next way of connecting (~13), the alarm (~15),
-  then round again; every time is drawn per episode. Tor restarting is a wait, never the end of an episode, and a
+  then round again; every time is drawn per episode. The checks go on after the hour's onion
+  visits are used up; only an hour with nothing planned at all is left alone. **The Tor pill is green only when an onion
+  page loaded in the last 10 minutes** (it says how long ago); after that it is amber, "not confirmed". Tor restarting is a wait, never the end of an episode, and a
   restart of the noise (settings, Max traffic) keeps the ladder's clock: any onion page that loads through Tor (the
   noise's, the check's, or Test Tor's) ends the alarm. Every fix also gives the Tor lane a fresh start (new hidden browser, new logins). A new
   identity is never skipped: with a Tor Browser window open on the app's Tor, the noise gets new logins and a new

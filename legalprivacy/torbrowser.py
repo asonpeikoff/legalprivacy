@@ -534,6 +534,26 @@ class TorBrowserManager:
             self._say("info", f"Updating Tor Browser {snap['installed']} to {snap['latest']} (signature is checked).")
             self.install_async()
 
+    def open_async(self) -> dict:
+        """The button's call: returns at once (waiting for the app's Tor can take two minutes, and an error from a
+        request that long was easy to miss); the result shows in the status line and the App log."""
+        with self._lock:
+            if self.state in ("installing", "launching"):
+                return self.snapshot()
+            self.state, self.error = "launching", None
+
+        def run() -> None:
+            try:
+                self.open()
+                if self.state == "launching":
+                    self.state = "idle"
+                    self._say("info", "Tor Browser is opening.")
+            except Exception as exc:
+                self.state, self.error = "error", str(exc)
+                self._say("warn", f"Tor Browser could not open: {exc}")
+        threading.Thread(target=run, daemon=True, name="torbrowser-open").start()
+        return self.snapshot()
+
     def open(self) -> dict:
         """Launch it, installing or updating first when needed. Never launches a copy that is out of date
         or one whose files no longer match the signature that was checked."""

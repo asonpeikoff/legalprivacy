@@ -41,6 +41,8 @@ TOR_RETEST_AFTER_RESTART = core.RETEST_RESTART    # seconds before the test page
 TICK_SECONDS = 5
 PAUSE_SECONDS = 3                 # how long Stop and Pause last
 BACKOFF_FIRST, BACKOFF_MAX = core.BACKOFF_FIRST, core.BACKOFF_MAX
+SWAP_SETTLE = 150.0               # a Tor the ladder just restarted is left this long before a bridge switch
+SWAP_EVERY = 240.0                # while no onion page loads past the alarm time, the bridge type is switched this often (seconds)
 ALARM_AFTER = 15                  # seconds down before the alarm goes off (a normal restart takes a few)
 
 
@@ -49,6 +51,24 @@ backoff = core.backoff
 
 IP_CHECK_EVERY = 600              # while Tor is up: check every 10 minutes that it does not show your real IP
 IP_RECHECK = 60                   # once it did: check every minute until it is hidden again
+
+
+PROOF_FRESH = 10 * 60             # an onion page that loaded this recently proves Tor works now (a check comes sooner than that)
+
+
+def tor_proof(last_ok: float, ready_since: float, now: float, quiet: bool = False) -> dict:
+    """Is a Tor that says "ready" proven to work? {"state", "ts"}: "ok" (an onion page loaded lately), "checking" (Tor
+    only just became ready, the first check is on its way), "quiet" (nothing is planned this hour, so nothing is
+    checked) or "stale" (no page for PROOF_FRESH seconds). ts is when a page last loaded, 0 for never."""
+    if last_ok and now - last_ok < PROOF_FRESH:
+        state = "ok"
+    elif quiet:
+        state = "quiet"
+    elif ready_since and now - ready_since < PROOF_FRESH and last_ok < ready_since:
+        state = "checking"
+    else:
+        state = "stale"
+    return {"state": state, "ts": last_ok}
 
 
 class KeepAlive:
@@ -66,7 +86,8 @@ class KeepAlive:
         self._lad_step = 0                 # 0 nothing done yet, 1 test page, 2 new identity, 3 restart, 4 reset + next way of connecting
         self._lad_last_ok = 0.0            # the last_onion_ok this episode started from
         self._lad_restart_at = -1e9
-        self._lad_swapped = False          # the bridge type was changed this episode, just before the alarm
+        self._swap_u = 0.5
+        self._lad_swap_at = -1e9           # when the bridge type was last changed by the ladder (stop Tor, switch, start)
         self._lad_probe_at: float | None = None     # when the next test page is due
         self._lad_probe: dict | None = None         # {"done", "ok"} of a test page running in a thread
         self._last_probe_ok: float = 0.0             # when a test page last loaded (a probe, not a real visit)
@@ -249,8 +270,11 @@ class KeepAlive:
             # the episode here made every restart start the ladder over, so it never got past the restart step,
             # never tried the next way of connecting, and a restart switched the alarm off with nothing loaded.
             return None
-        if lane.budgets["onion"].exhausted or not getattr(r, "hour_target", 0):
-            self._expected_since = None                   # nothing is due this hour: no episode
+        if not getattr(r, "hour_target", 0):
+            # A quiet hour (nothing at all is planned): no checks either, they would be the only traffic. An onion
+            # allowance that is used up is different: Tor is still in use, so it is still checked. It used to end the
+            # episode here, and a Tor that died after the hour's last visit went unnoticed until the next hour.
+            self._expected_since = None
             self._lad_reset(loaded=False)
             return None
         just_back = self._expected_since is None        # Tor has just become usable (a (re)connect)
@@ -305,10 +329,14 @@ class KeepAlive:
                 self._lad_probe_at = now + self._lad_t["retest_failed"]
                 self.ctl.log.info("tor", "The automatic Tor check still did not load: trying again in about a minute.")
         busy = self._lad_probe is not None
-        if (not self._lad_swapped and not busy and idle >= self._lad_t["alarm"] - 30
-                and getattr(tm, "state", "") == "ready"):
-            # Right before the alarm: do what a person does by hand (stop Tor, change the type of bridges, start it).
-            self._lad_swapped = True
+        if (not busy and idle >= self._lad_t["alarm"] - 30 and getattr(tm, "state", "") == "ready"
+                and wall - self._lad_swap_at >= SWAP_EVERY * core.scale(self._swap_u)
+                and wall - self._lad_restart_at >= SWAP_SETTLE):
+            # (never on top of a restart or reset the ladder just made: that Tor gets its test page first)
+            # From just before the alarm until a page loads: do what a person does by hand (stop Tor, change the type
+            # of bridges while it is down, start it). Repeated every few minutes, each time a different type, not once.
+            self._lad_swap_at = wall
+            self._swap_u = self._draw_u()
             try:
                 if self.ctl.tor_change_bridge_type():
                     self._lad_restart_at = wall
@@ -334,11 +362,11 @@ class KeepAlive:
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes and a restart did not help: "
                                      "deleting Tor's saved state and trying the next way of connecting.")
             self._tor_fix(3)
+            self._lad_swap_at = wall                       # the bridge switch waits its turn after this fix
             self._lad_probe_at = now + self._lad_t["retest_restart"]
             did = "tor"
         elif action == "restart":
             self._lad_restart_at = wall
-            self._lad_swapped = False                   # each round gets its own bridge switch before the alarm
             self.ctl.log.warn("tor", f"No Tor page for {int(idle // 60)} minutes and a new identity did not help: restarting Tor.")
             self._tor_fix(2)
             self._lad_probe_at = now + self._lad_t["retest_restart"]
@@ -353,6 +381,17 @@ class KeepAlive:
             self._start_probe()
             did = "tor"
         return did
+
+    def proof(self) -> dict | None:
+        """Whether Tor is proven to work right now, for the status pill (see tor_proof). None while no onion noise runs."""
+        r = getattr(self.ctl, "runner", None)
+        if r is None or not getattr(self.ctl, "running", False) \
+                or not any(ln.name == "tor" and "onion" in ln.engines for ln in r.lanes):
+            return None
+        last_ok = max(float(getattr(r, "last_onion_ok", 0.0) or 0.0), self._last_probe_ok)
+        planned = getattr(r, "hour", 0) is not None
+        return tor_proof(last_ok, float(self._expected_since or getattr(r, "started_at", 0.0) or 0.0), self.wall(),
+                         quiet=planned and not getattr(r, "hour_target", 0))
 
     def tor_usable(self, why: str = "a Tor check") -> None:
         """A page loaded through Tor outside the noise (the automatic check, Test Tor, the exit check): Tor is usable.
@@ -372,7 +411,7 @@ class KeepAlive:
         if self._lad_step or self._tor_alarm_since is not None:
             self._lad_draw()                               # the next episode gets its own times
         self._lad_step, self._lad_probe_at = 0, None
-        self._lad_swapped = False
+        self._lad_swap_at = -1e9
         if loaded and self._tor_alarm_since is not None:
             self.ctl.log.info("tor", "An onion page has loaded through Tor: the Tor alarm is off.")
         self._tor_alarm_since = None

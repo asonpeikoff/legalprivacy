@@ -1619,6 +1619,7 @@ class Controller:
         d["selftest"] = getattr(self, "tor_test", None)
         d["dns_test"] = getattr(self, "_dns_test", None)
         d["recovery"] = self._tor_fast.snapshot()
+        d["proof"] = self._keepalive.proof()      # when an onion page last loaded: "ready" alone does not prove Tor works
         return d
 
     # ── Tor DNS (optional) ──────────────────────────────────────────────────
@@ -1737,7 +1738,7 @@ class Controller:
         torbrowser.extra_bookmarks_fn = self._seed_bookmarks
         self.torbrowser.shared_fn = self._shared_tor_env
         try:
-            return self.torbrowser.open()
+            return self.torbrowser.open_async()
         except TorBrowserError as exc:
             raise ConfigError(str(exc)) from exc
 
@@ -2572,9 +2573,12 @@ class Controller:
             self.log.info("tor", f"Tor check ({why}): {name} did not load ({err or status}).")
         return False
 
+    # famously reliable onion sites, asked first by a check (DuckDuckGo over plain http, like the rest of the check)
+    _PROBE_FIRST = ("DuckDuckGo", "Tor Project", "Tor Project Support", "Tor Project Community")
+
     def _probe_sites(self) -> list[tuple[str, str]]:
-        """Built-in onion sites for a check, in a random order: plain http only (the check is not a browser, so it
-        should not show a TLS handshake of its own), none that the noise is resting because it kept failing."""
+        """Built-in onion sites for a check: DuckDuckGo and the Tor Project (the most reliable) first in random order,
+        then the other plain-http ones (none that the noise is resting because it kept failing)."""
         r = getattr(self, "runner", None)
         try:
             dead = r._dead_sites() if r is not None else {}
@@ -2583,8 +2587,13 @@ class Controller:
         now = time.time()
         import urllib.parse as up
         out = [(n, u) for n, u in BUILTIN_ONION_SEEDS
-               if u.startswith("http://") and dead.get(up.urlparse(u).hostname or "", (0, 0.0))[1] <= now]
+               if u.startswith("http://") and dead.get(up.urlparse(u).hostname or "", (0, 0.0))[1] <= now
+               and n not in self._PROBE_FIRST]
         random.shuffle(out)
+        # The sites with the best uptime go first, so a check that fails means Tor, not a small site being down.
+        first = [(n, "http://" + u.split("://", 1)[1]) for n, u in BUILTIN_ONION_SEEDS if n in self._PROBE_FIRST]
+        random.shuffle(first)
+        out = first + out
         return out or [("Tor Project", "http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/")]
 
     def _probe_one(self, tm, url: str) -> tuple[bool, int | None, int, str | None]:
