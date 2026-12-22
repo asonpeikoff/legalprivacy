@@ -246,6 +246,17 @@ visits (section 3b) are part of the same extension.
   data cap, active hours, low-data mode, polite pacing and per-engine search limits still apply, so it is the most
   noise the settings allow, not unlimited. While it is on, the button reads "Max traffic: ON" and a notice says so.
 
+### Traffic Decks (experimental)
+
+A draft-then-apply view of the settings above (`decks.py`; web: menu and a closable Dashboard banner; desktop: its own
+tab). A draft can hold only: level, randomness, the traffic mix, phone share, persona, "Adjust to my rhythm", polite
+pacing, low-data mode and packet shaping. Safety rules, data cap, active hours, DNS, Tor and accounts are not in it.
+The waves are the hourly planner averaged over many days with a fixed seed: pages only, with the onion hourly limit and
+active hours applied, and the rhythm correction when it is on. Daily budgets, the data cap, pattern drift and failures
+are not modelled. Drop it saves only what differs from live and rebuilds the running noise; it is refused while Max
+traffic is on, because switching that off would undo it. The music (web only, off by default) is synthesized with Web
+Audio from the plan; no files, no network.
+
 ## 6. DNS
 
 - **Secure resolvers only** (default): noise DNS goes only to the secure resolvers (OpenNIC, no logs, DNSSEC), never

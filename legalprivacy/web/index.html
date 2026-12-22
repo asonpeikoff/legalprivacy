@@ -416,6 +416,49 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
 #nudgeRows .row{flex-wrap:nowrap;gap:6px!important;margin-top:4px!important}#nudgeRows .row>span:first-child{min-width:0!important;font-size:12.5px;line-height:1.25}#nudgeRows .bar{min-width:48px!important}#nudgeRows b{min-width:3em!important}
 #quick{padding:8px 12px}#quick h3{display:none}#quick .row{margin:4px 0}
 #quick button{padding:4px 10px;font-size:12.5px}
+
+/* Traffic Decks (experimental): its own dark booth in both themes, warning stripes outside it */
+.hz{background:repeating-linear-gradient(135deg,#ffd60a 0 12px,#111 12px 24px)}
+.djad{margin:0 0 12px;border-radius:12px;padding:5px;position:relative}
+.djad>div{background:#0b0b0d;color:#f4f4f5;border-radius:8px;padding:10px 14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.djad[hidden]{display:none}
+.djad b.head{font:900 22px/1.1 Impact,"Arial Narrow",var(--font);letter-spacing:.04em}
+.djad .sub{flex:1;min-width:200px;font-size:13px;color:#c9c9d1}
+.djtag{background:#ffd60a;color:#111;font-weight:800;font-size:11px;letter-spacing:.08em;border-radius:4px;padding:2px 7px;white-space:nowrap}
+button.djgo{background:#ffd60a;border-color:#ffd60a;color:#111;font-weight:800}
+button.djgo:hover:not(:disabled){background:#ffe65c}
+.djad button.x{background:none;border:0;color:#c9c9d1;font-size:18px}
+#nav button.djnav .tl::after{content:"EXP";margin-left:6px;font-size:9px;font-weight:800;background:#ffd60a;color:#111;border-radius:3px;padding:1px 4px}
+.dj{background:#0b0b0d;color:#f4f4f5;border-radius:14px;overflow:hidden;--a:#2ee59d;--b:#ffd60a}
+.dj .strip{height:10px}
+.dj .in{padding:12px 14px}
+.dj h2{font:900 26px/1 Impact,"Arial Narrow",var(--font);letter-spacing:.05em;margin:0}
+.dj button{background:#1b1b20;border-color:#3a3a44;color:#f4f4f5}
+.dj button:hover:not(:disabled){background:#2a2a31;border-color:#777}
+.dj button.on{background:#f4f4f5;color:#111;font-weight:700}
+.dj button.djgo{background:#ffd60a;color:#111;border-color:#ffd60a}
+.dj button.drop{background:#ff3b30;border-color:#ff3b30;color:#fff;font:900 22px Impact,"Arial Narrow",var(--font);letter-spacing:.08em;padding:10px 26px}
+.dj button.drop:hover:not(:disabled){background:#ff5c52}
+.dj select{background:#1b1b20;border-color:#3a3a44;color:#f4f4f5}
+.dj .row{margin-bottom:8px}
+.dj .dim{color:#a1a1ad;font-size:12px}
+.dj .wave{display:block;width:100%;height:64px;background:#141418;border-radius:8px;margin-top:6px;cursor:pointer}
+.dj .deckrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);gap:12px;margin-top:10px}
+.dj .box{background:#141418;border:1px solid #26262e;border-radius:12px;padding:12px;text-align:center}
+.dj .box.mixer{text-align:left}
+.dj .platter{width:min(100%,220px);aspect-ratio:1;border-radius:50%;margin:8px auto;position:relative;touch-action:none;cursor:grab;
+background:repeating-radial-gradient(circle,#17171b 0 3px,#0a0a0c 3px 6px);border:6px solid #2a2a31}
+.dj .platter i{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 80%,#ffffff1f 90%,transparent)}
+.dj .platter b{position:absolute;inset:31%;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;color:#111;background:var(--c)}
+.dj.playing .platter i{animation:djspin var(--spin,1.8s) linear infinite}
+@keyframes djspin{to{transform:rotate(360deg)}}
+.dj input[type=range]{width:100%;accent-color:#ffd60a}
+.dj .mx{display:grid;grid-template-columns:92px 1fr auto auto auto;gap:6px;align-items:center;margin:6px 0;font-size:13px}
+.dj .mx .bar{background:#26262e}
+.dj .pads{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;margin-top:10px}
+.dj label.chk{display:inline-flex;margin:4px 14px 4px 0;font-size:13px}
+@media (max-width:860px){.dj .deckrow{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.dj.playing .platter i{animation:none}}
 </style>
 </head>
 <body class="loading">
@@ -449,6 +492,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
   <button data-t="sec" title="Antivirus"><svg class="ic" aria-hidden="true"><use href="#i-scan"/></svg><span class="tl">Antivirus</span></button>
   <button data-t="tools" title="Tools"><svg class="ic" aria-hidden="true"><use href="#i-tools"/></svg><span class="tl">Tools</span></button>
   <button data-t="ml" title="Can the noise be told apart? (ML test)"><svg class="ic" aria-hidden="true"><use href="#i-ml"/></svg><span class="tl">ML test</span></button>
+  <button data-t="decks" class="djnav" title="Traffic Decks (experimental)"><svg class="ic" aria-hidden="true"><use href="#i-wave"/></svg><span class="tl">Traffic Decks</span></button>
   <button data-t="health" title="Health"><svg class="ic" aria-hidden="true"><use href="#i-health"/></svg><span class="tl">Health</span></button>
 </div></div>
 <div class="ng" data-g="Settings"><div class="gh" role="button" tabindex="0" aria-expanded="true">Settings<span class="gc" aria-hidden="true">▾</span></div><div class="gb">
@@ -465,6 +509,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
 
 <!-- DASHBOARD -->
 <section id="t-dash" class="tab on">
+  <div id="djAd" class="djad hz" hidden><div><span class="djtag">⚠ EXPERIMENTAL</span><b class="head">DROP THE NOISE.</b><span class="sub">Traffic Decks: mix your decoy traffic like a DJ. Nothing changes until you press Drop It.</span><button type="button" id="djEnter" class="djgo">⚠ Enter the booth</button><button type="button" id="djHide" class="x" aria-label="Hide this banner" title="Hide this banner. Traffic Decks stays in the menu.">×</button></div></div>
   <div class="dashtop"><div id="banner" class="banner"></div><div id="dashNote"></div></div>
   <div id="torAlert" class="note bad" role="alert" hidden style="margin:8px 16px"></div>
 <div id="upgBar" class="banner" hidden><span class="bi">⬆</span><span id="upgTx"></span><small><button id="upgKeep" class="small pri">Keep my settings</button> <button id="upgReset" class="small">Start from the new defaults</button></small></div>
@@ -509,6 +554,46 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
   </div>
   </div>
     <div id="lanes"></div>
+</section>
+
+<!-- TRAFFIC DECKS (experimental) -->
+<section id="t-decks" class="tab">
+  <div class="dj" id="dj">
+    <div class="strip hz"></div>
+    <div class="in">
+      <div class="row"><h2>TRAFFIC DECKS</h2><span class="djtag">⚠ EXPERIMENTAL</span><span class="sp"></span><button type="button" id="djPlay" aria-pressed="false">▶ Play the day</button><button type="button" id="djSound" aria-pressed="false">Sound: off</button><select id="djStyle" aria-label="Music style"><option value="trance">Trance</option><option value="dnb">Drum and bass</option></select></div>
+      <div class="dim">Deck A is what is live. Deck B is your draft. The waves show the pages planned for each hour of a day, on average: a plan, not a promise. Sound is made here in your browser from those numbers.</div>
+      <div class="dim" style="margin-top:8px"><b style="color:var(--a)">A · LIVE</b> <span id="djSumA"></span></div>
+      <svg class="wave" id="djWaveA" viewBox="0 0 240 64" preserveAspectRatio="none" role="img" aria-label="Deck A, the live plan by hour"></svg>
+      <div class="dim" style="margin-top:8px"><b style="color:var(--b)">B · CUE</b> <span id="djSumB"></span></div>
+      <svg class="wave" id="djWaveB" viewBox="0 0 240 64" preserveAspectRatio="none" role="img" aria-label="Deck B, your draft by hour"></svg>
+      <div class="dim"><span style="color:#2ee59d">■</span> Browser · drums and bass &nbsp; <span style="color:#4cc9f0">■</span> HTTPS only · arpeggio &nbsp; <span style="color:#b98cff">■</span> .onion · pad</div>
+      <div class="row" style="margin-top:8px"><span class="dim">Clock</span><input type="range" id="djClock" min="0" max="23" step="1" style="flex:1" aria-label="Hour of the day"><b id="djClockTx" style="min-width:4em"></b></div>
+      <div class="deckrow">
+        <div class="box"><b style="color:var(--a)">DECK A · LIVE</b><div class="platter" style="--c:var(--a)" role="img" aria-label="Deck A platter. Drag to move the clock."><i></i><b id="djLvA"></b></div><div id="djNowA" class="dim"></div></div>
+        <div class="box mixer">
+          <div class="dim">The mixer edits Deck B.</div>
+          <div><b>Tempo</b> <span class="dim">how much</span> <b id="djLevelTx" style="float:right"></b><input type="range" id="djLevel" min="1" max="10" step="1" aria-label="How much noise, 1 to 10"></div>
+          <div id="djMix" role="group" aria-label="Traffic mix"></div>
+          <div><b>Filter</b> <span class="dim">steady to random</span> <b id="djRandTx" style="float:right"></b><input type="range" id="djRand" min="0" max="100" step="10" aria-label="How random"></div>
+          <div><b>Phones</b> <span class="dim">share of visits</span> <b id="djPhoneTx" style="float:right"></b><input type="range" id="djPhone" min="0" max="100" step="5" aria-label="Share that is a phone"></div>
+        </div>
+        <div class="box"><b style="color:var(--b)">DECK B · CUE</b><div class="platter" style="--c:var(--b)" role="img" aria-label="Deck B platter. Drag to move the clock."><i></i><b id="djLvB"></b></div><div id="djNowB" class="dim"></div></div>
+      </div>
+      <div class="pads" id="djPads" role="group" aria-label="Persona: which sites are visited"></div>
+      <div class="dim">Pads pick which sites are visited, not how much.</div>
+      <div style="margin-top:8px">
+        <label class="chk"><input type="checkbox" data-dj="auto_correct"><span>Sync to my rhythm</span></label>
+        <label class="chk"><input type="checkbox" data-dj="polite"><span>Polite pacing</span></label>
+        <label class="chk"><input type="checkbox" data-dj="low_data"><span>Low data</span></label>
+        <label class="chk"><input type="checkbox" data-dj="packet_shaping"><span>Packet shaping</span></label>
+      </div>
+      <div class="row" style="margin-top:10px"><span class="dim">Hear A</span><input type="range" id="djFade" min="0" max="100" value="100" style="flex:1;min-width:140px" aria-label="Crossfader: which deck you hear"><span class="dim">Hear B</span></div>
+      <div class="row"><button type="button" id="djMax" title="Acts right away on what is live, the same as Max traffic on the Dashboard. It is not part of the draft.">Max traffic (live)</button><button type="button" id="djReset">Reset Deck B</button><span class="sp"></span><button type="button" id="djDrop" class="drop" disabled>DROP IT</button></div>
+      <div id="djNote" class="dim" role="status" aria-live="polite"></div>
+    </div>
+    <div class="strip hz"></div>
+  </div>
 </section>
 
 <!-- ACTIVITY -->
@@ -910,6 +995,9 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
   </details>
   <details class="card hp"><summary>Look like yourself</summary>
     <p>Add the sites you really use on <b>My List</b>, then check the <b>ML</b> tab: it shows how easily your traffic can be told apart from the noise, and which settings help. The <b>Proof</b> tab compares the rhythm of the noise with yours and, with <b>Adjust to my rhythm</b> on, corrects the difference.</p>
+  </details>
+  <details class="card hp"><summary>Traffic Decks (experimental)</summary>
+    <p>Deck A is what is live and deck B is your draft. The waves show the pages planned for each hour of a day, on average: a plan, not a promise, because budgets, the data cap and failures can make the real day smaller. Nothing changes until you press Drop It, which saves only what differs. Max traffic has to be off first. The persona picks which sites are visited, not how much. Play the day moves through the hours. Sound is off until you turn it on; it is made in your browser from the plan, one layer for each kind of traffic.</p>
   </details>
   <details class="card hp"><summary>Remote machines</summary>
     <p>The Remote tab runs the noise on other computers you own or are authorised to use, over SSH (<code>user@host[:port]</code> with a password or a private key). The app copies one small file into <code>~/.cache/legalprivacy</code> on that machine, runs it, shows its log, and deletes it when you remove the machine. Needs <code>paramiko</code> here and Python 3 there; no root and no display. The first time, you must confirm the machine's host key fingerprint; a changed key is refused. Passwords are kept in memory only.</p>
@@ -2306,7 +2394,8 @@ function rateInfo(sl,out){
   $('#'+out).innerHTML=`<b>Level ${d.level} — ${esc(d.name)}.</b> About <b>${d.searches_per_hour} searches an hour</b> (≈${d.actions_per_hour} actions an hour counting page visits and DNS lookups). Over a 15-hour waking day that's ≈${d.searches_per_day_awake} searches. For comparison, studies of typed Google searches find about 4 a day for an active US desktop user (SparkToro/Datos, 2024; the median is about 2), so this is about <b>${d.vs_average_person}×</b> that. That figure leaves out phones, apps, maps, YouTube and AI assistants, so real people look things up far more often than it suggests. Noise only hides you if it's at least comparable to your real activity.`;
 }
 $('#wLevel').oninput=()=>rateInfo('wLevel','wLevelInfo');
-$('#sLevel').oninput=()=>{rateInfo('sLevel','sLevelInfo');dirty.set=true;$('#sSaved').textContent='unsaved changes'};
+// added, not assigned: filling the Settings form gives every input its own oninput, which used to replace this one
+$('#sLevel').addEventListener('input',()=>{rateInfo('sLevel','sLevelInfo');dirty.set=true;$('#sSaved').textContent='unsaved changes'});
 $('#toolDns').onclick=async()=>{
   const o=$('#toolDnsOut'); o.textContent='Checking…';
   try{const d=await api('/api/tools/resolvers');
@@ -2777,6 +2866,125 @@ function renderRemote(){
 async function pollRemote(force){if(!force&&!$('#t-remote').classList.contains('on'))return;try{RM=await api('/api/remote');renderRemote()}catch(e){}}
 setInterval(pollRemote,2500);$$('#nav button').forEach(b=>{if(b.dataset.t==='remote')b.addEventListener('click',()=>{rmAuthSync();setTimeout(()=>pollRemote(true),0)})});
 fixWhy();new MutationObserver(fixWhy).observe(document.body,{childList:true,subtree:true});
+</script>
+<script>
+// Traffic Decks (experimental). The draft holds only what you touched; the app works out the plan and checks it.
+(()=>{
+const KINDS=['browser','plain','onion'],COL={browser:'#2ee59d',plain:'#4cc9f0',onion:'#b98cff'},NAMES={browser:'Browser',plain:'HTTPS only',onion:'.onion'};
+const STYLES={trance:{bpm:138},dnb:{bpm:174}};
+let D=null,draft={},seq=0,timer=null,hour=new Date().getHours(),playing=false,audio=null,sound=false,step=0,nextAt=0,tick=null,busy=false;
+const root=$('#dj'),on=()=>$('#t-decks').classList.contains('on');
+const hh=h=>new Date(2000,0,1,h).toLocaleTimeString([],{hour:'numeric',hour12:true});
+const sum=d=>KINDS.reduce((t,k)=>t+d[k].reduce((a,b)=>a+b,0),0);
+function note(t){$('#djNote').textContent=t}
+async function load(extra){
+  const n=++seq;
+  try{const r=await api('/api/decks/preview',Object.assign({draft},extra||{}));
+    if(n!==seq)return;                                   // an older answer never overwrites a newer one
+    D=r;if(extra&&extra.nudge)KINDS.forEach(k=>draft[k]=r.cue.settings[k]);
+    render()}
+  catch(e){if(n===seq)note('Could not work out the plan: '+e.message)}
+}
+const later=()=>{clearTimeout(timer);timer=setTimeout(load,150)};
+function set(k,v){draft[k]=v;$('#djDrop').disabled=true;later()}
+function wave(el,day){
+  const top=Math.max(1,...[0,1].flatMap(i=>{const d=(i?D.cue:D.live).day;return d.browser.map((v,h)=>v+d.plain[h]+d.onion[h])}));
+  let out='';
+  for(let h=0;h<24;h++){let y=64;KINDS.forEach(k=>{const v=day[k][h]/top*60;if(v>0){y-=v;out+=`<rect x="${h*10+1}" y="${y.toFixed(1)}" width="8" height="${v.toFixed(1)}" fill="${COL[k]}"/>`}})}
+  el.innerHTML=out+`<rect x="${hour*10}" y="0" width="10" height="64" fill="#fff" opacity=".18"/>`}
+function playhead(){
+  if(!D)return;
+  wave($('#djWaveA'),D.live.day);wave($('#djWaveB'),D.cue.day);
+  $('#djClock').value=hour;$('#djClockTx').textContent=hh(hour);
+  [['A',D.live],['B',D.cue]].forEach(([n,d])=>$('#djNow'+n).textContent=`${hh(hour)}: `+(KINDS.filter(k=>d.day[k][hour]>0).map(k=>`${Math.round(d.day[k][hour])} ${NAMES[k]}`).join(' · ')||'quiet')+' pages')}
+function render(){
+  const c=D.cue.settings,l=D.live.settings;
+  playhead();
+  $('#djSumA').textContent=`about ${Math.round(sum(D.live.day))} pages a day`;$('#djSumB').textContent=`about ${Math.round(sum(D.cue.day))} pages a day`;
+  $('#djLvA').textContent=l.level;$('#djLvB').textContent=c.level;
+  $('#djLevel').value=c.level;$('#djLevelTx').textContent=c.level;
+  $('#djRand').value=c.randomness;$('#djRandTx').textContent=c.randomness?c.randomness+'%':'steady';
+  $('#djPhone').value=c.phones;$('#djPhoneTx').textContent=Math.round(c.phones)+'%';
+  $('#djMix').innerHTML=KINDS.filter(k=>k!=='onion'||D.tor).map(k=>`<div class="mx"><span>${NAMES[k]}</span><span class="bar"><i style="width:${c[k]}%;background:${COL[k]}"></i></span><button type="button" class="small" data-k="${k}" data-d="-1" aria-label="Less ${NAMES[k]}"${busy||c[k]<=0?' disabled':''}>−</button><b style="min-width:3em;text-align:center">${Math.round(c[k])}%</b><button type="button" class="small" data-k="${k}" data-d="1" aria-label="More ${NAMES[k]}"${busy||c[k]>=100?' disabled':''}>+</button></div>`).join('')+(D.tor?'':'<div class="dim">.onion needs Tor on.</div>');
+  $('#djPads').innerHTML=['',...D.personas].map(p=>`<button type="button" data-p="${esc(p)}" class="${c.persona===p?'on':''}" aria-pressed="${c.persona===p}">${esc(p||'Nobody in particular')}</button>`).join('');
+  $$('[data-dj]').forEach(x=>x.checked=!!c[x.dataset.dj]);
+  $('#djDrop').disabled=busy||!D.changed.length||D.max_traffic;
+  $('#djMax').textContent=D.max_traffic?'Max traffic: ON (live)':'Max traffic (live)';$('#djMax').classList.toggle('on',D.max_traffic);
+  const bits=[];
+  if(D.max_traffic)bits.push('Max traffic is on, so turn it off before dropping a mix.');
+  if(D.changed.length)bits.push(`${D.changed.length} setting(s) differ on Deck B.`);
+  if(D.active)bits.push('Your active hours still apply.');
+  if(D.cap_mb)bits.push(`Your daily data cap of ${D.cap_mb} MB still applies and can make the real day smaller.`);
+  if(!D.running)bits.push('The noise is not running: Drop It saves the mix for when you press Start.');
+  note(bits.join(' '))}
+
+// ── the music: synthesized here, one layer per route, as loud as that route is at this hour ──
+function level(k){const x=$('#djFade').value/100,v=(1-x)*D.live.day[k][hour]+x*D.cue.day[k][hour];
+  const top=Math.max(1,...D.live.day[k],...D.cue.day[k],20);return v<=0?0:.25+.75*Math.min(1,v/top)}
+function tone(t,freq,len,vol,type,end){const o=audio.createOscillator(),g=audio.createGain();o.type=type||'sine';o.frequency.setValueAtTime(freq,t);
+  if(end)o.frequency.exponentialRampToValueAtTime(end,t+len);g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(audio.destination);o.start(t);o.stop(t+len)}
+let hiss=null;
+function noise(t,len,vol,hz){if(!hiss){hiss=audio.createBuffer(1,audio.sampleRate/2,audio.sampleRate);const d=hiss.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+  const s=audio.createBufferSource(),f=audio.createBiquadFilter(),g=audio.createGain();s.buffer=hiss;f.type='highpass';f.frequency.value=hz;g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+len);s.connect(f).connect(g).connect(audio.destination);s.start(t);s.stop(t+len)}
+function beat(i,t,style){                                   // one sixteenth note
+  const b=level('browser'),p=level('plain'),o=level('onion'),s=i%16,dnb=style==='dnb',all=Math.max(b,p,o);
+  if(!all)return;                                            // a quiet hour is silent
+  if(dnb?(s===0||s===10):s%4===0)tone(t,150,.22,.5*all,'sine',45);
+  if(dnb?(s===4||s===12):(s===4||s===12))noise(t,.14,.22*all,1500);
+  if(s%2===0&&(dnb||s%4===2))noise(t,.04,.09*all,7000);
+  if(b&&(dnb?[0,3,6,10,14].includes(s):s%4===2))tone(t,dnb?55:65.4,.18,.28*b,'sawtooth');
+  if(p)tone(t,[440,523.25,659.25,880][i%4],.09,.07*p,'square');
+  if(o&&s===0){const len=60/STYLES[style].bpm*4;[220,261.63,329.63].forEach(f=>tone(t,f,len,.06*o,'triangle'))}}
+function pump(){                                            // schedules a little ahead; one bar is one hour
+  if(!playing||!D)return;
+  if(!on()||document.hidden){stop();return}
+  const style=$('#djStyle').value,len=60/STYLES[style].bpm/4,now=sound?audio.currentTime:performance.now()/1000;
+  if(nextAt<now)nextAt=now+.05;
+  while(nextAt<now+.15){
+    if(step&&step%16===0){hour=(hour+1)%24;playhead()}
+    if(sound)beat(step,nextAt,style);
+    step++;nextAt+=len}}
+function play(){playing=true;step=0;nextAt=0;root.classList.add('playing');root.style.setProperty('--spin',(240/STYLES[$('#djStyle').value].bpm)+'s');
+  clearInterval(tick);tick=setInterval(pump,40);$('#djPlay').textContent='❚❚ Pause';$('#djPlay').setAttribute('aria-pressed','true')}
+function stop(){playing=false;clearInterval(tick);root.classList.remove('playing');if(audio&&audio.state==='running')audio.suspend();$('#djPlay').textContent='▶ Play the day';$('#djPlay').setAttribute('aria-pressed','false')}
+async function wake(){if(!sound)return;try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();await audio.resume()}catch(e){sound=false;soundLabel();note('This browser cannot play sound here.')}}
+function soundLabel(){$('#djSound').textContent='Sound: '+(sound?'on':'off');$('#djSound').setAttribute('aria-pressed',sound?'true':'false')}
+$('#djPlay').onclick=async()=>{if(playing){stop();return}await wake();play()};
+$('#djSound').onclick=async()=>{sound=!sound;soundLabel();if(sound){await wake();if(!playing)play();else nextAt=0}else{if(audio)audio.suspend();nextAt=0}};
+$('#djStyle').onchange=()=>{if(playing)play()};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing)stop()});
+
+// ── controls ──
+$('#djClock').oninput=()=>{hour=+$('#djClock').value;playhead()};
+$$('.dj .wave').forEach(w=>w.onclick=e=>{const r=w.getBoundingClientRect();hour=Math.min(23,Math.max(0,Math.floor((e.clientX-r.left)/r.width*24)));playhead()});
+$$('.dj .platter').forEach(p=>{let last=null,turn=0;
+  const ang=e=>{const r=p.getBoundingClientRect();return Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)};
+  p.onpointerdown=e=>{p.setPointerCapture(e.pointerId);last=ang(e);turn=0};
+  p.onpointermove=e=>{if(last===null)return;let d=ang(e)-last;last+=d;if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;turn+=d;
+    const n=Math.trunc(turn/(Math.PI/6));if(n){turn-=n*Math.PI/6;hour=((hour+n)%24+24)%24;playhead()}};
+  p.onpointerup=p.onpointercancel=()=>{last=null}});
+$('#djLevel').oninput=()=>{$('#djLevelTx').textContent=$('#djLevel').value;set('level',+$('#djLevel').value)};
+$('#djRand').oninput=()=>set('randomness',+$('#djRand').value);
+$('#djPhone').oninput=()=>set('phones',+$('#djPhone').value);
+$('#djMix').onclick=async e=>{const b=e.target.closest('button[data-k]');if(!b||busy)return;busy=true;render();clearTimeout(timer);
+  await load({nudge:{what:b.dataset.k,direction:+b.dataset.d}});busy=false;if(D)render()};
+$('#djPads').onclick=e=>{const b=e.target.closest('button[data-p]');if(b)set('persona',b.dataset.p)};
+$$('[data-dj]').forEach(x=>x.onchange=()=>set(x.dataset.dj,x.checked));
+$('#djReset').onclick=()=>{draft={};load()};
+$('#djMax').onclick=async()=>{const b=$('#djMax');b.disabled=true;
+  try{const m=await api('/api/maxtraffic',{on:!(D&&D.max_traffic)});toast(m.note||(m.on?'Max traffic on.':'Back to your own settings.'));await poll();fillSettings(true)}catch(e){toast(e.message,1)}
+  b.disabled=false;load()};
+$('#djDrop').onclick=async()=>{if(busy)return;busy=true;$('#djDrop').disabled=true;clearTimeout(timer);
+  try{const r=await api('/api/decks/drop',{draft});draft={};toast(r.note);await poll();fillSettings(true)}catch(e){toast(e.message,1)}
+  busy=false;load()};
+// ── getting in ──
+const HIDE='lp_decks_ad';
+let hidden=false;try{hidden=localStorage.getItem(HIDE)==='off'}catch(e){}
+$('#djAd').hidden=hidden;
+$('#djHide').onclick=()=>{$('#djAd').hidden=true;try{localStorage.setItem(HIDE,'off')}catch(e){}};
+$('#djEnter').onclick=()=>$('#nav button[data-t="decks"]').click();
+$$('#nav button').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.t==='decks')load();else if(playing)stop()}));
+})();
 </script>
 <!--NETMAP-->
 </body>

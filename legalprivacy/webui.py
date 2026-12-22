@@ -395,6 +395,10 @@ class UIServer:
                     elif path == "/api/maxtraffic":
                         on = body.get("on")
                         return self._json(ctl.set_max_traffic(None if on is None else bool(on)))
+                    elif path == "/api/decks/preview":
+                        return self._json(ctl.decks_preview(body))
+                    elif path == "/api/decks/drop":
+                        return self._json(ctl.decks_drop(body.get("draft") or {}))
                     elif path == "/api/nudge":
                         return self._json(ctl.nudge_mix(str(body.get("what", "")), int(body.get("direction", 0))))
                     elif path == "/api/torbrowser/open":

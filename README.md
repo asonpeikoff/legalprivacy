@@ -9,6 +9,11 @@ real browser, behaves like a person, follows a daily rhythm, and can make option
 own activity is stored after it stops. The noise's traffic history can be saved on disk, but only if you turn that on.
 
 <p align="center">
+  <img src="docs/screenshots/traffic-decks-ad.png" alt="Experimental feature. Drop the noise: Traffic Decks, mix your decoy traffic like a DJ" width="900">
+  <br><sub><b>Traffic Decks</b> (experimental): draft a new mix on deck B, see and hear the day it plans, then drop it. Find it in the menu.</sub>
+</p>
+
+<p align="center">
   <img src="docs/screenshots/dashboard.png" alt="The dashboard: a green Protection is on banner, quick controls, today's counts, hits per minute for the last half hour, and the activity of each route" width="900">
   <br><sub>The <b>Dashboard</b>: is it on, how much it did today, and the last half hour minute by minute (all screenshots use made-up example data).</sub>
 </p>
