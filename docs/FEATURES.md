@@ -218,7 +218,16 @@ visits (section 3b) are part of the same extension.
   mix: 8 to 11:30 PM). No persona: the general ranges (6 to 11 PM). The hourly amount is unchanged.
 - **Active hours** (off), a **daily data cap** (off), **low-data mode** (off: images, video and fonts skipped).
 - **Polite** (off): at least a minute between visits to the same site.
-- **Nudge the mix** (Dashboard): move one part of the mix up or down 10 points, live.
+- **Nudge the mix** (Dashboard): move one part of the mix up or down 10 points, live. Next to each percentage is what it
+  really was: its share of the pages that loaded in the last hour (`Controller._mix_actual`), with the reason when it differs.
+- **How the mix is kept** (`mixturn.MixTurn`): the mix is the odds for what kind of page visit comes **next**. The kind
+  drawn is owed a visit and starts as soon as its lane is free; the others go on alongside until a slow lane owes 3, then
+  wait for it. A failed visit is still owed. While Tor owes 2 or more, up to 2 extra onion visits run alongside
+  (`scheduler._helper_loop`; not with the real Tor Browser). A lane that gets nothing done for 12 to 20 minutes is left out
+  until it works again. The odds lean (at most half or double) towards a kind that got less than its share in the last
+  hour. DNS lookups, installs and files are not part of the mix: they run alongside, in proportion to the web pages.
+- **Hourly amount**: drawn every hour around your level (day/night, busy and quiet spells). At most 60 onion visits are
+  planned an hour; past that the whole amount is held down so the mix still holds.
 - **Test clearnet / Test Tor** (Dashboard): two buttons, one for clearnet and one for Tor. Each sends one noise request
   right away (no pacing wait) through only the route it names, and never falls back to the other route. The answer
   shows under the buttons (web and desktop app): what was visited, through which route and how long it took, or,
@@ -327,7 +336,7 @@ visits (section 3b) are part of the same extension.
 ## 9. Running it
 
 - **Dashboard**: `http://127.0.0.1:8765/?t=<token>` (local only, token-protected). Order: the "Protection is on" banner
-  beside the browser line; today's counts; Quick controls; Nudge the mix; hits per minute; each route.
+  beside the browser line; today's counts; Quick controls; Nudge the mix; hits per minute (web pages, Tor pages, and lookups in their own colour); each route.
   The token is per-install and kept between launches, so a bookmarked link keeps working; a link the server
   rejects is a stale one, and the rejection page says where the current link is (`systemctl status legalprivacy`,
   or `./start-legalprivacy.sh --url`). The update script prints a link only after the server answers it with

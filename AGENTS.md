@@ -59,7 +59,7 @@ ruff check .                    # CI runs this too; rules in pyproject.toml
 | Entry points | `cli.py` (all subcommands), `launcher.py`, `__main__.py`, `desktop.py` (pywebview window) |
 | The hub | `controller.py`: owns the profile, starts and stops the noise, and implements every action both UIs call (`ctl.something(...)`). Most features start here. |
 | Settings | `config.py`: dataclasses (`Profile`, `TrafficConfig`, `TransportConfig`, ...), validation, YAML round-trip (`apply_overrides`, `profile_to_dict`). `ConfigError` is the error users see. |
-| Scheduling | `scheduler.py` (`Runner`, lanes, hourly mix and pattern), `rate.py` (how much per hour), `pacing.py`, `humanize.py`, `engines.py` (search, crawl, DNS... engines) |
+| Scheduling | `scheduler.py` (`Runner`, lanes, hourly mix and pattern), `rate.py` (how much per hour), `mixturn.py` (which kind of page comes next: keeps the mix), `pacing.py`, `humanize.py`, `engines.py` (search, crawl, DNS... engines) |
 | Transports | `transports.py` (plain HTTP), `browser.py` (Playwright real browser), `realfirefox.py` (your own Firefox via Selenium), `torlane.py` |
 | Decision rules | `core_logic.py`: Tor ladder, connecting ways, backoff, onion streaks, health, DNS server choice (pure functions); twin in `tools/core_logic.R`, shared answers in `tests/core_vectors.json` |
 | Tor | `tormanager.py` (install, run or attach, monitor), `torcontrol.py` (control-port client), `tordns.py`, `relay.py`/`relayrun.py`, `torbrowser.py`, `anonos.py` (Whonix/Qubes detection) |
@@ -105,7 +105,10 @@ ruff check .                    # CI runs this too; rules in pyproject.toml
 
 ## Git and pull requests
 
-- Work on a branch, open a PR against `main` (the default branch; it was `master` before Nov 30, 2026), and let CI (Tests: ruff and pytest) go green.
-- The owner merges, or asks for a merge; do not merge on your own.
+- **One production branch: GitHub's default branch** (`gh api repos/asonpeikoff/legalprivacy --jq .default_branch`; `master`
+  as of Dec 22, 2026). Commit or merge there and nowhere else. `main` and `master` once drifted apart and fixes were lost
+  between them: never put work on the other one. If it still exists, only ever fast-forward it to the production branch.
+- Run the whole suite and `ruff check .` before you push; CI (Tests: ruff and pytest) must be green after.
+- The owner has asked for finished, tested work to be merged straight away, not left waiting.
 - Version numbers live in `pyproject.toml` and `legalprivacy/__init__.py`; releases are cut by
   `.github/workflows/release.yml`, so leave them alone unless asked to cut a release.

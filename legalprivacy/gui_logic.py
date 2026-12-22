@@ -108,13 +108,20 @@ def result_text(ln: dict, now=None) -> str:
     return out
 
 
+def mix_real_text(m: dict) -> str:
+    """The line under Nudge the mix: what the "actual" percentages are, and why they differ from what is set."""
+    head = (f"Measured from the {m['pages']} pages that loaded in the last hour. DNS lookups, installs and files run "
+            "alongside and are not part of the mix.") if m.get("actual") else ""
+    return " ".join(x for x in (head, m.get("why") or "") if x)
+
+
 def lanes_rows(state: dict) -> list[tuple]:
     """Rows for the Dashboard lanes table: (lane, engines, hits, failures, budgets, last problem)."""
     rows = []
     for ln in state.get("lanes") or []:
         eng = ln.get("engines") or {}
         names = ", ".join(ENGINE_LABELS.get(e, e) for e in eng) or "—"
-        budgets = "  ".join(f"{ENGINE_LABELS.get(e, e)} {int(b.get('spent', 0))}/{int(b.get('per_day', 0))}"
+        budgets = "  ".join(f"{ENGINE_LABELS.get(e, e)} {int(b.get('spent', 0))} of ~{int(b.get('per_day', 0))}"
                             for e, b in eng.items()) or "—"
         status = lane_label(ln.get("name", "")) + ("" if ln.get("open", True) else " (waiting)")
         rows.append((status, names, ln.get("hits", 0), ln.get("failures", 0), budgets,

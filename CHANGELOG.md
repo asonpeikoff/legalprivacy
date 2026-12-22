@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **The traffic mix you set is now the mix you get.** Set to 60% Tor, the dashboard could show about 10%. Three causes,
+  all fixed:
+  - DNS lookups were counted inside the web's share, so "60% Tor" was planned as about 86% of the pages and some 90 onion
+    visits an hour, which Tor cannot do. The mix is now about pages; lookups, installs and files run alongside on top.
+  - Each kind of traffic ran through its own hourly allowance at its own speed, so the web finished while Tor lagged. Now
+    the kind of the next visit is drawn at random with your mix as the odds. Several visits still run at once, but a fast
+    kind can only get a few visits ahead of a slow one, and a failed visit is still owed. When Tor falls behind, up to two
+    more onion visits run alongside (not with the real Tor Browser, which does one at a time). If Tor gets nothing done
+    for 12 to 20 minutes, the web carries on without it.
+  - The graph counted every lookup as "regular internet". Lookups, installs and files now have their own colour.
+- **Nudge the mix shows what you really get.** Next to each percentage: its share of the pages that loaded in the last
+  hour, and why it differs when it does. "Max this hour" is gone from the lane cards; they show what is done and about how
+  much the hour's plan has. At most 60 onion visits are planned an hour; when a level would need more, the whole amount is
+  held down so the mix still holds, and the app says so. The "drift" pattern wanders a little less.
 - **Tor only shows green when an onion page has really loaded lately.** The pill said "Tor: connected" for as long as the
   Tor program was running, even when nothing had loaded for half an hour. And once the hour's onion visits were used up,
   the watchdog stopped checking Tor until the next hour, so a Tor that died then set off no alarm. Now the checks go on

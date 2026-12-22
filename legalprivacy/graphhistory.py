@@ -23,22 +23,22 @@ class History:
     def __init__(self, path: Path, keep_days: int = 7, clock: Callable[[], float] = time.time):
         self.path, self.clock = Path(path), clock
         self.keep_days = max(0, min(MAX_DAYS, int(keep_days)))
-        self._m: dict[int, list[int]] = {}        # minute (epoch // 60) → [regular ok, tor ok, failed]
+        self._m: dict[int, list[int]] = {}        # minute (epoch // 60) → [web pages, tor pages, failed, lookups etc.]
         self._lock = threading.Lock()
         self._dirty, self._last_save = False, 0.0
         self._load()
         atexit.register(self.flush)
 
     # ── recording ──
-    def note(self, lane: str, ok: bool, error: str | None = None) -> None:
+    def note(self, lane: str, ok: bool, error: str | None = None, page: bool = True) -> None:
         """One finished hit. A site that is simply offline is not counted as a failure (as on the dashboard)."""
         if not ok and "offline" in (error or ""):
             return
         now = self.clock()
         k = int(now // 60)
         with self._lock:
-            row = self._m.setdefault(k, [0, 0, 0])
-            row[2 if not ok else 1 if lane == "tor" else 0] += 1
+            row = self._m.setdefault(k, [0, 0, 0, 0])
+            row[2 if not ok else 3 if not page else 1 if lane == "tor" else 0] += 1
             self._dirty = True
             due = now - self._last_save >= SAVE_EVERY
         if due:
@@ -52,12 +52,12 @@ class History:
         end = int(self.clock() // 60) // size * size + size                               # exclusive, bucket aligned
         n = int(-(-hours * 60 // size))
         start = end - n * size
-        out = [[0, 0, 0] for _ in range(n)]
+        out = [[0, 0, 0, 0] for _ in range(n)]
         with self._lock:
             for k, row in self._m.items():
                 if start <= k < end:
                     b = out[(k - start) // size]
-                    for i in range(3):
+                    for i in range(4):
                         b[i] += row[i]
         return {"bucket_min": size, "start": start * 60, "keep_days": self.keep_days,
                 "series": out, "oldest": (min(self._m) * 60) if self._m else None}
@@ -111,7 +111,7 @@ class History:
             return
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
-            self._m = {int(k): [int(x) for x in v[:3]] for k, v in raw.get("min", {}).items() if len(v) >= 3}
+            self._m = {int(k): ([int(x) for x in v[:4]] + [0])[:4] for k, v in raw.get("min", {}).items() if len(v) >= 3}
             self._prune()
         except (OSError, ValueError, TypeError, AttributeError):
             self._m = {}
@@ -120,10 +120,10 @@ class History:
 ACTIVE: History | None = None        # the app's one History; the scheduler reports each finished hit to it
 
 
-def note_hit(lane: str, ok: bool, error: str | None = None) -> None:
+def note_hit(lane: str, ok: bool, error: str | None = None, page: bool = True) -> None:
     h = ACTIVE
     if h is not None:
         try:
-            h.note(lane, ok, error)
+            h.note(lane, ok, error, page)
         except Exception:
             pass

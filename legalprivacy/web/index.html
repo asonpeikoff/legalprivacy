@@ -498,13 +498,14 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
   <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><span id="sparkTitle">Hits per minute, last 30 min</span>
     <select id="sparkRange" class="ghost" style="float:right;font-size:12px" aria-label="Time range of the graphs" title="How far back the graphs go. Longer ranges use the saved graph history (counts only, never addresses); it is kept for the number of days set in Settings.">
       <option value="0.5">30 minutes</option><option value="6">6 hours</option><option value="24">24 hours</option><option value="168">7 days</option></select></h3>
-    <div class="spark-wrap"><span id="sparkPeak" class="small"></span><svg id="spark" class="spark" viewBox="0 0 900 170" role="img" aria-label="Hits over time, regular internet and Tor, with failures"></svg><div id="sparkKey" class="small mute spark-key" hidden><span><i style="background:var(--acc)"></i>Regular internet</span><span><i style="background:var(--tor)"></i>Tor</span><span><i style="background:var(--bad)"></i>Failed</span></div><div id="sparkEmpty" class="empty" hidden><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><b>No hits yet</b><span>Bars appear here once the noise is running. Press Start, or send a test visit.</span></div></div>
+    <div class="spark-wrap"><span id="sparkPeak" class="small"></span><svg id="spark" class="spark" viewBox="0 0 900 170" role="img" aria-label="Hits over time, regular internet and Tor, with failures"></svg><div id="sparkKey" class="small mute spark-key" hidden><span><i style="background:var(--acc)"></i>Web pages</span><span><i style="background:var(--tor)"></i>Tor pages</span><span><i style="background:var(--line-strong)"></i>DNS lookups, installs, files</span><span><i style="background:var(--bad)"></i>Failed</span></div><div id="sparkEmpty" class="empty" hidden><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><b>No hits yet</b><span>Bars appear here once the noise is running. Press Start, or send a test visit.</span></div></div>
     <h4 id="rateHead" class="small" style="margin:12px 0 2px">Success rate</h4><svg id="rateSpark" class="spark" viewBox="0 0 900 110" role="img" aria-label="Share of hits that succeeded over time"></svg>
     <div class="small mute" style="margin-top:6px"><span id="histNote"></span> <button id="histClear" class="ghost" style="font-size:12px" title="Delete the saved graph history now (counts only). The App log and Requests are not touched.">Clear graph history</button></div></div>
   <div class="card" id="nudge">
     <h3><svg class="ic" aria-hidden="true"><use href="#i-wave"/></svg>Nudge the mix</h3>
-    <div class="small mute">Steer what kind of noise runs, right now. Each press moves one part up or down by 10 points and the rest give or take the difference, so the total stays 100%. It applies live and is saved. Fine control is in Settings → Traffic mix.</div>
+    <div class="small mute">The odds for what kind of page comes next. Steer what kind of noise runs, right now. Each press moves one part up or down by 10 points and the rest give or take the difference, so the total stays 100%. It applies live and is saved. Fine control is in Settings → Traffic mix.</div>
     <div id="nudgeRows" role="group" aria-label="Traffic mix"></div>
+    <div id="nudgeReal" class="small mute" style="margin-top:8px"></div>
   </div>
   </div>
     <div id="lanes"></div>
@@ -1591,7 +1592,9 @@ function renderNudge(){
       +`<button class="small" data-n="${k}" data-d="-1" aria-label="Less: ${label}" title="Less of this"${v<=0||nudging?' disabled':''}>−</button>`
       +`<span class="bar${k==='onion'?' tor':''}" style="flex:1;min-width:90px;max-width:220px" aria-hidden="true"><i style="width:${v}%"></i></span>`
       +`<b style="min-width:3.6em;text-align:center">${Math.round(v*10)/10}%</b>`
+      +(k!=='phones'&&m.actual?`<span class="small mute" style="min-width:5.2em;text-align:right" title="Share of the pages that really loaded in the last hour">actual ${Math.round(m.actual[k]||0)}%</span>`:'')
       +`<button class="small" data-n="${k}" data-d="1" aria-label="More: ${label}" title="More of this"${v>=100||nudging?' disabled':''}>+</button></div>`}).join('');
+  $('#nudgeReal').textContent=!S.running?'':(m.actual?`Measured from the ${m.pages} pages that loaded in the last hour. DNS lookups, installs and files run alongside and are not part of the mix.`:'The real mix shows here once about 10 pages have loaded.')+(m.why?' '+m.why:'');
 }
 $('#nudgeRows').onclick=async e=>{const b=e.target.closest('button[data-n]');if(!b||nudging)return;
   nudging=true;renderNudge();
@@ -1663,7 +1666,7 @@ function render(){
 function laneCard(l){
   const EN={search:'Web searches',crawl:'Visits to websites',dns:'Name (DNS) lookups',onion:'Visits to .onion sites (Tor)',packages:'Package installs (pip, npm)'};
   const isT=l.name==='tor';
-  const rows=Object.entries(l.engines).map(([e,b])=>`<tr><td style="width:90px" title="${esc(EN[e]||e)}">${e==='onion'?'🧅 ':''}${esc(e)}</td><td><div class="bar ${isT?'tor':''}"><i style="width:${Math.min(100,100*b.spent/Math.max(1,b.per_day))}%"></i></div></td><td style="width:150px" class="mute"><span title="Done so far this hour, out of the most allowed this hour (a ceiling, not a plan). Onion and file ceilings are low on purpose, so Tor traffic is sparse.">${b.spent} of ${b.per_day} max this hour</span></td></tr>`).join('');
+  const rows=Object.entries(l.engines).map(([e,b])=>`<tr><td style="width:90px" title="${esc(EN[e]||e)}">${e==='onion'?'🧅 ':''}${esc(e)}</td><td><div class="bar ${isT?'tor':''}"><i style="width:${Math.min(100,100*b.spent/Math.max(1,b.per_day))}%"></i></div></td><td style="width:150px" class="mute"><span title="Done so far this hour, and roughly how many this hour's plan has. The plan is drawn anew every hour around your level and your mix.">${b.spent} so far · about ${b.per_day} this hour</span></td></tr>`).join('');
   const st=!l.open?'<span class="pill warn" title="Tor is still starting. This lane begins as soon as Tor is ready.">waiting for Tor</span>':isT?(l.linger!=='work'&&l.engines.onion&&l.engines.onion.spent>=l.engines.onion.per_day?'<span class="pill" title="All of this hour\'s onion visits are done. More come next hour. Tor itself is still checked every few minutes.">done for this hour</span>':l.linger==='work'?'<span class="pill ok" title="Using one onion site for 20 to 30 minutes, the way a person does: typing searches, or reading page after page. Other onion visits carry on.">active session</span>':'<span class="pill ok" title="Visiting onion sites on your list: some for a quick look, some read for a while. A site that is offline is skipped and the next one tried.">browsing</span>'):l.linger==='away'?'<span class="pill" title="Long session: a page was left open as if you stepped away. This route stays quiet for a few hours, then comes back to the same page.">stepped away</span>':l.linger==='work'?'<span class="pill ok" title="Long session: it keeps going back to the same page for a while, like working on something.">long session</span>':l.dimmed?'<span class="pill warn" title="A website pushed back, so noise moves on to other sites and this route is used a little less for a while. Normal; it recovers by itself.">slowed down</span>':'<span class="pill ok">active</span>';
   return `<div class="card"><h3>${isT?'🧅 Through Tor':'Regular internet'} ${st}</h3><table><tbody>${rows}</tbody></table>${laneResult(l)}</div>`
 }
@@ -1676,13 +1679,13 @@ function laneResult(l){
   return h}
 let sparkRange=0.5,histData=null,histAt=0,histBusy=false;
 function sparkData(){
-  const N=30,mk=()=>new Array(N).fill(0),clr=mk(),tor=mk(),bad=mk(),now=Date.now()/1000;
+  const N=30,mk=()=>new Array(N).fill(0),clr=mk(),tor=mk(),bad=mk(),oth=mk(),now=Date.now()/1000;
   if(sparkRange>0.5&&histData&&histData.series){
     const sr=histData.series,sz=histData.bucket_min;
-    return{clr:sr.map(r=>r[0]),tor:sr.map(r=>r[1]),bad:sr.map(r=>r[2]),start:histData.start,size:sz*60}}
+    return{clr:sr.map(r=>r[0]),tor:sr.map(r=>r[1]),bad:sr.map(r=>r[2]),oth:sr.map(r=>r[3]||0),start:histData.start,size:sz*60}}
   hits.forEach(h=>{const a=Math.floor((now-h.ts)/60);if(a<0||a>=N)return;const k=N-1-a;
-    if(!h.ok){if(!/offline/.test(h.error||''))bad[k]++}else if(h.lane==='tor')tor[k]++;else clr[k]++});
-  return{clr,tor,bad,start:Math.floor(now/60)*60-(N-1)*60,size:60}}
+    if(!h.ok){if(!/offline/.test(h.error||''))bad[k]++}else if(/^(dns|packages|files)$/.test(h.engine))oth[k]++;else if(h.lane==='tor')tor[k]++;else clr[k]++});
+  return{clr,tor,bad,oth,start:Math.floor(now/60)*60-(N-1)*60,size:60}}
 function sparkTicks(d){
   const n=d.clr.length,out=[];
   if(sparkRange<=0.5){[[0,'30 min ago'],[10,'20'],[20,'10']].forEach(([i,t])=>out.push([i,t]));out.push([n-1,'now']);return out}
@@ -1692,11 +1695,11 @@ function sparkTicks(d){
       out.push([i,sparkRange>24?dt.toLocaleDateString([],{weekday:'short'}):dt.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})])}}
   return out}
 function renderSpark(){
-  const d=sparkData(),n=d.clr.length,tot=d.clr.reduce((a,b)=>a+b,0)+d.tor.reduce((a,b)=>a+b,0),tb=d.bad.reduce((a,b)=>a+b,0);
+  const d=sparkData(),n=d.clr.length,tot=d.clr.reduce((a,b)=>a+b,0)+d.tor.reduce((a,b)=>a+b,0)+d.oth.reduce((a,b)=>a+b,0),tb=d.bad.reduce((a,b)=>a+b,0);
   const per=sparkRange<=0.5?'minute':Math.round(d.size/60)>=60?'hour':Math.round(d.size/60)+' minutes';
   $('#sparkTitle').textContent='Hits per '+per+', last '+({'0.5':'30 minutes','6':'6 hours','24':'24 hours','168':'7 days'}[sparkRange]);
-  const peak=Math.max(0,...d.clr.map((v,i)=>v+d.tor[i]));
-  const W=900,H=170,L=34,R=8,T=14,B=22,pw=W-L-R,ph=H-T-B,bw=pw/n,mx=Math.max(4,...d.clr.map((v,i)=>v+d.tor[i]+d.bad[i]));
+  const peak=Math.max(0,...d.clr.map((v,i)=>v+d.tor[i]+d.oth[i]));
+  const W=900,H=170,L=34,R=8,T=14,B=22,pw=W-L-R,ph=H-T-B,bw=pw/n,mx=Math.max(4,...d.clr.map((v,i)=>v+d.tor[i]+d.oth[i]+d.bad[i]));
   const step=mx<=8?2:mx<=20?5:mx<=50?10:mx<=200?25:mx<=1000?100:500,top=Math.ceil(mx/step)*step,y=v=>T+ph-ph*v/top;
   const has=tot||tb;
   $('#spark').style.display=has?'':'none';$('#rateSpark').style.display=has?'':'none';$('#rateHead').style.display=has?'':'none';const hk=S&&S.app?S.app.history_keep_days??7:7;$('#histNote').textContent=hk?'Graph history is saved for '+hk+' day'+(hk===1?'':'s')+' (counts only, never addresses).':'Graph history is kept in memory only: it is gone when legalPrivacy quits.';$('#sparkKey').hidden=!has;$('#sparkEmpty').hidden=!!has;
@@ -1708,7 +1711,7 @@ function renderSpark(){
   for(let i=0;i<n;i++){
     const x=L+i*bw+Math.min(1.5,bw*.15),w=Math.max(1,bw-2*Math.min(1.5,bw*.15));let acc=0;
     const seg=(v,c,what)=>{if(!v)return;const y0=y(acc+v),h=y(acc)-y0;g+=`<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="var(${c})" rx="1.5"><title>${v} ${what}, ${sparkRange<=0.5?(n-1-i?(n-1-i)+' min ago':'this minute'):when(i)}</title></rect>`;acc+=v};
-    seg(d.clr[i],'--acc','regular internet hit'+(d.clr[i]===1?'':'s'));seg(d.tor[i],'--tor','Tor hit'+(d.tor[i]===1?'':'s'));seg(d.bad[i],'--bad','failed');
+    seg(d.clr[i],'--acc','regular web page'+(d.clr[i]===1?'':'s'));seg(d.tor[i],'--tor','Tor page'+(d.tor[i]===1?'':'s'));seg(d.oth[i],'--line-strong','lookup'+(d.oth[i]===1?'':'s')+', installs or files');seg(d.bad[i],'--bad','failed');
   }
   sparkTicks(d).forEach(([i,t],k,a)=>g+=`<text x="${(L+(i+.5)*bw).toFixed(1)}" y="${H-6}" text-anchor="${i===n-1?'end':i===0?'start':'middle'}">${esc(t)}</text>`);
   $('#spark').innerHTML=g;
@@ -1716,7 +1719,7 @@ function renderSpark(){
   const RH=110,RT=10,RB=20,rph=RH-RT-RB,ry=p=>RT+rph-rph*p/100;let r='';
   [0,50,100].forEach(p=>r+=`<line class="${p?'gl':'base'}" x1="${L}" x2="${W-R}" y1="${ry(p).toFixed(1)}" y2="${ry(p).toFixed(1)}"/><text x="${L-6}" y="${(ry(p)+4).toFixed(1)}" text-anchor="end">${p}%</text>`);
   let seg=[],lines=[];
-  for(let i=0;i<n;i++){const ok=d.clr[i]+d.tor[i],all=ok+d.bad[i];
+  for(let i=0;i<n;i++){const ok=d.clr[i]+d.tor[i]+d.oth[i],all=ok+d.bad[i];
     if(!all){if(seg.length)lines.push(seg);seg=[];continue}
     seg.push([L+(i+.5)*bw,ry(100*ok/all),100*ok/all,ok,all,i])}
   if(seg.length)lines.push(seg);

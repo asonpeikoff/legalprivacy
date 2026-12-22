@@ -3037,7 +3037,38 @@ class Controller:
         sh = shares({"browser": tc.browser, "plain": tc.plain, "onion": tc.onion}, kinds)
         sh.setdefault("onion", 0.0)
         return {"shares": {k: round(v, 1) for k, v in sh.items()}, "phones": round(tc.mobile_share * 100, 1),
-                "tor": tor_on}
+                "tor": tor_on, **self._mix_actual(sh)}
+
+    def _mix_actual(self, want: dict) -> dict:
+        """What the mix really was: the pages that loaded in the last hour (not lookups, installs or files), as
+        percentages, and in plain words why it differs from what is set. "actual" is None until there are enough."""
+        from .mixturn import ENOUGH
+        r = self.runner
+        if r is None or not self.running:
+            return {"actual": None, "pages": 0, "why": ""}
+        now = r.clock()
+        got = r.turns.counts(now)
+        main = next((ln for ln in r.lanes if ln.name == "clearnet"), None)
+        web = "browser" if main is not None and getattr(main.transport, "is_browser", False) else "plain"
+        n = {"browser": 0, "plain": got.get("clearnet-plain", 0), "onion": got.get("tor", 0)}
+        n[web] += got.get("clearnet", 0)
+        total = sum(n.values())
+        actual = {k: round(100.0 * v / total, 1) for k, v in n.items()} if total >= ENOUGH else None
+        tor = next((ln for ln in r.lanes if ln.name == "tor"), None)
+        why = ""
+        if tor is not None and want.get("onion"):
+            if not tor.open:
+                why = "Tor is not connected right now, so only the other kinds run until it is."
+            elif "tor" in r.turns.left_out(now):
+                why = "No onion page has loaded for a while, so the other kinds carry on without waiting for Tor."
+        if not why and actual and web == "plain" and want.get("browser"):
+            why = "No real browser is running here, so web pages are fetched without one."
+        if not why and actual and any(abs(actual[k] - want.get(k, 0.0)) > 12 for k in actual):
+            why = {"drift": "Your pattern lets the mix wander from hour to hour (Settings, Traffic mix).",
+                   "alternate": "Your pattern runs one kind at a time, so it evens out over a day, not an hour."
+                   }.get(self.profile.traffic.pattern, "") if time.time() >= r.mix_hold_until else ""
+            why = why or "It is still evening out: the next visits lean towards the kind that is behind."
+        return {"actual": actual, "pages": total, "why": why or r.plan_note}
 
     def nudge_mix(self, what: str, direction: int) -> dict:
         """One button press: move browser / plain / onion / phones up or down a step, save it, and apply it live."""
@@ -3128,9 +3159,18 @@ class Controller:
         }
 
     def _search_share(self) -> float:
-        e = self.profile.engines
-        on = {n: c.budget_per_day for n, c in e.items() if c.enabled and (n != "onion" or self._tor_cfg().enabled)}
-        return (on.get("search", 0) / sum(on.values())) if sum(on.values()) else 0.3
+        """Searches as a part of everything the noise does in an hour (pages of every kind in the mix, plus the lookups,
+        installs and files that run alongside the web pages): the same sums as the scheduler's hourly plan."""
+        from .scheduler import SIDE_KINDS
+        amount = {n: float(c.budget_per_day) for n, c in self.profile.engines.items() if c.enabled and n != "onion"}
+        pages = sum(v for n, v in amount.items() if n not in SIDE_KINDS)
+        if not pages or not amount.get("search"):
+            return 0.3
+        tc = self.profile.traffic
+        web, tor = tc.browser + tc.plain, (tc.onion if self._tor_cfg().enabled else 0.0)
+        web_part = web / (web + tor) if web + tor else 1.0
+        everything = 1.0 + web_part * (sum(amount.values()) - pages) / pages      # per page
+        return web_part * amount["search"] / pages / everything or 0.3
 
     def history_series(self, hours: float = 24) -> dict:
         """Counts of hits per bucket for the dashboard graphs (see history.py): only numbers, no addresses."""

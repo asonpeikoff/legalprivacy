@@ -85,7 +85,7 @@ def test_lanes_rows_and_now_text():
     st = {"lanes": [{"name": "clearnet", "open": True, "hits": 4, "failures": 1, "last_error": "boom",
                      "engines": {"search": {"spent": 2, "per_day": 5}, "dns": {"spent": 0, "per_day": 8}}}]}
     row = L.lanes_rows(st)[0]
-    assert row[0] == "Web (browser)" and row[2:4] == (4, 1) and "searches 2/5" in row[4] and row[5] == "boom"
+    assert row[0] == "Web (browser)" and row[2:4] == (4, 1) and "searches 2 of ~5" in row[4] and row[5] == "boom"
     assert L.now_text(None).startswith("Idle")
     cur = {"engine": "crawl", "role": "page", "url": "https://www.example.com/x", "started": 100}
     assert L.now_text(cur, now=107) == "Now: on a page: example.com (for 7 s)"

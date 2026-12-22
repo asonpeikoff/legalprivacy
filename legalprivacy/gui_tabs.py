@@ -141,6 +141,7 @@ class DashboardTab(Tab):
             minus = app.btn(r, "\u2212", None, "secondary", lambda k=key: self.nudge(k, -1), "Less of this")
             minus.pack(side="right")
             self.nudge_rows[key] = (r, pct, minus, plus)
+        self.nudge_real = self.nudge_card.note("", pady=(6, 0))
         self.nudge_busy = False
 
         # How much noise
@@ -407,9 +408,11 @@ class DashboardTab(Tab):
                     row.pack_forget()
                     continue
             v = m["phones"] if key == "phones" else m["shares"].get(key, 0.0)
-            pct.configure(text=f"{v:g}%")
+            real = (m.get("actual") or {}).get(key)
+            pct.configure(text=f"{v:g}%" if real is None else f"{v:g}% · actual {real:.0f}%", width=7 if real is None else 18)
             for b, off in ((minus, v <= 0), (plus, v >= 100)):
                 b.configure(state="disabled" if off or self.nudge_busy else "normal")
+        self.nudge_real.configure(text=L.mix_real_text(m))
 
     def update_state(self, st: dict) -> None:
         kind, text = L.run_status(st)
