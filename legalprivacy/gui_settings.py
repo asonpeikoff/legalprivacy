@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import ipaddress
 import tkinter as tk
-from tkinter import messagebox, ttk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
 
 from . import gui_fields as F
 from . import gui_logic as L
 from .gui_base import Tab
+from .paths import write_private
 from .gui_theme import Banner, Card, MixBar, ScrollFrame, pill, set_pill
 
 GAP = 12
@@ -210,6 +212,51 @@ class SettingsTab(Tab):
             return
         self.app.work(self.app.ctl.reset_to_recommended,
                       done=lambda _r: (self.app.flash("All settings are back to their defaults."), self.app.poll_now()))
+
+    # ── saved traffic history: its own calls, and it always shows what is really in effect ──
+    def refresh_traffic(self) -> None:
+        self.app.work(self.app.ctl.traffic_state, self._show_traffic)
+
+    def _show_traffic(self, t: dict) -> None:
+        self.th_on.set(t["enabled"])
+        self.th_days.set(str(t["keep_days"]))
+        where = (f"{t['records']} requests saved, {max(1, t['bytes'] // 1024)} KB in {t['path']}" if t["exists"]
+                 else "Nothing is saved on disk.")
+        self.th_note.configure(text=f"{t['error']} {where}".strip())
+
+    def _traffic_call(self, fn) -> None:
+        def failed(exc):
+            self.app.error("Traffic history", exc)
+            self.refresh_traffic()
+        self.app.work(fn, done=self._show_traffic, error=failed)
+
+    def _traffic_toggle(self) -> None:
+        on = self.th_on.get()
+        delete = (not on and self.app.ctl.traffic.path.exists() and messagebox.askyesno(
+            "Traffic history", "Saving is being turned off. Delete the history already saved too?\n\nNo keeps it.",
+            default="no", parent=self.app.root))
+        self._traffic_call(lambda: self.app.ctl.traffic_set(enabled=on, delete=delete))
+
+    def _traffic_days(self) -> None:
+        days = self.th_days.get().strip()
+        if days.isdigit() and int(days) > 0 and messagebox.askokcancel(
+                "Traffic history", f"Keep {days} days? Older saved entries are deleted now.", parent=self.app.root):
+            self._traffic_call(lambda: self.app.ctl.traffic_set(keep_days=int(days)))
+        else:
+            self.refresh_traffic()
+
+    def _traffic_delete(self) -> None:
+        if messagebox.askokcancel("Traffic history", "Delete all saved traffic history? This cannot be undone.",
+                                  icon="warning", default="cancel", parent=self.app.root):
+            self._traffic_call(self.app.ctl.traffic_delete)
+
+    def _traffic_export(self, fmt: str) -> None:
+        path = filedialog.asksaveasfilename(parent=self.app.root, defaultextension=f".{fmt}",
+                                            initialfile=f"legalprivacy-history.{fmt}")
+        if path:
+            self.app.work(lambda: write_private(Path(path), self.app.ctl.traffic_export(fmt)),
+                          done=lambda _r: self.app.flash("History exported."),
+                          error=lambda e: self.app.error("Export", e))
 
     def reset_resolvers(self) -> None:
         if not messagebox.askokcancel("Resolvers", "Replace the resolver list with the recommended one?", parent=self.app.root):
@@ -754,6 +801,23 @@ class SettingsTab(Tab):
         c.lbl(r, "Keep graph history for").pack(side="left")
         self.f_spin(r, "history_keep_days", 0, 30, 1, 5).pack(side="left", padx=8)
         c.lbl(r, "days  (0 = keep nothing on disk; counts only, never addresses)", True).pack(side="left")
+        c.heading("Saved traffic history", "off by default")
+        self.th_on, self.th_days = tk.BooleanVar(), tk.StringVar()
+        c.check(self.th_on, "Save traffic history on this computer",
+                "Writes every noise request (time, lane, engine, address, result, load time, what was done on the page) and "
+                "counts per minute to a file only your account can read. No cookies, passwords, page contents or your own "
+                "browsing. Anyone who can use this computer could use it to tell the noise from your real traffic.",
+                command=self._traffic_toggle)
+        r = c.row()
+        c.lbl(r, "Delete saved entries older than (days)").pack(side="left")
+        ttk.Entry(r, textvariable=self.th_days, width=6).pack(side="left", padx=8)
+        self.app.btn(r, "Apply", None, "secondary", self._traffic_days, "Set the age limit.").pack(side="left")
+        self.th_note = c.note("")
+        r = c.row()
+        for label, fmt in (("Export CSV…", "csv"), ("Export JSON…", "json")):
+            self.app.btn(r, label, None, "secondary", lambda f=fmt: self._traffic_export(f),
+                         "Save a copy of the history to a file you choose.").pack(side="left", padx=(0, 8))
+        self.app.btn(r, "Delete saved history…", None, "danger", self._traffic_delete, "Asks first.").pack(side="left")
         c.heading("Testing only", "leave this at 1 for real use")
         r = c.row()
         c.lbl(r, "Time compression").pack(side="left")
@@ -783,22 +847,23 @@ class SettingsTab(Tab):
 
     def panic(self, level: str) -> None:
         what = {"soft": "Stop the noise now?",
-                "medium": "Stop the noise, clear the app log and delete the noise browser's cookies and any signed-in "
+                "medium": "Stop the noise, clear the app log, delete saved traffic history and the noise browser's cookies and any signed-in "
                           "account sessions?",
-                "hard": "Stop the noise and Tor, and delete everything legalPrivacy recorded (Proof data, cookies, logs)? "
+                "hard": "Stop the noise and Tor, and delete everything legalPrivacy recorded (Proof data, saved traffic history, cookies, logs)? "
                         "Your settings stay."}[level]
         if not messagebox.askokcancel("Panic", what, icon="warning", default="cancel", parent=self.app.root):
             return
         self.app.work(lambda: self.app.ctl.panic(level),
-                      done=lambda r: (self.app.poll_now(), messagebox.showinfo(
+                      done=lambda r: (self.app.poll_now(), self.refresh_traffic(), messagebox.showinfo(
                           "Panic done", "\n".join("• " + d for d in r["done"]), parent=self.app.root)),
                       error=lambda e: self.app.error("Panic", e))
 
     # ── load and values ────────────────────────────────────────────────────
     def load(self, v: dict) -> None:
         super().load(v)
+        self.refresh_traffic()
         self._tor_on = bool(v.get("tor_enabled"))
-        self.path_note.configure(text=f"Config file: {self.app.ctl.profile_path}. No log file is kept; this is the only file legalPrivacy writes.")
+        self.path_note.configure(text=f"Config file: {self.app.ctl.profile_path}. No log file is kept. Traffic history is written only if you turn it on above.")
 
     def fetch_static(self) -> None:
         """Library and interests lists are read once, off the main thread."""

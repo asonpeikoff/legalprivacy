@@ -94,7 +94,8 @@ ruff check .                    # CI runs this too; rules in pyproject.toml
   no jargon or internal names. Card headings carry no parenthesized asides like "(optional)".
 - **Never fail silently.** If an action cannot take effect, say so in its result (a `note` or a `ConfigError`) and in
   the log (`self.log.info/warn/error(source, message)`).
-- **Privacy first.** Nothing the user does is stored after the noise stops; no telemetry; network calls only where the
+- **Privacy first.** Nothing the user does is stored after the noise stops (the noise's own
+  history only if they opt in, `trafficlog.py`); no telemetry; network calls only where the
   feature needs them, and documented in the function's docstring.
 - **Safety rails stay.** The scraper follows robots.txt and never logs in; noise never visits US DoD address blocks
   (`geoban.py`); Tor-only lanes visit only `.onion`; ordinary noise and DNS never go through Tor.

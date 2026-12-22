@@ -57,6 +57,8 @@ APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": F
                 "ml_auto": False, "ml_history": [],
                 "clear_logs_on_restart": True,   # on start, clear App log and Requests entries older than…
                 "log_keep_days": 7,              # …this many days (0 = clear everything)
+                "keep_traffic_history": False,    # off: requests are not saved to disk (trafficlog.py)
+                "traffic_keep_days": 30,
                 "history_keep_days": 7,          # the dashboard graphs' counts are kept this many days (0 = memory only, nothing on disk)
                 "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False, "migrated_defaults_v9": False,
                 "migrated_anon_off": False, "migrated_tor_dns_off": False, "migrated_dns_secure": False, "migrated_dns_slow": False,
@@ -331,6 +333,11 @@ class Controller:
         from . import graphhistory as _history
         self.history = _history.History(app_dir() / "graph_history.json", int(self.app.get("history_keep_days", 7) or 0))
         _history.ACTIVE = self.history
+        from . import trafficlog as _trafficlog
+        self.traffic = _trafficlog.TrafficLog(
+            app_dir() / "traffic_history.sqlite3", bool(self.app.get("keep_traffic_history")),
+            self.app.get("traffic_keep_days", 30), on_error=lambda m: self.log.warn("app", m))
+        _trafficlog.ACTIVE = self.traffic
         self.tor: TorManager | None = None
         self.feeds = FeedStore(self.log)
         from .observe import TrafficObserver
@@ -554,9 +561,12 @@ class Controller:
             old = self.profile
             fresh = Profile(name="default")
             self._carry_user_data(old, fresh)
+            # Choices about saved history are about your data, not options: they survive the reset.
+            saved = {k: self.app[k] for k in ("keep_traffic_history", "traffic_keep_days", "history_keep_days")}
             history = self.app.get("ml_history", [])
             self.app = dict(APP_DEFAULTS) | {k: True for k in APP_DEFAULTS if k.startswith("migrated_")}
             self.app["ml_history"] = history                            # history stays until you clear it
+            self.app |= saved
             self.profile = fresh
             self._fresh_relay_nickname()
         self.upgrade_pending = None
@@ -2337,6 +2347,13 @@ class Controller:
             done.append("log cleared")
             self.history.clear()
             done.append("graph history cleared")
+            if self.runner:
+                self.runner.save_history = False      # a visit still finishing must not recreate the file
+            try:
+                self.traffic.delete()
+                done.append("saved traffic history deleted")
+            except OSError as exc:
+                done.append(f"saved traffic history could NOT be deleted ({exc}): delete {self.traffic.path} yourself")
             shutil.rmtree(app_dir() / "browser", ignore_errors=True)
             (app_dir() / "fingerprint.json").unlink(missing_ok=True)
             done.append("noise-browser cookies and fingerprint seed deleted")
@@ -3180,6 +3197,47 @@ class Controller:
         self.history.clear()
         self.log.info("app", "Graph history cleared.")
         return {"ok": True}
+
+    # ── saved traffic history (opt-in, trafficlog.py) ──
+    def traffic_state(self) -> dict:
+        return self.traffic.status()
+
+    def traffic_set(self, enabled: bool | None = None, keep_days=None, delete: bool = False) -> dict:
+        """Turn saving on or off and set the age limit. delete: also remove what is saved (only when turning off)."""
+        with self._save_lock:
+            try:
+                if keep_days is not None:
+                    self.traffic.set_keep_days(keep_days)
+                    self.app["traffic_keep_days"] = self.traffic.keep_days
+                if enabled is True:
+                    self.traffic.enable()
+                    self.log.info("app", f"Saving traffic history to {self.traffic.path}.")
+                elif enabled is False:
+                    self.traffic.disable()
+                    self.log.info("app", "Traffic history is no longer being saved.")
+            except Exception as exc:
+                raise ConfigError(f"Traffic history could not be changed: {exc}") from exc
+            self.app["keep_traffic_history"] = self.traffic.enabled
+            self._save()
+        if enabled is False and delete:
+            self.traffic_delete()
+        return self.traffic_state()
+
+    def traffic_delete(self) -> dict:
+        try:
+            self.traffic.delete()
+        except OSError as exc:
+            raise ConfigError(f"The saved history could not be deleted: {exc}") from exc
+        self.log.info("app", "Saved traffic history deleted.")
+        return self.traffic_state()
+
+    def traffic_export(self, fmt: str) -> str:
+        if fmt not in ("csv", "json"):
+            raise ConfigError("export format must be csv or json")
+        try:
+            return self.traffic.export(fmt)
+        except Exception as exc:
+            raise ConfigError(f"The saved history could not be read: {exc}") from exc
 
     def hits(self, after: int = 0) -> list[dict]:
         if not self.runner:

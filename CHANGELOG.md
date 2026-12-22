@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **You can now keep your traffic history.** A new switch in Settings, General (off by default) saves the noise's
+  requests and per-minute totals to a database in the app folder, so restarts and updates no longer lose them. It has an
+  age limit (30 days), CSV and JSON export and a Delete button, and Panic wipes it. Anyone who can use your computer could
+  use the file to tell noise from real traffic.
+- **Updating no longer shortens your graph history.** Starting from fresh settings reset "Keep graph history" to 7 days,
+  and the next start deleted anything older. The number of days is now carried over.
 - **The traffic mix you set is now the mix you get.** Set to 60% Tor, the dashboard could show about 10%. Three causes,
   all fixed:
   - DNS lookups were counted inside the web's share, so "60% Tor" was planned as about 86% of the pages and some 90 onion

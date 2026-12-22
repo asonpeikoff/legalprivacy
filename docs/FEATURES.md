@@ -68,8 +68,11 @@ person has several things going on at once.
 - **Government address ranges are always avoided** (US DoD blocks; Virginia for Tor relays), and Tor avoids US relays. No switch: it is always on. The DoD and Virginia lists are the same relays {us} already covers, so while {us} stays they add nothing — they are a fallback if it is removed, or for relays Tor's GeoIP cannot place.
   (`exclude_nodes: {us}`) (`geoban.py`).
 - **The scraper follows robots.txt and never logs in.** Signed-in accounts are a separate opt-in feature.
-- **Nothing is kept after the noise stops**: logs live in memory; your Firefox copy, downloads and cookie jars are
-  deleted; no telemetry.
+- **Nothing about you is kept after the noise stops**: logs live in memory; your Firefox copy, downloads and cookie jars
+  are deleted; no telemetry. The one opt-in exception is saved traffic history (off by default): the noise's requests and
+  per-minute totals in `traffic_history.sqlite3` in the app folder (owner only, WAL, versioned schema, age limit, CSV and
+  JSON export, Delete, wiped by Panic medium and hard, untouched by updates and "Reset all settings"). Anyone with access
+  to the computer could use it to tell noise from real traffic.
 
 ## 3. The browser
 

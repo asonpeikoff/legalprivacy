@@ -801,6 +801,12 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <label class="chk"><input type="checkbox" id="sUpd"><span><b>Check GitHub for a newer legalPrivacy</b> (on by default) — when the app opens and every six hours; a notice shows on the Dashboard when one is out. It sends nothing about you, needs no GitHub account and installs nothing by itself. <button id="updNow" class="small" type="button">Check for updates now</button> <span class="small mute" id="updInfo"></span></span></label>
     <label class="chk"><input type="checkbox" id="sClearLogs"><span>Each time noise starts, clear App log and Requests entries older than <input type="number" id="sKeepDays" min="0" max="365" style="width:60px"> days <span class="mute">(recommended, default: 7; 0 clears everything)</span>. They're kept in memory only and always cleared when legalPrivacy quits.</span></label>
     <label class="chk"><span>Keep the dashboard graphs' history for <input type="number" id="sHistDays" min="0" max="30" style="width:60px"> days <span class="mute">(default: 7; 0 keeps nothing on disk). Only counts of hits per minute are kept, never addresses, sites or searches, and clearing the logs does not touch them. The Dashboard has a Clear graph history button, and Panic (medium and hard) deletes it.</span></span></label>
+    <div id="thCard">
+      <label class="chk"><input type="checkbox" id="thOn"><span><b>Save traffic history on this computer</b> (off by default) — writes every noise request (time, lane, engine, address, result, load time, what was done on the page) and counts per minute to a file only your account can read, so restarts and updates do not lose it. No cookies, passwords, page contents or anything about your own browsing. Anyone who can use this computer could use the file to tell the noise from your real traffic.</span></label>
+      <div class="row">Delete saved entries older than <input type="number" id="thDays" min="1" max="365" style="width:70px"> days <span class="small mute">(default: 30)</span></div>
+      <div class="small mute" id="thInfo"></div>
+      <div class="row"><button id="thCsv" type="button">Export CSV</button><button id="thJson" type="button">Export JSON</button><button id="thDel" type="button" class="danger">Delete saved history…</button></div>
+    </div>
     <details style="margin-top:8px"><summary class="small"><b>Testing only</b></summary>
       <div class="row">Time compression <input type="number" id="sScale" step="0.5" min="0.01" style="width:90px">× <span class="small mute">leave at 1 for real use. Makes every wait this many times shorter, to watch a day's behaviour quickly. It does not change how much noise an hour: the level does.</span></div></details>
   </div>
@@ -1248,10 +1254,10 @@ let S=null, openHits=new Set(), hits=[], hitAfter=0, logs=[], logAfter=0, errCou
 let dirty={set:false,tor:false};
 
 // ---------- header buttons
-const panic=async(level,msg)=>{if(!confirm(msg))return;try{const r=await api('/api/panic',{level});$('#pNote').textContent='Done: '+r.done.join(', ')+'.';toast('Panic ('+level+') done');poll()}catch(e){toast(e.message,1)}};
+const panic=async(level,msg)=>{if(!confirm(msg))return;try{const r=await api('/api/panic',{level});loadTraffic();$('#pNote').textContent='Done: '+r.done.join(', ')+'.';toast('Panic ('+level+') done');poll()}catch(e){toast(e.message,1)}};
 $('#pSoft').onclick=()=>panic('soft','Stop the noise now?');
-$('#pMed').onclick=()=>panic('medium','Stop the noise, clear the log and the noise browser’s cookies, and delete any signed-in account sessions (you would have to sign in again)?');
-$('#pHard').onclick=()=>panic('hard','Stop noise and Tor, and delete the log, cookies, signed-in account sessions and connection records legalPrivacy kept? Your settings stay.');
+$('#pMed').onclick=()=>panic('medium','Stop the noise, clear the log, saved traffic history and the noise browser’s cookies, and delete any signed-in account sessions (you would have to sign in again)?');
+$('#pHard').onclick=()=>panic('hard','Stop noise and Tor, and delete the log, saved traffic history, cookies, signed-in account sessions and connection records legalPrivacy kept? Your settings stay.');
 $('#bStart').onclick=()=>act('/api/start').then(clearApply);
 $('#bStop').onclick=()=>api('/api/stop',{}).then(r=>{toast(r.note||'Stopped for 3 seconds');clearApply();poll()}).catch(e=>toast(e.message,1));
 $('#bPause').onclick=()=>act('/api/pause',{paused:!(S&&S.paused)});
@@ -2168,9 +2174,9 @@ function fillSettings(force){
   $('#xMobile').value=Math.round((tr.mobile_share??0.10)*100);$('#xDevice').value=tr.device||'iPhone 13';
   $('#xDevice').onchange=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'};
   $('#sBrowser').value=p.transports.clearnet.browser||'auto';$('#sEngine').value=p.transports.clearnet.browser_engine||'mine';$('#sFxPath').value=p.transports.clearnet.firefox_path||'';$('#sWin').value=p.transports.clearnet.browser_window||'hidden';$('#sCookies').value=String(p.transports.clearnet.cookie_hours??1);$('#sCookieVary').checked=p.transports.clearnet.cookie_vary!==false;
-  const q=p.queries||{};$('#qLive').checked=q.live!==false;$('#qData').checked=q.dataset!==false;$('#qBuiltin').checked=q.builtin!==false;$('#qWords').checked=q.words!==false;$('#sUpd').checked=S.app.update_check!==false;$('#sKeepUpd').checked=!!S.app.keep_settings_on_update;$('#sAlarm').checked=S.app.alarm!==false;$('#sExitCheck').checked=!!S.app.tor_exit_check;$('#sClearLogs').checked=S.app.clear_logs_on_restart!==false;$('#sPath').textContent=S.config_path;dirty.set=false;
+  const q=p.queries||{};$('#qLive').checked=q.live!==false;$('#qData').checked=q.dataset!==false;$('#qBuiltin').checked=q.builtin!==false;$('#qWords').checked=q.words!==false;$('#sUpd').checked=S.app.update_check!==false;$('#sKeepUpd').checked=!!S.app.keep_settings_on_update;$('#sAlarm').checked=S.app.alarm!==false;$('#sExitCheck').checked=!!S.app.tor_exit_check;$('#sClearLogs').checked=S.app.clear_logs_on_restart!==false;$('#sPath').textContent=S.config_path;loadTraffic();dirty.set=false;
   fillAcc(p);
-  $$('#t-set input').forEach(i=>i.oninput=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'});
+  $$('#t-set input').filter(i=>!i.closest('#thCard')).forEach(i=>i.oninput=()=>{dirty.set=true;$('#sSaved').textContent='unsaved changes'});
 }
 async function saveSettings(auto){
   const engines={};Object.entries(window._engMix.values()).forEach(([n,v])=>engines[n]={enabled:v>0,budget_per_day:Math.round(v*10)});
@@ -2238,7 +2244,17 @@ function autoSave(root,fn,skip){let t=null;const h=e=>{const el=e.target;
   const typing=e.type==='input'&&(el.type==='text'||el.type==='number'||el.tagName==='TEXTAREA');
   clearTimeout(t);t=setTimeout(fn,typing?1200:450)};
   root.addEventListener('input',h);root.addEventListener('change',h)}
-autoSave($('#t-set'),()=>saveSettings(true),'#uaCard');
+autoSave($('#t-set'),()=>saveSettings(true),'#uaCard,#thCard');
+// Saved traffic history has its own calls, and always shows what the app says is really in effect.
+function showTraffic(t){$('#thOn').checked=t.enabled;$('#thDays').value=t.keep_days;$('#thDel').disabled=$('#thCsv').disabled=$('#thJson').disabled=!t.exists;
+  $('#thInfo').textContent=(t.error?t.error+' ':'')+(t.exists?t.records+' requests saved, '+(t.bytes<1048576?Math.ceil(t.bytes/1024)+' KB':(t.bytes/1048576).toFixed(1)+' MB')+' in '+t.path:'Nothing is saved on disk.')}
+const loadTraffic=()=>api('/api/traffic').then(showTraffic).catch(e=>toast(e.message,1));
+async function setTraffic(path,body){try{showTraffic(await api(path,body))}catch(e){toast(e.message,1);loadTraffic()}}
+$('#thOn').onchange=()=>{const on=$('#thOn').checked;const del=!on&&$('#thDel').disabled===false&&confirm('Saving is being turned off. Delete the history already saved too?\n\nOK: delete it. Cancel: keep it.');setTraffic('/api/traffic/set',{enabled:on,delete:del})};
+$('#thDays').onchange=()=>{const d=parseInt($('#thDays').value);if(d>0&&confirm('Keep '+d+' days? Older saved entries are deleted now.'))setTraffic('/api/traffic/set',{keep_days:d});else loadTraffic()};
+$('#thDel').onclick=()=>{if(confirm('Delete all saved traffic history? This cannot be undone.'))setTraffic('/api/traffic/delete',{})};
+const exportTraffic=f=>fetch('/api/traffic.'+f,{headers:{'X-Token':TOKEN}}).then(r=>{if(!r.ok)throw new Error('Export failed');return r.blob()}).then(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='legalprivacy-history.'+f;a.click()}).catch(e=>toast(e.message,1));
+$('#thCsv').onclick=()=>exportTraffic('csv');$('#thJson').onclick=()=>exportTraffic('json');
 autoSave($('#uaCard'),()=>saveUA(null,true),'#uSearch');
 autoSave($('#t-tor'),()=>saveTor(true),'#relayCard');
 autoSave($('#t-mylist').querySelector('.card'),()=>mlChanged(),'#mAdd');

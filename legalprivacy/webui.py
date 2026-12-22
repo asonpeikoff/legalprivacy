@@ -225,6 +225,13 @@ class UIServer:
                         return self._json(ctl.observe_state())
                     if u.path == "/api/state":
                         return self._json(ctl.state())
+                    if u.path == "/api/traffic":
+                        return self._json(ctl.traffic_state())
+                    if u.path in ("/api/traffic.csv", "/api/traffic.json"):
+                        fmt = u.path.rsplit(".", 1)[1]
+                        ctype = "text/csv; charset=utf-8" if fmt == "csv" else "application/json"
+                        return self._send(200, ctl.traffic_export(fmt).encode(), ctype,
+                                          {"Content-Disposition": f"attachment; filename=legalprivacy-history.{fmt}"})
                     if u.path == "/api/history":
                         return self._json(ctl.history_series(float((q.get("hours") or ["24"])[0] or 24)))
                     if u.path == "/api/hits":
@@ -444,6 +451,12 @@ class UIServer:
                         return self._json(ctl.ua_detect())
                     elif path == "/api/tools/speed":
                         return self._json(ctl.speed_start())
+                    elif path == "/api/traffic/set":
+                        on = body.get("enabled")
+                        return self._json(ctl.traffic_set(None if on is None else on is True, body.get("keep_days"),
+                                                          body.get("delete") is True))
+                    elif path == "/api/traffic/delete":
+                        return self._json(ctl.traffic_delete())
                     elif path == "/api/history/clear":
                         return self._json(ctl.history_clear())
                     elif path == "/api/logs/clear":
