@@ -6,7 +6,7 @@ legalPrivacy makes believable background browsing, searches and DNS lookups from
 computer, so that bulk analysis of your traffic tells much less about you. It runs in a
 real browser, behaves like a person, follows a daily rhythm, and can make optional Tor
 `.onion` noise. Everything it does is visible in a local dashboard, and nothing about your
-activity is stored after it stops.
+own activity is stored after it stops. The noise's traffic history can be saved on disk, but only if you turn that on.
 
 <p align="center">
   <img src="docs/screenshots/traffic-decks-ad.png" alt="Experimental feature. Drop the noise: Traffic Decks, mix your decoy traffic like a DJ" width="900">
@@ -559,8 +559,13 @@ Tested: Linux, against a real SSH server (paramiko's server side, on loopback) w
 
 ## Privacy
 
-- The App log and Requests are kept in memory only and cleared when the app quits; no log file
-  is written.
+- The App log and Requests are kept in memory and cleared when the app quits; no log file is written. The graph's
+  per-minute counts are kept for a few days.
+- **Saved traffic history is opt-in and off by default** (Settings, General). When on, every noise request (time, lane,
+  engine, address, result, load time, actions) and per-minute totals go into `traffic_history.sqlite3` in the app's data
+  folder, readable by your account only, so updates and restarts keep it. It never holds cookies, passwords, page
+  contents or your own browsing. Set how many days to keep, export CSV or JSON, or delete it; Panic (medium and hard)
+  wipes it. Anyone who can use your computer could use the file to tell the noise from your real traffic.
 - History, bookmarks and files you import are read on your computer; only site names and counts
   are used, and nothing is kept until you approve it.
 - The dashboard is reachable only from your own computer, and every request needs its token.

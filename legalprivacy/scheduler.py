@@ -207,6 +207,7 @@ class Runner:
         if self.clock is None:
             self.clock = time.time
         self.hit_log: deque[dict] = deque(maxlen=500)
+        self.save_history = True        # Panic turns this off so late visits are not written back to disk
         self.started_at = time.time()
         self.day = time.localtime().tm_yday
         self.paused = False
@@ -1332,6 +1333,9 @@ class Runner:
         self.hit_log.append(rec)
         from . import graphhistory as _history
         _history.note_hit(lane.name, bool(result.ok), result.error, page=eng_name not in SIDE_KINDS)
+        if self.save_history:
+            from . import trafficlog as _trafficlog
+            _trafficlog.record(rec)
         short = shown if len(shown) <= 90 else shown[:87] + "…"
         if rec.get("site"):
             short = f"{rec['site']} · {short}"

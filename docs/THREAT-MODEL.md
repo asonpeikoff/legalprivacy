@@ -27,6 +27,9 @@ is out of reach.
   sign into by hand, and those visits only read); the extension sends your cookies only if you choose that.
 - It does not route ordinary web noise through Tor exits, and never runs an exit relay.
 - Router- and CDN-level fingerprinting of the machine itself is out of scope.
+- It does not hide its own files from someone using your computer. If you turn on saved traffic history (off by
+  default), that file lists exactly which requests were noise, so whoever reads it can separate them from your real
+  traffic. It is not encrypted; leave it off, or use full-disk encryption, if that matters.
 
 ## Choosing
 

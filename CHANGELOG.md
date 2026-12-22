@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **You can now keep your traffic history.** A new switch in Settings, General (off by default) saves the noise's
+  requests and per-minute totals to a database in the app folder, so restarts and updates no longer lose them. It has an
+  age limit (30 days), CSV and JSON export and a Delete button, and Panic wipes it. Anyone who can use your computer could
+  use the file to tell noise from real traffic.
+- **Updating no longer shortens your graph history.** Starting from fresh settings reset "Keep graph history" to 7 days,
+  and the next start deleted anything older. The number of days is now carried over.
 - **Traffic Decks, an experimental DJ booth for your noise.** Deck A is what is live, deck B is a draft: how much,
   how random, the mix, phones, persona and four switches. Both show the pages planned for each hour of a day, worked out
   by the same planner the scheduler uses. Nothing changes until Drop it. In the web dashboard you can also play the day
