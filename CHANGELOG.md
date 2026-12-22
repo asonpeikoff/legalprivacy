@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Traffic Decks, an experimental DJ booth for your noise.** Deck A is what is live, deck B is a draft: how much,
+  how random, the mix, phones, persona and four switches. Both show the pages planned for each hour of a day, worked out
+  by the same planner the scheduler uses. Nothing changes until Drop it. In the web dashboard you can also play the day
+  and hear it as trance or drum and bass, made in the browser from the plan; a banner on the Dashboard leads there and
+  can be closed. The desktop app has the same booth without the music.
+- **The amount description follows the slider again.** In the web Settings, the text under "How much noise" stayed on
+  the old level while you dragged.
 - **The traffic mix you set is now the mix you get.** Set to 60% Tor, the dashboard could show about 10%. Three causes,
   all fixed:
   - DNS lookups were counted inside the web's share, so "60% Tor" was planned as about 86% of the pages and some 90 onion

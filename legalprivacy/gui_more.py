@@ -888,6 +888,7 @@ class HelpTab(Tab):
                 ("Tor.", "Off by default. With Tor on, legalPrivacy can visit .onion sites through its own private "
                                     "Tor, which it downloads, checks and starts for you. Many .onion sites are offline at any "
                                     "moment; those are skipped for a while, which is normal."),
+                ("Traffic Decks (experimental).", "Deck A is what is live and deck B is your draft. The waves show the pages planned for each hour of a day, on average: a plan, not a promise, because budgets, the data cap and failures can make the real day smaller. Nothing changes until you press Drop It, which saves only what differs. Max traffic has to be off first. The persona picks which sites are visited, not how much. The music is in the web dashboard only."),
                 ("Remote machines.", "The Remote tab runs the noise on other computers you own or are authorised to use, over SSH "
                                      "(user@host[:port] with a password or a private key). The app copies one small file into "
                                      "~/.cache/legalprivacy on that machine, runs it, shows its log, and deletes it when you remove "
