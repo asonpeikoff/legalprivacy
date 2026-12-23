@@ -106,9 +106,9 @@ ruff check .                    # CI runs this too; rules in pyproject.toml
 
 ## Git and pull requests
 
-- **One production branch: GitHub's default branch** (`gh api repos/asonpeikoff/legalprivacy --jq .default_branch`; `master`
-  as of Dec 22, 2026). Commit or merge there and nowhere else. `main` and `master` once drifted apart and fixes were lost
-  between them: never put work on the other one. If it still exists, only ever fast-forward it to the production branch.
+- **One branch takes writes: `master`, the default branch and production.** Commit or merge there and nowhere else.
+  **Never push to, merge into, fast-forward or recreate `main`**, whatever older notes or your own habits say. It is
+  being removed. If it still exists, leave it alone.
 - Run the whole suite and `ruff check .` before you push; CI (Tests: ruff and pytest) must be green after.
 - The owner has asked for finished, tested work to be merged straight away, not left waiting.
 - Version numbers live in `pyproject.toml` and `legalprivacy/__init__.py`; releases are cut by
