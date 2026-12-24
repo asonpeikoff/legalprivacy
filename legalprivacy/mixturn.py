@@ -8,7 +8,7 @@ longer. So the kind of the NEXT visit is drawn at random, with the mix as the od
   * the other lanes go on meanwhile, but only until a slow lane is owed MAX_OWED visits. Then they wait for it to start
     one. The order stays random, the lanes overlap, and no lane can run away from the mix;
   * a visit that failed does not count as traffic, so it is still owed;
-  * a lane that gets nothing done for about a quarter of an hour while the others wait (Tor down, a very long read) is left out of
+  * a lane that gets nothing done for about five minutes while the others wait (Tor down, a very long read) is left out of
     the draw until it works again, so one stuck lane never stops the noise.
 
 Only rules and counts here: no network, no sleeping, the clock is passed in.
@@ -20,7 +20,7 @@ import threading
 from collections import deque
 
 MAX_OWED = 3                 # visits a lane may owe before the others wait for it
-PATIENCE = (12 * 60, 20 * 60) # how long the others wait for a lane that gets nothing done (drawn each time, seconds)
+PATIENCE = (4 * 60, 7 * 60)   # how long the others wait for a lane that gets nothing done (drawn each time, seconds)
 IDLE_FOR = (30.0, 75.0)      # a lane that turned out to have nothing to do is left out of the draw this long
 WINDOW = 3600.0              # "what you really get" is measured over the last hour
 ENOUGH = 10                  # visits needed before the measured mix means anything

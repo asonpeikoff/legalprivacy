@@ -274,8 +274,8 @@ class SettingsTab(Tab):
     def build_ua(self) -> None:
         c = self.card("ua", "User agent", "web", help="The user agent is the line every browser sends that says what browser "
                                                      "and system it is. Noise that claims a different browser than yours can "
-                                                     "stand out. This sets how the no-browser noise sends it; the real "
-                                                     "browser always sends its own.")
+                                                     "stand out. This sets what every ordinary web visit says, with or "
+                                                     "without a browser; onion visits always look like Tor Browser.")
         c.note("Mix (recommended) sends your own browser's user agent most of the time and a random one the rest, so the "
                "noise looks like you and also like other machines; it keeps working when your browser randomises its own "
                "user agent with an add-on. Your own only always looks like you. Random changes the browser the noise claims to be every hour or day (it adds a second browser on "

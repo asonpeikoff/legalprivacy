@@ -26,6 +26,7 @@ import ipaddress
 import json
 import os
 import random
+import re
 import shutil
 import signal
 import socket
@@ -266,20 +267,55 @@ def find_browser(names=BROWSER_NAMES) -> str | None:
     return None
 
 
-def browser_command(binary: str, url: str, profile: str, shot: str) -> list[str]:
-    base = os.path.basename(binary).lower()
-    if "firefox" in base:
+def is_firefox(binary: str) -> bool:
+    return "firefox" in os.path.basename(binary).lower()
+
+
+def browser_major(binary: str) -> str:
+    """The installed browser's main version ("158"), or "" when it can't be told."""
+    if os.name == "nt":                              # --version would open a window there
+        return ""
+    try:
+        out = subprocess.run([binary, "--version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r"\b(\d+)\.\d", out.decode("utf-8", "replace"))
+    return m.group(1) if m else ""
+
+
+def uas_for_browser(uas: list, binary: str, major: str) -> list:
+    """The one user agent a machine with this browser has: its own kind and version. Pages opened in the browser and pages
+    fetched without it must look like one and the same browser."""
+    fx = is_firefox(binary)
+    fam = [u for u in list(uas) + FALLBACK_UAS if ("Firefox/" in u) == fx and "Edg/" not in u and "Mobile" not in u]
+    if not fam:
+        return list(uas)
+    return [re.sub(r"(rv:|Firefox/|Chrome/)\d+", r"\g<1>" + major, fam[0]) if major else fam[0]]
+
+
+def browser_command(binary: str, url: str, profile: str, shot: str, ident: dict) -> list[str]:
+    if is_firefox(binary):
         return [binary, "--headless", "--no-remote", "--profile", profile, "--screenshot", shot, url]
     return [binary, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+            # a hidden Chrome calls itself "HeadlessChrome" unless told otherwise: never let it
+            "--user-agent=" + ident["ua"], "--lang=" + ident["lang"].split(",")[0],
+            "--disable-blink-features=AutomationControlled",
             "--user-data-dir=" + profile, "--virtual-time-budget=8000", "--dump-dom", url]
 
 
-def browser_visit(binary: str, url: str, timeout: float = 45.0) -> tuple[bool, str]:
+def browser_visit(binary: str, url: str, ident: dict, timeout: float = 45.0) -> tuple[bool, str]:
     """Open a page in a headless browser with a throw-away profile; True when it exited cleanly."""
     tmp = tempfile.mkdtemp(prefix="lp-browser-")
     try:
-        cmd = browser_command(binary, url, os.path.join(tmp, "profile"), os.path.join(tmp, "shot.png"))
-        os.makedirs(os.path.join(tmp, "profile"), exist_ok=True)
+        if not ident.get("ua") or "Headless" in ident["ua"]:
+            return False, "no proper user agent for the browser"
+        profile = os.path.join(tmp, "profile")
+        cmd = browser_command(binary, url, profile, os.path.join(tmp, "shot.png"), ident)
+        os.makedirs(profile, exist_ok=True)
+        if is_firefox(binary):
+            with open(os.path.join(profile, "user.js"), "w", encoding="utf-8") as fh:
+                fh.write("user_pref(\"general.useragent.override\", %s);\n" % json.dumps(ident["ua"]))
+                fh.write("user_pref(\"intl.accept_languages\", %s);\n" % json.dumps(ident["lang"].split(";")[0]))
         r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout, cwd=tmp)
         if r.returncode != 0:
             tail = (r.stderr or b"").decode("utf-8", "replace").strip().splitlines()[-1:] or ["exit %d" % r.returncode]
@@ -334,6 +370,8 @@ class Agent:
         self.browser = browser if browser is not None else (
             find_browser() if (self.cfg.get("browser", "auto") != "off" and not self.dry) else None)
         self.browser_share = r.uniform(0.2, 0.5) if self.browser else 0.0
+        if self.browser:                                   # this machine has a browser: it is that browser, always
+            self.uas = uas_for_browser(self.uas, self.browser, browser_major(self.browser))
         self.net = net or (DryNet(r) if self.dry else Net(self._ua))
         self.ident = self._new_identity()
         self.visits_left = r.randint(15, 60)
@@ -390,7 +428,11 @@ class Agent:
             return False
         if not self._budget_ok():
             return False
-        names = list(self.lanes)
+        names = [n for n in self.lanes if n != "dns"] or ["dns"]
+        if names != ["dns"] and "dns" in self.lanes:       # lookups go alongside the pages, never instead of one
+            share = self.lanes["dns"] / sum(self.lanes.values())
+            if self.rng.random() < min(0.9, share / (1 - share)):
+                self._lookups()
         lane = self.rng.choices(names, weights=[self.lanes[n] for n in names])[0]
         if self.cool.get(lane, 0) > self.now():
             self.counts["skipped"] += 1
@@ -411,13 +453,17 @@ class Agent:
         return d
 
     def do_dns(self) -> None:
+        self._lookups()
+        self._spent(0)
+
+    def _lookups(self) -> None:
         site = self._site()
         names = [site, "www." + site] if self.rng.random() < 0.4 else [site]
         names += self.rng.sample(ASSET_HOSTS, self.rng.randint(0, 3))
         for n in names:
             ok = self.net.resolve(n)
             self.counts["dns"] += 1
-            self._spent(200)
+            self.day_bytes += 200                          # its data counts, but it uses up no page's place in the hour
             emit("dns", "%s %s" % (n, "resolved" if ok else "no answer"))
             self.wait(self.rng.uniform(0.05, 0.6))
 
@@ -429,7 +475,7 @@ class Agent:
     def _browse(self, url: str, referer: str | None = None) -> None:
         if self.browser and self.rng.random() < self.browser_share \
                 and host_is_safe(urllib.parse.urlparse(url).hostname or ""):      # same public-only rule as the HTTP lane
-            ok, why = browser_visit(self.browser, url)
+            ok, why = browser_visit(self.browser, url, self.ident)
             if ok:
                 self.counts["visit"] += 1
                 self._spent(300_000)

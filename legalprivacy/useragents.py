@@ -15,7 +15,11 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 from . import ua_catalog
 
@@ -255,10 +259,14 @@ class UaChooser:
         self._key = None
         self._entry: dict | None = None
 
+    def _own_entry(self) -> dict | None:
+        """Your own browser, marked as yours: with "your own Firefox" as the engine, these visits run in it."""
+        return dict(entry_from_ua(self.cfg.own_ua), own=True) if self.cfg.own_ua.strip() else None
+
     def pinned_entry(self) -> dict | None:
         pin = (self.cfg.ua_pin or "").strip()
         if pin == "own":
-            return entry_from_ua(self.cfg.own_ua) if self.cfg.own_ua.strip() else None
+            return self._own_entry()
         for e in library():
             if e["id"] == pin:
                 e = {k: v for k, v in e.items() if k not in ("group", "share")}
@@ -275,7 +283,7 @@ class UaChooser:
 
     def choose(self) -> dict:
         if self.cfg.ua_mode == "mix":
-            own = entry_from_ua(self.cfg.own_ua) if self.cfg.own_ua.strip() else None
+            own = self._own_entry()
             if own is not None and self.rng.random() < float(self.cfg.ua_own_share):
                 return own
             share, device = self.mobile()
@@ -290,6 +298,60 @@ class UaChooser:
             share, device = self.mobile()
             self._entry = sample_entry(self.rng, share, device)
         return self._entry
+
+
+def installed_major(exe: str) -> str:
+    """The main version number of an installed browser ("158"), without opening it; "" when it can't be told."""
+    p = Path(exe)
+    for ini in (p.parent / "application.ini", p.parent.parent / "Resources" / "application.ini"):      # Firefox
+        try:
+            m = re.search(r"^Version=(\d+)", ini.read_text(encoding="utf-8", errors="replace"), re.M)
+        except OSError:
+            continue
+        if m:
+            return m.group(1)
+    if sys.platform == "win32":                       # --version would open a window; Chrome keeps a folder per version
+        try:
+            found = [int(d.name.split(".")[0]) for d in p.parent.iterdir() if re.fullmatch(r"\d+(\.\d+){3}", d.name)]
+        except OSError:
+            found = []
+        return str(max(found)) if found else ""
+    try:
+        out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r"\b(\d+)\.\d", out)
+    return m.group(1) if m else ""
+
+
+def _this_os() -> str:
+    return {"win32": "Windows", "darwin": "macOS"}.get(sys.platform, "Linux")
+
+
+def firefox_ua(exe: str) -> dict:
+    """{"ua": ...} for the Firefox installed here, or {"error": ...}. Firefox's user agent holds only system and version."""
+    major = installed_major(exe)
+    if not major:
+        return {"error": "could not read your Firefox's version"}
+    ua = next(e["ua"] for e in build_pool()["desktop-firefox"] if e["platform"] == _this_os())
+    return {"ua": re.sub(r"(rv:|Firefox/)\d+", rf"\g<1>{major}", ua)}
+
+
+def refreshed_ua(ua: str, exe: str) -> str:
+    """`ua` moved up to the version of the same browser installed here now. A user agent learned months ago would
+    otherwise claim a version you have long left. Another browser's or another system's is returned as it is."""
+    e = entry_from_ua(ua)
+    m = re.search(r"(?:Firefox|Chrome)/(\d+)", ua)
+    if e["mobile"] or e["platform"] != _this_os() or not m:
+        return ua
+    name = Path(exe).name.lower()
+    fam = "firefox" if "firefox" in name else "edge" if "edge" in name else "chrome"
+    if fam != ("firefox" if "Firefox/" in ua else "edge" if "Edg/" in ua else "chrome"):
+        return ua
+    new = installed_major(exe)
+    if not new or int(new) <= int(m.group(1)):
+        return ua
+    return re.sub(rf"(rv:|Firefox/|Chrome/|Chromium/|Edg/){m.group(1)}\b", rf"\g<1>{new}", ua)
 
 
 def detect_own_ua(timeout: float = 45) -> dict:

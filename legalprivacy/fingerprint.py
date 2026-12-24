@@ -116,7 +116,7 @@ def profile(seed: int, platform: str = "Windows", mobile: bool = False, ios: boo
     fonts = FONTS.get(platform) or FONTS["Windows"]
     hideable = [f for f in fonts if f not in ALWAYS_PRESENT.get(platform, set())]
     return {"noise": r.randint(1, 2 ** 31 - 1), "gpu": r.choice(gpus), "cores": cores, "memory": memory,
-            "hidden_fonts": sorted(r.sample(hideable, r.randint(5, 11)))}
+            "hidden_fonts": sorted(r.sample(hideable, min(r.randint(5, 11), len(hideable))))}
 
 
 def window_size(seed: int, screen: tuple[int, int] | None = None) -> tuple[int, int]:
