@@ -7,7 +7,7 @@ at once). The desktop app stays the main product; this is an optional add-on.
 
 ## Load it (development)
 
-**Firefox (121 or newer):** open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on…** and pick
+**Firefox (140 or newer):** open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on…** and pick
 `manifest.json` in this folder. It stays until Firefox closes. A permanent install needs Mozilla's signature
 (addons.mozilla.org, listed or unlisted).
 
@@ -16,7 +16,7 @@ switch on **Developer mode**, choose **Load unpacked** and pick this folder. Chr
 `background.scripts` and `contextualIdentities`; those are for Firefox and do no harm.
 
 Store packages: `python tools/build_extension_data.py --zip` writes `dist/legalprivacy-firefox.zip` and
-`dist/legalprivacy-chromium.zip`, each with only its own browser's manifest keys.
+`dist/legalprivacy-chromium.zip`, each with only its own browser's manifest keys. How to publish them: `docs/EXTENSION-STORES.md`.
 
 ## Settings
 

@@ -20,3 +20,21 @@ def test_the_extensions_own_tests_pass():
     r = subprocess.run(["node", "--test", os.path.join(ROOT, "browser-extension", "legalprivacy", "test", "engine.test.js")],
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stdout[-4000:] + r.stderr[-2000:]
+
+
+def test_each_store_package_asks_only_for_what_its_browser_uses(tmp_path, monkeypatch):
+    import importlib.util
+    import json
+    import zipfile
+    spec = importlib.util.spec_from_file_location("bed", os.path.join(ROOT, "tools", "build_extension_data.py"))
+    bed = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bed)
+    ext = bed.EXT
+    monkeypatch.setattr(bed, "ROOT", tmp_path)               # the packages go to a throw-away folder
+    assert ext == bed.EXT
+    m = {p.stem.split("-")[1]: json.loads(zipfile.ZipFile(p).read("manifest.json")) for p in bed.pack()}
+    assert len(m["chromium"]["description"]) <= 132                                # the Chrome Web Store refuses more
+    assert m["chromium"]["permissions"] == ["storage", "alarms", "tabs", "history"]
+    assert "<all_urls>" not in json.dumps(m["chromium"]) and "browser_specific_settings" not in m["chromium"]
+    assert m["firefox"]["optional_host_permissions"] == ["<all_urls>"]           # asked for only when you switch visits on
+    assert m["firefox"]["browser_specific_settings"]["gecko"]["data_collection_permissions"] == {"required": ["none"]}

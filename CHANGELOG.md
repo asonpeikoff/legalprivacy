@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The browser extension is ready to go to the stores.** The Chrome package no longer asks for access to every site, which only
+  the Firefox one uses, and the Firefox one has the data statement Mozilla now requires (Firefox 140 or newer). The pop-up names
+  the persona from the start. Listing text, permission reasons, privacy policy and steps are in `docs/EXTENSION-STORES.md`.
 - **Traffic Decks is out of the app for now.** The experimental DJ booth was not ready. It is kept, working, on the
   `traffic-decks` branch. Everything it could set is in Settings and on the Dashboard.
 - **Your own Firefox is really used now.** With the default engine ("your own Firefox") and the default user agent mix, no

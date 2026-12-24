@@ -145,7 +145,7 @@ service worker background) comes later.
 
 ## 3c. The browser extension (Firefox and Chromium, alone or paired)
 
-`browser-extension/legalprivacy/` is one Manifest V3 extension that loads in Firefox (121+) and Chrome, Edge or Brave
+`browser-extension/legalprivacy/` is one Manifest V3 extension that loads in Firefox (140+) and Chrome, Edge or Brave
 (121+). **Alone**, it makes decoy searches from inside your browser for people who will not install the app, following a
 persona (the same personas, engines, hours and cover topics as the app; data built by `tools/build_extension_data.py`).
 It fetches the results page in the background and never shows or runs it (no page script and no ad ever runs), or, in
