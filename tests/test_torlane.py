@@ -1,6 +1,8 @@
 """The Tor lane's real browser: Tor Browser driven like a person, with the plain lane as the fallback."""
 import random
 
+import pytest
+
 from legalprivacy import torlane
 from legalprivacy.scheduler import _onion_offline
 from legalprivacy.transports import HitResult, Target
@@ -139,3 +141,32 @@ def test_tor_browser_start_up_file_turns_custom_security_off(tmp_path):
     TB.customize(tmp_path)
     uj = (tmp_path / "Browser/TorBrowser/Data/Browser/profile.default/user.js").read_text()
     assert 'security_slider", 1' in uj and 'security_custom", false' in uj
+
+
+def test_the_tor_browser_runs_no_scripts_and_never_says_it_is_driven(monkeypatch):
+    webdriver = pytest.importorskip("selenium.webdriver")
+    from legalprivacy.realfirefox import RealFirefoxTransport
+    t = torlane.TorBrowserTransport(socks="127.0.0.1:45678")
+    o = t._options()
+    assert o.preferences["javascript.enabled"] is False          # Safest alone does not do it: NoScript is not there
+    assert o.preferences["browser.security_level.security_slider"] == 1
+    assert (o.preferences["network.proxy.type"], o.preferences["network.proxy.socks"], o.preferences["network.proxy.socks_port"],
+            o.preferences["network.proxy.socks_remote_dns"]) == (1, "127.0.0.1", 45678, True)
+    quits, hidden = [], []
+
+    class D:
+        def quit(self):
+            quits.append(1)
+
+        def set_window_size(self, *a):
+            pass
+    monkeypatch.setattr(webdriver, "Firefox", lambda **k: D())
+    monkeypatch.setattr(RealFirefoxTransport, "_hide_driving", classmethod(lambda cls, d: hidden.append(d)))
+    assert t._make_driver({}) is hidden[0] and not quits
+
+    def no(cls, d):
+        raise RuntimeError("navigator.webdriver still says so")
+    monkeypatch.setattr(RealFirefoxTransport, "_hide_driving", classmethod(no))
+    with pytest.raises(RuntimeError, match="telling sites it is automated"):
+        t._make_driver({})
+    assert quits                                                  # closed, not left running

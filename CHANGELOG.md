@@ -13,6 +13,10 @@
 - **Your Firefox no longer tells sites it is automated.** `navigator.webdriver` was true, because current Firefox ignores the
   setting that used to hide it. If it can't be hidden, your Firefox is not used, the app's own browser takes over and the log
   says why. Needs selenium 4.36 or newer.
+- **Onion sites can't tell the Tor Browser is automated, and can't run scripts in it.** It was set to Safest, but the add-on
+  that stops scripts at that level is missing from a Tor Browser started by a program, so scripts ran, and could read
+  `navigator.webdriver` = true. Scripts are now off in the browser itself, and the flag is hidden as well. Its first page also
+  no longer depends on Tor Browser having reached Tor's control port.
 - **Some made-up people had no fingerprint of their own.** For 30% of Android, 16% of iPhone and 14% of Linux identities the app
   asked for more hidden fonts than that system has, and the error was swallowed: the tab then showed what it really was (an
   "iPhone" made by Google Inc.). Fixed, and a tab whose fingerprint can't be set is now closed instead of used.
