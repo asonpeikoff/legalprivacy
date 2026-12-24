@@ -124,10 +124,8 @@ class TorBrowserTransport:
     def _environment(self) -> dict[str, str]:
         return {**TB.clean_env(), **TB.shared_env(f"{self.socks_host}:{self.socks_port}", self.control, self.cookie_path)}
 
-    def _make_driver(self, env: dict[str, str]):
-        from selenium import webdriver
+    def _options(self):
         from selenium.webdriver.firefox.options import Options
-        from selenium.webdriver.firefox.service import Service
         opts = Options()
         opts.binary_location = str(browser_path())
         opts.add_argument("--no-remote")
@@ -135,10 +133,34 @@ class TorBrowserTransport:
             opts.add_argument("-headless")
         opts.set_preference("browser.security_level.security_slider", 1)          # Safest, like the browser we open for you
         opts.set_preference("browser.security_level.security_custom", False)      # (true would make the slider count for nothing)
-        opts.set_preference("dom.webdriver.enabled", False)      # a site must not see that this browser is driven;
-                                                                 # Marionette control does not depend on this flag
+        # At Safest it is the NoScript add-on that stops scripts, and a browser started by a program gets a new profile
+        # without it: the level said Safest, and every script on an onion page ran. Off in the browser itself, then.
+        opts.set_preference("javascript.enabled", False)
+        opts.set_capability("webSocketUrl", True)                # needed to hide that it is driven (see _make_driver)
         opts.set_preference("browser.startup.homepage_override.mstone", "ignore")
-        d = webdriver.Firefox(options=opts, service=Service(env=env))
+        # The same address as in the environment. Tor Browser applies that one only after it has reached Tor's control port, so
+        # a first visit could be too early for it.
+        opts.set_preference("network.proxy.type", 1)
+        opts.set_preference("network.proxy.socks", self.socks_host)
+        opts.set_preference("network.proxy.socks_port", int(self.socks_port))
+        opts.set_preference("network.proxy.socks_remote_dns", True)
+        return opts
+
+    def _make_driver(self, env: dict[str, str]):
+        from selenium import webdriver
+        from selenium.webdriver.firefox.service import Service
+
+        from .realfirefox import RealFirefoxTransport
+        d = webdriver.Firefox(options=self._options(), service=Service(env=env))
+        try:
+            RealFirefoxTransport._hide_driving(d)
+        except Exception as exc:                                 # then the plain lane takes over, and the log says why
+            try:
+                d.quit()
+            except Exception:
+                pass
+            raise RuntimeError("it can't be kept from telling sites it is automated: "
+                               + (str(exc).splitlines() or [repr(exc)])[0][:90]) from exc
         try:                                                                 # never maximised, steady for hours (Tor Browser rounds it)
             from . import fingerprint
             d.set_window_size(*fingerprint.window_size(fingerprint.seed_state()["seed"]))

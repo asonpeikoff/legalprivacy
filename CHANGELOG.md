@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **Your own Firefox is really used now.** With the default engine ("your own Firefox") and the default user agent mix, no
+  visit at all went to it: the check for "is this you?" looked for a name no identity has, so every visit went to the app's
+  own browsers. Now your share of the visits (85% unless you changed it) runs in your Firefox. Your user agent is read from
+  that Firefox, and it follows your browser's updates instead of staying at the version first seen.
+- **Nothing says "HeadlessChrome" any more.** Pages always got the right user agent, but frames from other sites (ads,
+  trackers, robot checks) and workers run outside the tab and still sent the hidden browser's own. They now get the same
+  identity as the page, and the browser is started with a normal user agent as the fallback. The runner on remote machines had
+  no user agent set for its browser at all; it does now, and a machine with a browser is that one browser in every request.
+- **Your Firefox no longer tells sites it is automated.** `navigator.webdriver` was true, because current Firefox ignores the
+  setting that used to hide it. If it can't be hidden, your Firefox is not used, the app's own browser takes over and the log
+  says why. Needs selenium 4.36 or newer.
+- **Onion sites can't tell the Tor Browser is automated, and can't run scripts in it.** It was set to Safest, but the add-on
+  that stops scripts at that level is missing from a Tor Browser started by a program, so scripts ran, and could read
+  `navigator.webdriver` = true. Scripts are now off in the browser itself, and the flag is hidden as well. Its first page also
+  no longer depends on Tor Browser having reached Tor's control port.
+- **Some made-up people had no fingerprint of their own.** For 30% of Android, 16% of iPhone and 14% of Linux identities the app
+  asked for more hidden fonts than that system has, and the error was swallowed: the tab then showed what it really was (an
+  "iPhone" made by Google Inc.). Fixed, and a tab whose fingerprint can't be set is now closed instead of used.
+- **More real page visits.** After about nine failed pages in an hour, every further failure stopped the web for ten minutes;
+  now the wait follows failures in a row (seconds). And when Tor gets nothing done, the web waits 4 to 7 minutes for it
+  instead of 12 to 20.
+- **DNS lookups come with the browsing.** The number is the same, but three in four now wait until a web page is open instead
+  of dripping evenly through quiet hours. Lookups held back on purpose no longer count as failures of the regular internet. On
+  remote machines lookups run alongside the pages and no longer use up their places in the hour.
 - **You can now keep your traffic history.** A new switch in Settings, General (off by default) saves the noise's
   requests and per-minute totals to a database in the app folder, so restarts and updates no longer lose them. It has an
   age limit (30 days), CSV and JSON export and a Delete button, and Panic wipes it. Anyone who can use your computer could

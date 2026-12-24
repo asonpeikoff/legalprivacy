@@ -270,14 +270,24 @@ class RealFirefoxTransport:
             opts = Options()
             opts.binary_location = self.firefox
             opts.add_argument("--no-remote")          # no desktop-bus "remote" listener (it complains when stopped)
-            opts.set_preference("dom.webdriver.enabled", False)   # a site must not see that this browser is driven;
-                                                                  # Marionette control does not depend on this flag
+            opts.set_capability("webSocketUrl", True)             # needed to hide that it is driven (_hide_driving)
+            opts.set_preference("dom.disable_open_during_load", True)      # pop-ups blocked, as in your own Firefox
             if self.headless:
                 opts.add_argument("-headless")
             opts.profile = webdriver.FirefoxProfile(str(self._copy))
             if self.proxy:
                 opts.set_preference("network.proxy.type", 1)
             self._driver = webdriver.Firefox(options=opts)
+            try:
+                self._hide_driving(self._driver)
+            except Exception as exc:
+                d, self._driver = self._driver, None
+                try:
+                    d.quit()
+                except Exception:
+                    pass
+                raise RuntimeError("it can't be kept from telling sites it is automated: "
+                                   + (str(exc).splitlines() or [repr(exc)])[0][:90]) from exc
         try:                                          # never maximised and never your real screen size
             from . import fingerprint
             w, h = fingerprint.window_size(fingerprint.seed_state()["seed"])
@@ -290,6 +300,24 @@ class RealFirefoxTransport:
             self.user_agent = None
         self.on_event("info", f"Your Firefox started on a private copy of your profile ({', '.join(done) or 'no settings found'}). "
                               f"Logins, cookies and history were not copied.")
+
+    # Firefox tells every page navigator.webdriver = true while a program drives it, and no longer has a setting for that.
+    # The real getter is kept and only its answer changes, in every page and frame, before any of their scripts run.
+    _NOT_DRIVEN_JS = """() => {
+        const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'webdriver');
+        d.get = new Proxy(d.get, {apply(f, me, args) { Reflect.apply(f, me, args); return false; }});
+        Object.defineProperty(Navigator.prototype, 'webdriver', d);
+    }"""
+
+    @classmethod
+    def _hide_driving(cls, d) -> None:
+        """Raises when it did not work: then the app's own browser takes over rather than visiting as a robot."""
+        if not hasattr(getattr(d, "script", None), "pin"):
+            raise RuntimeError("update the 'selenium' package (pip install -U selenium)")
+        d.script.pin(cls._NOT_DRIVEN_JS)
+        d.get("about:blank")
+        if d.execute_script("return navigator.webdriver") is not False:
+            raise RuntimeError("navigator.webdriver still says so")
 
     def describe(self) -> dict:
         """Your Firefox, plus the app's own browsers when they are in play (another identity, or your Firefox failed)."""
@@ -347,7 +375,10 @@ class RealFirefoxTransport:
 
     @staticmethod
     def _not_you(identity) -> bool:
-        return bool(getattr(identity, "mobile", False)) or getattr(identity, "persona", "own") not in ("own", "", None)
+        """Not your own browser. (It went by the persona's name, but your own browser's persona is "desktop-firefox" or the
+        like, never "own": so your Firefox was never used at all.)"""
+        return bool(getattr(identity, "mobile", False)) or not (
+            getattr(identity, "own", False) or getattr(identity, "persona", "own") in ("own", "", None))
 
     def hit(self, identity, target: Target) -> HitResult:
         if target.kind != "html":

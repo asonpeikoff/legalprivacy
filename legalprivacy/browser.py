@@ -18,6 +18,8 @@ If either is missing, legalPrivacy falls back to fetching without a browser (sti
 from __future__ import annotations
 
 import glob
+import itertools
+import json
 import os
 import random
 import re
@@ -407,7 +409,7 @@ class BrowserTransport(Transport):
         if getenv("NO_SANDBOX") == "1" or (hasattr(os, "geteuid") and os.geteuid() == 0):
             args.append("--no-sandbox")                    # Chromium refuses to sandbox as root
         try:
-            self._browser = self._launch_chromium(args)
+            self._browser = self._launch_as_itself(args)
         except Exception:
             self._drop_driver()
             raise
@@ -415,6 +417,28 @@ class BrowserTransport(Transport):
         self._owner_thread = threading.get_ident()
         self.on_event("info", f"Real browser started: {Path(self.executable).name} {self._browser.version}"
                               f" ({'headless' if self.headless else 'off-screen window' if self.offscreen else 'visible'})")
+
+    _PLAIN_UA: dict[str, str] = {}       # browser program -> its user agent as people see it (no "Headless")
+
+    def _launch_as_itself(self, args: list[str]):
+        """Launch Chromium so that nothing in it can ever say "HeadlessChrome".
+
+        Each tab gets its identity's user agent (_session), but that alone is not enough: service and shared workers
+        are not part of any tab and fall back to the browser's own user agent, which names the automation outright in
+        a hidden window. So the browser is started with its normal user agent as the fallback."""
+        exe = str(self.executable)
+        known = self._PLAIN_UA.get(exe)
+        b = self._launch_chromium(args + ([f"--user-agent={known}"] if known else []))
+        if not self.headless:
+            return b
+        major = (b.version or "0").split(".")[0]
+        if known and f"Chrome/{major}." in known:
+            return b
+        ua = known or b.new_browser_cdp_session().send("Browser.getVersion")["userAgent"]
+        plain = re.sub(r"Chrome/\d+", f"Chrome/{major}", ua.replace("HeadlessChrome/", "Chrome/"))
+        b.close()
+        self._PLAIN_UA[exe] = plain
+        return self._launch_chromium(args + [f"--user-agent={plain}"])
 
     def _launch_chromium(self, args: list[str]):
         """Launch Chromium. "BrowserType.launch: Target page, context or browser has been closed" means the browser process
@@ -623,6 +647,45 @@ class BrowserTransport(Transport):
         else:
             self._why.pop(tab, None)
 
+    @staticmethod
+    def _dress_children(cdp, override: dict) -> None:
+        """Give the tab's identity to everything the page starts: frames from other sites (ads, trackers, "are you a
+        robot?" checks) and workers run in processes of their own, which the tab's user agent does not reach. Each one is
+        held at the start, given the user agent, and only then let go; the same again for whatever it starts itself."""
+        seq = itertools.count(1)
+
+        def send(path: list[str], method: str, params: dict | None = None) -> None:
+            msg = {"id": next(seq), "method": method, "params": params or {}}
+            for sid in reversed(path[1:]):               # a child of a child is reached through its parent
+                msg = {"id": next(seq), "method": "Target.sendMessageToTarget",
+                       "params": {"sessionId": sid, "message": json.dumps(msg)}}
+            cdp.send("Target.sendMessageToTarget", {"sessionId": path[0], "message": json.dumps(msg)})
+
+        attach = {"autoAttach": True, "waitForDebuggerOnStart": True, "flatten": False}
+
+        def dress(path: list[str]) -> None:
+            for method, params in (("Emulation.setUserAgentOverride", override),
+                                   ("Network.setUserAgentOverride", override),       # the one workers understand
+                                   ("Target.setAutoAttach", attach), ("Runtime.runIfWaitingForDebugger", None)):
+                try:
+                    send(path, method, params)
+                except Exception:                        # it closed already
+                    return
+
+        def message(ev: dict, path: tuple = ()) -> None:
+            here = [*path, ev.get("sessionId", "")]
+            try:
+                m = json.loads(ev.get("message") or "{}")
+            except ValueError:
+                return
+            if m.get("method") == "Target.attachedToTarget":
+                dress([*here, m["params"]["sessionId"]])
+            elif m.get("method") == "Target.receivedMessageFromTarget":
+                message(m["params"], tuple(here))
+        cdp.on("Target.attachedToTarget", lambda ev: dress([ev["sessionId"]]))
+        cdp.on("Target.receivedMessageFromTarget", message)
+        cdp.send("Target.setAutoAttach", attach)
+
     def _guard_tab(self, page, cdp) -> None:
         """Stop a page from sending its tab somewhere else on its own.
 
@@ -786,8 +849,9 @@ class BrowserTransport(Transport):
             # before the tab's first page loads (the first hit navigates right after this).
             page.add_init_script(fingerprint.init_script(
                 fseed, mobile=mobile, ios=ios, platform=plat, window=(w, h), screen=scr, hints=hints))
-        except Exception:
-            pass
+        except Exception as exc:                   # never in silence: without it the tab shows what it really is
+            page.close()
+            raise RuntimeError(f"couldn't set this identity's fingerprint: {exc}") from exc
         if not mobile:
             w += rng.choice([0, 0, 8]); vh = h - 85          # browser chrome eats some height
             try:
@@ -819,6 +883,11 @@ class BrowserTransport(Transport):
             try:
                 cdp = ctx.new_cdp_session(page)
                 cdp.send("Emulation.setUserAgentOverride", override)
+                try:
+                    self._dress_children(cdp, override)
+                except Exception as exc:       # still never "Headless" (see _launch_as_itself), only less exact
+                    self.on_event("warn", "This browser won't let frames from other sites take the identity's user agent "
+                                          f"({' '.join(str(exc).split())[:120]}); they send the browser's own version.")
                 try:
                     self._guard_tab(page, cdp)
                 except Exception:

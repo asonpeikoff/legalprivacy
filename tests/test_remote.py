@@ -243,9 +243,11 @@ def test_download_never_writes_to_disk_and_respects_the_cap(tmp_path, monkeypatc
 
 
 def test_browser_commands_are_headless_with_a_throwaway_profile():
-    c = RA.browser_command("/usr/bin/chromium", "https://a.org/", "/tmp/p", "/tmp/s.png")
+    me = {"ua": "Mozilla/5.0 (X11; Linux x86_64) Chrome/158.0.0.0", "lang": "en-US,en;q=0.9"}
+    c = RA.browser_command("/usr/bin/chromium", "https://a.org/", "/tmp/p", "/tmp/s.png", me)
+    assert "--user-agent=" + me["ua"] in c and "--lang=en-US" in c
     assert "--headless" in " ".join(c) and "--user-data-dir=/tmp/p" in c and "--no-sandbox" not in c and c[-1] == "https://a.org/"
-    f = RA.browser_command("/usr/bin/firefox", "https://a.org/", "/tmp/p", "/tmp/s.png")
+    f = RA.browser_command("/usr/bin/firefox", "https://a.org/", "/tmp/p", "/tmp/s.png", me)
     assert "--headless" in f and "--screenshot" in f and "--profile" in f and "/tmp/p" in f
 
 
@@ -259,10 +261,34 @@ def test_browser_visit_cleans_up_and_reports_failure(monkeypatch):
         return d
     monkeypatch.setattr(RA.tempfile, "mkdtemp", mk)
     monkeypatch.setattr(RA.subprocess, "run", lambda *a, **k: types.SimpleNamespace(returncode=1, stderr=b"boom\n"))
-    ok, why = RA.browser_visit("/bin/chromium", "https://a.org/")
+    me = {"ua": "Mozilla/5.0 Chrome/158.0.0.0", "lang": "en-US"}
+    ok, why = RA.browser_visit("/bin/chromium", "https://a.org/", me)
     assert not ok and why == "boom" and made and not os.path.exists(made[0])
     monkeypatch.setattr(RA.subprocess, "run", lambda *a, **k: types.SimpleNamespace(returncode=0, stderr=b""))
-    assert RA.browser_visit("/bin/chromium", "https://a.org/") == (True, "")
+    assert RA.browser_visit("/bin/chromium", "https://a.org/", me) == (True, "")
+    assert not RA.browser_visit("/bin/chromium", "https://a.org/", dict(me, ua="Mozilla/5.0 HeadlessChrome/158.0.0.0"))[0]
+
+
+def test_a_machine_with_a_browser_is_that_browser_in_every_lane(monkeypatch):
+    monkeypatch.setattr(RA, "browser_major", lambda b: "158")
+    for exe, want in (("/usr/bin/chromium", "Chrome/158"), ("/usr/bin/firefox", "Firefox/158")):
+        a = RA.Agent({"dry_run": True}, browser=exe, sleep=lambda s: None)
+        assert {a._new_identity()["ua"] for _ in range(50)} == {a.ident["ua"]} and want in a.ident["ua"]
+        assert RA.headers_for(a.ident, None)["User-Agent"] == a.ident["ua"]
+
+
+def test_lookups_never_take_a_pages_place():
+    a = RA.Agent({"dry_run": True, "actions_per_hour": 60}, sleep=lambda s: None)
+    a._after_visit = lambda: None
+    for _ in range(200):
+        a.hour.clear()
+        before = a.counts["dns"]
+        a._lookups()
+        assert a.counts["dns"] > before and not a.hour
+        a.step()
+        assert a.hour                                       # every turn ends in real activity
+    only = RA.Agent({"dry_run": True, "lanes": {"visit": False, "search": False, "download": False}}, sleep=lambda s: None)
+    assert only.step() and only.counts["dns"] and only.hour    # lookups alone still work, and still count
 
 
 def test_headless_without_a_browser_uses_plain_http():
@@ -274,7 +300,7 @@ def test_headless_without_a_browser_uses_plain_http():
 
 def test_browser_lane_never_opens_private_addresses(monkeypatch):
     opened = []
-    monkeypatch.setattr(RA, "browser_visit", lambda b, u, timeout=45.0: opened.append(u) or (True, ""))
+    monkeypatch.setattr(RA, "browser_visit", lambda b, u, ident, timeout=45.0: opened.append(u) or (True, ""))
     a = RA.Agent({"dry_run": True}, browser="/bin/chromium", sleep=lambda s: None)
     a.browser_share = 1.0
     a._browse("http://192.168.1.1/admin")

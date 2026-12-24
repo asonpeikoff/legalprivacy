@@ -1188,7 +1188,9 @@ class Runner:
                 lane.consecutive_failures = 0
                 self._tor_recover(lane)
             else:
-                pacer.on_failure(max(1, budget.failures))
+                # Failures in a row, not all of this hour's: that count only grew, so after nine dead pages in an hour every
+                # further one stopped the web for ten minutes.
+                pacer.on_failure(max(1, lane.consecutive_failures))
                 # Rotate identity & request new circuit if failing repeatedly
                 if lane.consecutive_failures >= 3:
                     lane.identity = None
@@ -1759,6 +1761,21 @@ class Runner:
                                           f"{minutes:.0f} minutes" + (", mostly on it alone." if excl else
                                                                       ", alongside everything else."))
 
+    LOOKUPS_WITH_PAGES = 0.75        # most lookups come while a page is open; the rest on their own, as background apps do
+
+    def _wait_for_a_page(self, limit: float) -> None:
+        """Hold a lookup until a web page is being read (at most `limit` seconds), so lookups come in the same stretches as
+        the browsing instead of as an even drip through hours when nobody seems to be there."""
+        if self.rng.random() >= self.LOOKUPS_WITH_PAGES:
+            return
+        waited = 0.0
+        while waited < limit and not self._stopped():
+            if any(r.get("engine") not in SIDE_KINDS and r.get("lane") != "tor" for r in self._current_all()):
+                return
+            nap = min(limit - waited, self.rng.uniform(1.0, 4.0))
+            self.sleep_fn(nap * self.profile.realtime_scale)
+            waited += nap
+
     def _side_loop(self, eng_name: str) -> None:
         """One kind of noise on its own schedule, at the same time as everything else."""
         while not self._stopped():
@@ -1778,10 +1795,17 @@ class Runner:
             seconds_left = max(30.0, self._hour_end - self.clock())
             gap = seconds_left / max(1, budget.remaining) * self.rng.uniform(0.4, 1.6)
             self.sleep_fn(min(gap, seconds_left) * self.profile.realtime_scale)
+            if eng_name == "dns":
+                self._wait_for_a_page(min(gap, 120.0))
             if self._stopped() or self.paused:
                 continue
             ident = lane.identity or self._identity_pacer_for(lane)[0]
             target = self._make_target(lane, eng_name, ident)
+            for _ in range(5):                         # a site you really visit: pick another name, as the page lanes do
+                host = self._guard_host(target) if self.guard is not None else None
+                if host is None or not self.guard.blocks(host):
+                    break
+                target = self._make_target(lane, eng_name, ident)
             self._set_current(lane, {"lane": lane.name, "engine": eng_name, "url": _shown(target),
                                      "started": time.time(), "role": target.role})
             try:
@@ -1790,6 +1814,13 @@ class Runner:
                 result = HitResult(None, error=f"{type(exc).__name__}: {exc}")
             finally:
                 self._clear_current(lane)
+            if (result.error or "").startswith("skipped:"):
+                # Held back on purpose, nothing was sent: not a failure of the web lane, and no reason to hurry the next one.
+                if self.clock() - self.__dict__.get("_skip_said", -1e9) > 900:
+                    self.__dict__["_skip_said"] = self.clock()
+                    self._emit("info", lane.name, f"{eng_name}: {result.error}")
+                self.sleep_fn(self.rng.uniform(20.0, 90.0) * self.profile.realtime_scale)
+                continue
             with self._rec_lock:
                 self.bytes_today += int(getattr(result, "bytes", 0) or 0)
                 if result.ok:

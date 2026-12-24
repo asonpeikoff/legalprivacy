@@ -226,7 +226,7 @@ visits (section 3b) are part of the same extension.
 - **How the mix is kept** (`mixturn.MixTurn`): the mix is the odds for what kind of page visit comes **next**. The kind
   drawn is owed a visit and starts as soon as its lane is free; the others go on alongside until a slow lane owes 3, then
   wait for it. A failed visit is still owed. While Tor owes 2 or more, up to 2 extra onion visits run alongside
-  (`scheduler._helper_loop`; not with the real Tor Browser). A lane that gets nothing done for 12 to 20 minutes is left out
+  (`scheduler._helper_loop`; not with the real Tor Browser). A lane that gets nothing done for 4 to 7 minutes is left out
   until it works again. The odds lean (at most half or double) towards a kind that got less than its share in the last
   hour. DNS lookups, installs and files are not part of the mix: they run alongside, in proportion to the web pages.
 - **Hourly amount**: drawn every hour around your level (day/night, busy and quiet spells). At most 60 onion visits are

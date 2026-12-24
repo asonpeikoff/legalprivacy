@@ -65,6 +65,7 @@ class Identity:
     platform: str = "Windows"
     gpc: bool = False         # Sec-GPC opt-in, pinned low-rate like real users
     device: str = ""          # phone model to emulate (mobile identities), e.g. "iPhone 13"
+    own: bool = False         # this is your own browser, not someone else's from the library
 
     @property
     def pace_multiplier(self) -> float:
@@ -129,6 +130,7 @@ def make_identity(rng: random.Random, ident_id: int, wordlist: list[str],
         platform=entry["platform"],
         gpc=rng.random() < 0.06,
         device=entry.get("device", ""),
+        own=bool(entry.get("own")),
     )
 
 

@@ -1554,8 +1554,8 @@ class Controller:
         return {"mode": ident.ua_mode, "rotate_every": ident.rotate_every, "pin": ident.ua_pin,
                 "own_ua": ident.own_ua, "own_share": round(float(ident.ua_own_share) * 100),
                 "library": rows, "running": self.running,
-                "applies_to": "No-browser lane. The real-browser lane always sends its own browser's "
-                              "user agent, and the onion lane always uses Tor Browser's fixed one."}
+                "applies_to": "Every ordinary web visit, with or without a browser. The onion lane always uses "
+                              "Tor Browser's fixed one."}
 
     def ua_save(self, body: dict) -> dict:
         allowed = {k: str(body[k]) for k in ("ua_mode", "rotate_every", "ua_pin", "own_ua") if k in body}
@@ -1585,9 +1585,18 @@ class Controller:
         installed browser; if that isn't possible, say so (noise rotates until it's pasted)."""
         ident = self.profile.identity
         wants_own = ident.ua_mode == "mix" or (ident.ua_mode == "pin" and ident.ua_pin == "own")
-        if not wants_own or ident.own_ua.strip():
+        if not wants_own:
             return
-        res = self.ua_detect() if self.browser_info()["available"] else {"error": "no browser to read it from"}
+        if ident.own_ua.strip():                       # known already: keep up with your browser's updates
+            from .useragents import refreshed_ua
+            exe = self._own_firefox() if "Firefox/" in ident.own_ua else self.browser_info().get("detail", "")
+            fresh = refreshed_ua(ident.own_ua, exe) if exe and Path(exe).is_file() else ident.own_ua
+            if fresh != ident.own_ua:
+                self.apply_config({"identity": {"own_ua": fresh}})
+                self.log.info("app", "Your browser was updated, so the noise now says the new version too.")
+            return
+        res = self.ua_detect() if self._own_firefox() or self.browser_info()["available"] \
+            else {"error": "no browser to read it from"}
         if res.get("ua"):
             self.apply_config({"identity": {"own_ua": res["ua"]}})
             self.log.info("app", "Learned your browser's user agent; noise now looks like your browser.")
@@ -1595,8 +1604,22 @@ class Controller:
             self.log.warn("app", "Couldn't read your browser's user agent (" + res.get("error", "?") + "). "
                                  "Noise rotates browsers until you paste it in Settings → User agent.")
 
+    def _own_firefox(self) -> str:
+        """Your Firefox's program when the noise is set to browse with it and it can be; else ""."""
+        cfg = self.profile.transports["clearnet"]
+        if cfg.browser_engine not in ("mine", "plugin"):
+            return ""
+        from .realfirefox import support
+        ok, exe = support(cfg.firefox_path)
+        return exe if ok else ""
+
     def ua_detect(self) -> dict:
-        from .useragents import detect_own_ua
+        from .useragents import detect_own_ua, firefox_ua
+        exe = self._own_firefox()
+        if exe:                                        # the noise browses with your Firefox, so that is the browser to mirror
+            res = firefox_ua(exe)
+            if res.get("ua"):
+                return res
         return detect_own_ua()
 
     def speed_status(self) -> dict:
