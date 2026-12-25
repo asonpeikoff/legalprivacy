@@ -1417,13 +1417,16 @@ class Runner:
                 got.append(f)
         del got[:-60]
 
-    def _files_target(self) -> Target:
+    def _files_target(self, lane: Lane | None = None) -> Target:
         """A download of a real public file (most often a photo), or now and then an upload of random bytes. Sizes vary a lot.
         Never over Tor: these are ordinary websites, and the Tor lane only visits .onion sites."""
         from . import files as F
         cat = self.__dict__.get("_catalog")
         if cat is None:
             cat = self.__dict__["_catalog"] = F.FileCatalog(self.rng)
+        from .transports import proxy_map
+        px = getattr(lane.transport, "proxy", None) if lane is not None else None
+        cat.headers, cat.proxies = F.file_headers(lane.identity if lane is not None else None), proxy_map(px if isinstance(px, str) else None)
         pick = None if self.rng.random() < F.UPLOAD_SHARE else cat.pick(F.DEFAULT_CAP)
         if pick is None:
             n = F.upload_size(self.rng)
@@ -1460,7 +1463,7 @@ class Runner:
                     return t
             return t
         if eng_name == "files":
-            return self._files_target()
+            return self._files_target(lane)
         if eng_name == "search":
             if lane.follow_next is not None:
                 nxt, lane.follow_next = lane.follow_next, None
@@ -1617,7 +1620,7 @@ class Runner:
         return bool(lg and lg.get("exclusive", True) and lg["mode"] == "away" and now < lg["until"]
                     and now < lg.get("other_at", math.inf))
 
-    # For the default persona, a share of the long sessions (both kinds) are a chat on duck.ai.
+    # For these two personas, a share of the long sessions (both kinds) are a chat on duck.ai.
     DUCK_AI_URL = "https://duck.ai/"
     DUCK_AI_CHANCE = 0.55           # a long session is on duck.ai this often: the chat noise is meant to be a heavy user
 
@@ -1727,7 +1730,7 @@ class Runner:
             return
         r, now, scale = self.rng.random(), self.clock(), self.profile.realtime_scale
         chat = False
-        if r < 0.11 and eng_name == "crawl" and getattr(ex, "persona", "") == "Default mix" \
+        if r < 0.11 and eng_name == "crawl" and getattr(ex, "persona", "") in ("Default", "Renaissance Man") \
                 and self.rng.random() < self.DUCK_AI_CHANCE:
             target = Target(url=self.DUCK_AI_URL, role="linger", note="duck.ai chat")   # the page to come back to
             chat = True

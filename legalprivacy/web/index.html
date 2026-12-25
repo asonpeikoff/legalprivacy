@@ -676,7 +676,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div style="margin-top:10px"><b>Also running in the background</b> <span class="small mute">— these happen at the same time as the activity above and never take a share from it, just like your computer does lookups and installs while you browse.</span></div>
     <div class="row">DNS lookups <select id="sDnsAmt" title="Name lookups that happen alongside everything else"><option value="0">Off</option><option value="1">Fewer</option><option value="2">Normal</option><option value="3">More (recommended)</option><option value="5">Lots</option></select>
       Package installs (pip, npm) <select id="sPkgAmt" title="Real pip and npm downloads in a throwaway folder that is deleted straight after. Sometimes one package, sometimes a whole project's requirements."><option value="0">Off</option><option value="0.04">Rare</option><option value="0.075">Normal</option><option value="0.15">Often</option></select></div>
-    <div class="small mute">Package installs run automatically for the Default mix, Data scientist and Developer personas, one package at a time or a whole requirements file at once, and everything downloaded is deleted straight afterwards.</div>
+    <div class="small mute">Package installs run automatically for the Renaissance Man, Data scientist and Developer personas, one package at a time or a whole requirements file at once, and everything downloaded is deleted straight afterwards.</div>
   </div>
   <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-wave"/></svg>DNS lookups</h3>
     <div class="small mute">In Requests and the App log each lookup shows the site looked up and which resolver answered, e.g. <code>www.reddit.com [via your normal DNS]</code>.</div>
@@ -762,14 +762,14 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="small mute">CrUX is Google's list of the sites real Chrome users load most. Its global list holds too much adult and gambling content to use on its own, so it only decides which of the already-filtered Tranco sites come up more often.</div>
     <div class="row">Daily data cap <input type="number" id="eCap" min="0" step="10" style="width:90px"> MB <span class="small mute">(0 = no cap, recommended unless your data is metered)</span></div>
     <div style="margin-top:10px"><b>Persona</b> <span class="small mute">— who the noise mostly looks like</span></div>
-    <div class="row">Persona <select id="pers"><option value="Default mix" selected>Default mix (default)</option><option value="">Nobody in particular (neutral)</option></select>
+    <div class="row">Persona <select id="pers"><option value="">Nobody in particular (neutral)</option></select>
       <span class="small mute">pick the one closest to you</span></div>
     <div class="row">How closely it's followed <input type="range" id="persShare" min="10" max="95" step="5" style="flex:1;max-width:220px"> <b class="small" id="persShareP"></b>
       <span class="small mute">(80% recommended, default: mostly, not perfectly; the rest is random)</span></div>
     <div class="small mute" id="persMix"></div>
     <div class="row">Cover topics <textarea id="eCover" rows="2" style="flex:1;min-width:220px" placeholder="one per line, for example: knee surgery"></textarea></div>
     <div class="small mute">None by default. Topics you really search for and would rather not stand out, such as a health worry, a legal question or a visa. About 15% of the searches then go to these topics and the ones next to them, written the way real people write such searches, so yours are a few among many. Add two or three ordinary topics next to a sensitive one. Kept only in your settings on this computer; words the noise never searches are skipped, and the log says so.</div>
-    <div class="row">📦 Package installs <select id="ePkg"><option value="auto">Automatic: on for Default mix, Data scientist and Developer (recommended, default)</option><option value="on">On</option><option value="off">Off</option></select></div>
+    <div class="row">📦 Package installs <select id="ePkg"><option value="auto">Automatic: on for Renaissance Man, Data scientist and Developer (recommended, default)</option><option value="on">On</option><option value="off">Off</option></select></div>
     <div class="small mute">Real <code>pip install</code>, <code>pip download</code> and <code>pip uninstall</code> of popular packages (and <code>npm</code>, if you have it), the way someone who codes talks to PyPI and npm. Everything happens in legalPrivacy's own separate environment, never in yours: only ready-built packages, nothing is ever run, and what's installed is removed again. The environment is wiped and rebuilt daily.</div>
     <div style="margin-top:10px"><b>Interests</b> <span class="small mute">— a person has a few steady interests, not random everything. Only used when Persona is “Nobody in particular”: a persona already sets its own themes, and Allowed themes don't change it. “My own corners” are sites and searches from your own life (your sites and repos, Royal Road, PBS NewsHour, Udemy and the like).</span></div>
     <label class="chk"><input type="checkbox" id="iOn"><span><b>Follow a few themes at a time</b> <span class="mute">(off by default) — a share of visits and searches stays on the active themes, which change every so often</span></span></label>
@@ -2120,7 +2120,7 @@ function fillSettings(force){
   if(!S||(dirty.set&&!force))return;const p=S.profile;
   const torOn=!!(p.transports.tor&&p.transports.tor.enabled);
   const ENAME={search:'Searches',crawl:'Following links',dns:'DNS lookups',onion:'🧅 Onion sites',packages:'📦 Package installs'};
-  const exP=p.extras||{},pkgOn=exP.packages==='on'||(exP.packages!=='off'&&['Default mix','Data scientist','Developer'].includes(exP.persona));
+  const exP=p.extras||{},pkgOn=exP.packages==='on'||(exP.packages!=='off'&&['Renaissance Man','Data scientist','Developer'].includes(exP.persona));
   window._engMix=MixBar($('#engines'),Object.entries(p.engines).filter(([n])=>(n!=='onion'||torOn)&&n!=='dns'&&n!=='packages')
     .map(([n,e])=>({key:n,label:ENAME[n]||n,value:e.enabled?e.budget_per_day:0})));
   {const base=Math.max(1,['search','crawl'].reduce((a,n)=>a+((p.engines[n]&&p.engines[n].enabled)?p.engines[n].budget_per_day:0),0));
@@ -2155,8 +2155,8 @@ function fillSettings(force){
     $('#iN').innerHTML=d.themes.map((_,i)=>`<option value="${i+1}">${i+1}</option>`).join('');$('#iN').value=ex.interest_active||3;
     $('#iThemes').innerHTML='Allowed themes: '+d.themes.map(t=>`<label style="margin-right:10px;white-space:nowrap"><input type="checkbox" data-th="${esc(t)}" ${allowed.includes(t)?'checked':''}> ${esc(t)}</label>`).join('');
     $('#iNow').textContent=d.active.length&&!d.persona?('Active right now: '+d.active.join(', ')):'';
-    $('#pers').innerHTML='<option value="">Nobody in particular (neutral)</option>'+Object.keys(d.personas).map(n=>`<option value="${esc(n)}">${esc(n)}${n==='Default mix'?' (default)':''}</option>`).join('');
-    $('#pers').value=ex.persona??'Default mix';$('#pers').dataset.ready='1';
+    $('#pers').innerHTML='<option value="">Nobody in particular (neutral)</option>'+Object.keys(d.personas).map(n=>`<option value="${esc(n)}">${esc(n)}${n==='Default'?' (an ordinary person)':n===d.default?' (used now unless you choose)':''}</option>`).join('');
+    $('#pers').value=ex.persona??d.default;$('#pers').dataset.ready='1';
     const mixTxt=()=>{const m=d.personas[$('#pers').value];$('#persMix').textContent=m?('Mostly: '+Object.entries(m).map(([k,v])=>`${k} ${Math.round(v*100)}%`).join(' · ')+'. A persona takes the place of rotating Interests.'):''};
     mixTxt();$('#pers').addEventListener('change',mixTxt);$('#pers').addEventListener('change',()=>{if(!engTouched)renderEngines({})});
     $('#hNow').textContent=(d.household||[]).length?('Your household right now: '+d.household.join(' · ')):'';

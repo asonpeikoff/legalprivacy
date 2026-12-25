@@ -325,6 +325,9 @@ def _real_visit(provider: str, url: str, state_path: str, proxy: str | None, sto
                 "--no-first-run", "--disable-background-networking"]
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             args.append("--no-sandbox")
+        if proxy:
+            from .browser import NO_WEBRTC_AROUND_PROXY
+            args = args + NO_WEBRTC_AROUND_PROXY
         browser = pw.chromium.launch(executable_path=exe, headless=True, args=args,
                                      proxy={"server": proxy} if proxy else None)
         ctx = browser.new_context(storage_state=state_path, locale="en-US", viewport={"width": 1366, "height": 768})

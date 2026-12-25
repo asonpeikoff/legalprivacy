@@ -435,16 +435,28 @@ class Interests:
         return _pick_query(self.rng, self.rng.choice(self.active()))
 
 
-DEFAULT_PERSONA = "Default mix"
-LEGACY_PERSONA_NAMES = {"Ason": DEFAULT_PERSONA}     # older settings files
+DEFAULT_PERSONA = "Default"                        # an ordinary person
+RENAISSANCE_MAN = "Renaissance Man"                # the default until Dec 2026 ("Ason", then "Default mix")
+# The persona the app starts with. TEMPORARY: Renaissance Man for now, at the owner's request; to make it the ordinary person,
+# set this to DEFAULT_PERSONA (nothing else needs to change). The browser extension already starts with DEFAULT_PERSONA.
+APP_DEFAULT_PERSONA = RENAISSANCE_MAN
+# Older settings files. Nobody chose these: they were simply the default, so they become the present one.
+LEGACY_PERSONA_NAMES = {"Ason": APP_DEFAULT_PERSONA, "Default mix": APP_DEFAULT_PERSONA}
 
 # A persona is who the noise mostly looks like: a fixed mix of themes. It's followed
 # "mostly" (Settings sets how much); the rest of the noise stays varied.
 PERSONAS: dict[str, dict[str, float]] = {
-    "Data scientist": {"Data science": 0.85, "Everyday": 0.15},     # mostly data science, plus everyday life
-    # Default mix (the default, made for the app's author): data science, Objectivism and a regular person's
-    # everyday web, plus randomness (the share the persona does not follow, "How closely it's followed").
+    # The ordinary person: what most people do online. Everyone who never opens Settings shares it, so it must not hold
+    # anything unusual: that would mark them as users of this app. Keep out the themes made from its author's own interests
+    # (Objectivism, My own corners, Bookmarks, Web 2.0, Wikipedia, Authors and readers).
     DEFAULT_PERSONA: {
+        "Everyday": 0.16, "Shopping": 0.11, "News": 0.10, "Streaming & video": 0.10, "Cooking": 0.08, "Movies & TV": 0.08,
+        "Maps & local": 0.08, "Sports": 0.07, "Health info": 0.05, "Travel": 0.05, "Home & DIY": 0.05,
+        "Banking & payments": 0.04, "Personal finance": 0.03},
+    "Data scientist": {"Data science": 0.85, "Everyday": 0.15},     # mostly data science, plus everyday life
+    # Data science, Objectivism and a regular person's everyday web, plus randomness (the share the persona does not follow,
+    # "How closely it's followed"). Made for the app's author.
+    RENAISSANCE_MAN: {
         # data science: 30%
         "Data science": 0.16, "AI tools": 0.08, "Technology": 0.06,
         # Objectivism: 22%
@@ -473,7 +485,8 @@ PERSONAS: dict[str, dict[str, float]] = {
 # evening hour, how strong the day/night swing is and how many visits a sitting usually has from these ranges (never one
 # fixed value: see pacing.ShapingProfile). Hours past 24 are after midnight (25.5 = 1:30 AM).
 PERSONA_RHYTHM: dict[str, dict[str, tuple[float, float]]] = {
-    DEFAULT_PERSONA: {"peak": (20.0, 23.5), "strength": (0.6, 1.0), "sitting": (2.5, 7.0)},   # late evenings, long reads
+    DEFAULT_PERSONA: {"peak": (18.5, 22.5), "strength": (0.6, 1.0), "sitting": (2.0, 5.5)},    # after work
+    RENAISSANCE_MAN: {"peak": (20.0, 23.5), "strength": (0.6, 1.0), "sitting": (2.5, 7.0)},   # late evenings, long reads
     "Data scientist": {"peak": (14.0, 22.0), "strength": (0.4, 0.8), "sitting": (3.0, 8.0)},  # work hours, then evenings
     "Developer": {"peak": (15.0, 23.5), "strength": (0.4, 0.8), "sitting": (3.0, 8.0)},
     "Sports fan": {"peak": (19.0, 22.5), "strength": (0.8, 1.0), "sitting": (2.0, 5.0)},      # game nights

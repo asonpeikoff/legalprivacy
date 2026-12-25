@@ -40,8 +40,9 @@ SEARCH_OPTIONS: dict = {"weights": {}, "typos": False}
 # Settings -> Search engines wins over these. "Nobody in particular" uses the tiers above. Google stays at or below about
 # 60% because it shows robot checks sooner than the others (the hourly cap and cool-downs below catch the rest).
 PERSONA_SEARCH: dict[str, dict[str, float]] = {
-    # the app author's own mix: privacy-minded, DuckDuckGo first (the same as the tiers above)
-    "Default mix": dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS)),
+    "Default": {"Google": 60.0, "Bing": 22.0, "DuckDuckGo": 10.0, "Ecosia": 3.0, "Brave": 3.0, "Startpage": 2.0},
+    # privacy-minded, DuckDuckGo first (the same as the tiers above)
+    "Renaissance Man": dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS)),
     "Data scientist": {"Google": 58.0, "DuckDuckGo": 24.0, "Bing": 6.0, "Brave": 6.0, "Startpage": 2.0, "Ecosia": 1.0,
                        "Qwant": 1.0, "DuckDuckGo Lite": 2.0},
     "Developer": {"Google": 48.0, "DuckDuckGo": 28.0, "Brave": 10.0, "Bing": 5.0, "Startpage": 3.0, "Mojeek": 2.0,

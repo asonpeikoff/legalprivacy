@@ -321,7 +321,11 @@ class UIServer:
                 if not self._host_ok() or not self._auth(q):
                     return self._json({"error": "unauthorized"}, 401)
                 origin = self.headers.get("Origin")
-                if origin and origin not in (f"http://127.0.0.1:{srv.port}", f"http://localhost:{srv.port}"):
+                ours = (f"http://127.0.0.1:{srv.port}", f"http://localhost:{srv.port}")
+                # The paired browser extension has an origin of its own (no website can claim one), and the token was checked
+                # above. It gets its own addresses only, never the settings.
+                ext = u.path.startswith("/api/extension/") and (origin or "").startswith(("chrome-extension://", "moz-extension://"))
+                if origin and origin not in ours and not ext:
                     return self._json({"error": "bad origin"}, 403)
                 try:
                     n = int(self.headers.get("Content-Length") or 0)

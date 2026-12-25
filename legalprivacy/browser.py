@@ -41,6 +41,9 @@ DESKTOP_VIEWPORTS = [((1920, 1080), 30), ((1536, 864), 14), ((1366, 768), 12), (
                      ((1280, 720), 8), ((2560, 1440), 7), ((1600, 900), 6), ((1280, 800), 5)]
 MOBILE_VIEWPORTS = [((390, 844), 3.0, 30), ((412, 915), 2.625, 25), ((393, 873), 2.75, 20), ((360, 800), 3.0, 15)]
 MOBILE_SHARE = 0.25
+# The first is what present Chromium listens to (measured: without it, packets left past the proxy); the second, older ones.
+NO_WEBRTC_AROUND_PROXY = ["--webrtc-ip-handling-policy=disable_non_proxied_udp",
+                          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]
 DOWNLOAD_EXT = (".pdf", ".zip", ".epub", ".csv", ".xlsx", ".docx", ".mp3")
 MAX_DOWNLOAD = 8_000_000
 
@@ -380,6 +383,8 @@ class BrowserTransport(Transport):
                 sb_off.update({"privacy.trackingprotection.cryptomining.enabled": True,
                                "privacy.trackingprotection.fingerprinting.enabled": True,
                                "dom.disable_open_during_load": True})
+                if self.proxy:                         # no WebRTC around the proxy, and never a direct connection instead
+                    sb_off.update({"media.peerconnection.ice.proxy_only": True, "network.proxy.failover_direct": False})
                 self._browser = self._pw.firefox.launch(headless=self.headless, firefox_user_prefs=sb_off,
                                                         proxy={"server": self.proxy} if self.proxy else None)
             except Exception:
@@ -404,6 +409,8 @@ class BrowserTransport(Transport):
             # retried again and again ("returned a 400 during update request"). Harmless, and Google Chrome / Edge / Brave
             # (which have a key) are left alone because their update is what a real browser does.
             args.append("--safebrowsing-disable-auto-update")
+        if self.proxy:                                     # no WebRTC around the proxy: it would show your own address
+            args += NO_WEBRTC_AROUND_PROXY
         if self.offscreen:                                 # a real window, placed where no screen is
             args += ["--window-position=-32000,-32000", "--window-size=1366,850"]
         if getenv("NO_SANDBOX") == "1" or (hasattr(os, "geteuid") and os.geteuid() == 0):

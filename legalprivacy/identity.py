@@ -14,6 +14,7 @@ send it with low probability, pinned per identity.
 
 from __future__ import annotations
 
+import os
 import random
 import re
 from dataclasses import dataclass
@@ -108,6 +109,20 @@ def _query_taste(rng: random.Random, wordlist: list[str], size: int = 12) -> lis
     return rng.sample(pool, min(size, len(pool)))
 
 
+def own_language() -> str:
+    """The Accept-Language this computer's browser most likely sends, from the system's language."""
+    import locale
+    try:
+        name = (locale.getlocale()[0] or "") if locale.getlocale()[0] else (os.environ.get("LANG") or "").split(".")[0]
+    except ValueError:
+        name = ""
+    m = re.fullmatch(r"([a-z]{2,3})_([A-Z]{2})", name)
+    if not m or m.group(1) == "en":
+        return f"en-{m.group(2) if m else 'US'},en;q=0.9"
+    lang, region = m.groups()
+    return f"{lang}-{region},{lang};q=0.9,en-US;q=0.8,en;q=0.7"
+
+
 def make_identity(rng: random.Random, ident_id: int, wordlist: list[str],
                   entry: dict | None = None) -> Identity:
     """Build one pinned identity from the shared RNG.
@@ -118,11 +133,14 @@ def make_identity(rng: random.Random, ident_id: int, wordlist: list[str],
     if entry is None:
         entry = sample_entry(rng)
     persona = entry.get("persona", "own")
+    language = rng.choice(LANGUAGE_POOL)
+    if entry.get("own"):              # your own browser speaks your language: a German one with your user agent is not you
+        language = own_language()
     return Identity(
         id=ident_id,
         persona=persona,
         user_agent=entry["ua"],
-        accept_language=rng.choice(LANGUAGE_POOL),
+        accept_language=language,
         pace=rng.choice(["fast", "normal", "normal", "slow"]),
         query_taste=_query_taste(rng, wordlist),
         chromium=entry["chromium"],

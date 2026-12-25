@@ -456,7 +456,7 @@ All optional:
   site itself. With the second option on (the default), about 85% of DNS noise lookups are followed by such a burst
   (usually 3 or 4 names), using real names only
 - **Your own activity:** by default the noise fills exactly the gap your own traffic leaves, so your total traffic stays steady (timing stays random); or ignore you
-- **Persona:** who the noise mostly looks like (Default mix, Data scientist, Developer, Sports fan, Student, Home
+- **Persona:** who the noise mostly looks like (Default, an ordinary person; Renaissance Man; Data scientist, Developer, Sports fan, Student, Home
   cook and gardener, Traveller, Crypto enthusiast, Job seeker, Gamer, Everyday adult, or neutral), followed mostly but
   not perfectly (80% by default). Searches are mostly real people's searches on the theme; popular sites on the theme
   come up more often

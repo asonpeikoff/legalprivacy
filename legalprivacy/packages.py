@@ -43,7 +43,7 @@ WEB = ["flask", "fastapi", "uvicorn", "jinja2", "requests", "httpx", "sqlalchemy
 STACKS = {"data": DATA_SCIENCE, "web": WEB, "tools": GENERAL}
 NPM = ["lodash", "chalk", "axios", "express", "react", "react-dom", "typescript", "dayjs", "uuid", "commander",
        "dotenv", "zod", "prettier", "vite"]
-TECHY_PERSONAS = ("Default mix", "Data scientist", "Developer")
+TECHY_PERSONAS = ("Renaissance Man", "Data scientist", "Developer")
 NEVER_REMOVE = {"pip", "setuptools", "wheel"}
 
 
@@ -92,7 +92,8 @@ class PackageNoise:
         env.pop("PIP_INDEX_URL", None)
         env.pop("PIP_EXTRA_INDEX_URL", None)
         if self.proxy:
-            env["HTTPS_PROXY"] = env["HTTP_PROXY"] = self.proxy
+            from .transports import proxy_map
+            env["HTTPS_PROXY"] = env["HTTP_PROXY"] = proxy_map(self.proxy)["https"]
         return env
 
     def _vpy(self) -> Path:

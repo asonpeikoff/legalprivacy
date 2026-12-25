@@ -506,7 +506,7 @@ def test_bookmarks_theme_is_public_pages_only_and_the_default_mix_still_sums_to_
     assert "www.parler.com" in sites and max(sites, key=sites.get) == "www.parler.com"     # bookmarked four times
     for s in sites:
         assert not any(w in s.lower() for w in ("login", "signin", "sign-in", "account", "admin", "portal", "console", "drive.google"))
-    mix = PERSONAS["Default mix"]
+    mix = PERSONAS["Renaissance Man"]
     assert "Bookmarks" in mix and abs(sum(mix.values()) - 1.0) < 1e-9
 
 
