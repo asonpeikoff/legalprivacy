@@ -25,7 +25,7 @@ import yaml
 
 from . import __version__
 from . import core_logic as core
-from .config import (ConfigError, Profile, apply_overrides, profile_to_dict, valid_bridge_line)
+from .config import (ConfigError, ExtrasConfig, Profile, apply_overrides, profile_to_dict, valid_bridge_line)
 from .engines import ENGINE_NAMES, PERSONA_SEARCH, SEARCH_WEIGHTS, load_wordlist
 from .dnsplan import DnsPlan
 from .domains import DomainPool
@@ -106,8 +106,9 @@ def move_old_defaults(profile) -> list[str]:
     moved = []
     ex, ident = profile.extras, profile.identity
     if ex.persona == "":                                 # older web pages could save "" before the list loaded
-        ex.persona = "Default mix"
-        moved.append("persona: Default mix")
+        from .interests import APP_DEFAULT_PERSONA
+        ex.persona = APP_DEFAULT_PERSONA
+        moved.append(f"persona: {APP_DEFAULT_PERSONA}")
     if abs(float(ex.persona_share) - 0.9) < 1e-9:
         ex.persona_share = 0.8
         moved.append("persona followed 80% (20% random)")
@@ -323,7 +324,7 @@ class Controller:
             self._apply_pending_v9(keep=True, upgrade=False)   # no update to ask about: the move runs at once
         elif prev:
             self.log.info("app", f"No update: your settings were saved by this copy ({now_build}), so nothing to ask.")
-        if self.profile.extras.persona == "Default mix" and self.app.get("migrated_ason") and not self.first_run:
+        if self.profile.extras.persona == ExtrasConfig().persona and self.app.get("migrated_ason") and not self.first_run:
             self._save()                          # remember that the one-time switch to the new default happened
         if getattr(self, "_moved_defaults", None):
             self._save()
@@ -408,8 +409,12 @@ class Controller:
             raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
             self.profile = apply_overrides(Profile(name="default"), raw)
             self.app |= {k: v for k, v in (raw.get("app") or {}).items() if k in APP_DEFAULTS}
+            saved = ((raw.get("profile") or raw).get("extras") or {}).get("persona")
+            if saved in ("Default mix", "Ason"):
+                self.log.info("app", f"The old default persona is now called Renaissance Man; yours is {self.profile.extras.persona}. "
+                                     "There is also a new one, Default: an ordinary person. Both are in Settings, Persona.")
             if self.profile.extras.persona == "Data scientist" and not self.app.get("migrated_ason"):
-                self.profile.extras.persona = "Default mix"  # the new default persona replaces the old default once
+                self.profile.extras.persona = ExtrasConfig().persona  # the new default persona replaces the old default once
                 self.app["migrated_ason"] = True
             if not self.app.get("migrated_share"):
                 tor = self.profile.transports.get("tor")
@@ -517,6 +522,8 @@ class Controller:
     def _carry_user_data(self, old: Profile, new: Profile) -> None:
         new.mylist.sites, new.mylist.weights = list(old.mylist.sites), dict(old.mylist.weights)
         new.extras.interest_salt = old.extras.interest_salt        # keeps your interest themes yours
+        new.extras.persona, new.extras.persona_share = old.extras.persona, old.extras.persona_share   # who the noise is: it must
+        # not turn into somebody else overnight because the app was updated
         new.relay.nickname = old.relay.nickname                     # the relay keeps its public name
         new.transports["tor"].bridges = list(old.transports["tor"].bridges)   # private bridge lines are hard to get again
 
@@ -1083,7 +1090,7 @@ class Controller:
                           random_share=ml.random_share, my_weights=ml.weights)
         pool.interests, pool.interest_share = self._interests(), self._interest_share()
         pool.site_list = self.profile.extras.site_list
-        pool.avoid_entertainment = self.profile.extras.persona == "Default mix"
+        pool.avoid_entertainment = self.profile.extras.persona == "Renaissance Man"
         return pool
 
     def interests_state(self) -> dict:
@@ -1098,7 +1105,7 @@ class Controller:
                            mobile_share=self.profile.traffic.mobile_share, device=self.profile.traffic.device).describe()
         from .interests import PERSONAS
         return {"themes": list(CATEGORIES), "active": it.active() if it else [], "household": hh,
-                "personas": {k: v for k, v in PERSONAS.items()}, "persona": ex.persona}
+                "personas": {k: v for k, v in PERSONAS.items()}, "persona": ex.persona, "default": ExtrasConfig().persona}
 
     def estimate(self) -> dict:
         """Rough data use before running (idea from NoisyCompany): per day and per month."""
@@ -1398,10 +1405,11 @@ class Controller:
 
         def noise() -> None:
             import requests
+            from .transports import proxy_map
             site = random.choice(pool)
             p = self._scrape.proxy if getattr(self, "_scrape", None) is not None and proxy else proxy   # the one in use now
             requests.get(f"https://{site}/", timeout=10, headers={"User-Agent": USER_AGENT},
-                         proxies={"http": p, "https": p} if p else None).close()
+                         proxies=proxy_map(p)).close()
         try:
             self._scrape = ScrapeJob(
                 url, out, kinds=kinds, depth=int(body.get("depth", 1)), max_pages=int(body.get("max_pages", 20)),

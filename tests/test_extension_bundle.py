@@ -34,7 +34,7 @@ def test_each_store_package_asks_only_for_what_its_browser_uses(tmp_path, monkey
     assert ext == bed.EXT
     m = {p.stem.split("-")[1]: json.loads(zipfile.ZipFile(p).read("manifest.json")) for p in bed.pack()}
     assert len(m["chromium"]["description"]) <= 132                                # the Chrome Web Store refuses more
-    assert m["chromium"]["permissions"] == ["storage", "alarms", "tabs", "history"]
+    assert m["chromium"]["permissions"] == ["storage", "alarms", "declarativeNetRequestWithHostAccess", "tabs", "history"]
     assert "<all_urls>" not in json.dumps(m["chromium"]) and "browser_specific_settings" not in m["chromium"]
     assert m["firefox"]["optional_host_permissions"] == ["<all_urls>"]           # asked for only when you switch visits on
     assert m["firefox"]["browser_specific_settings"]["gecko"]["data_collection_permissions"] == {"required": ["none"]}

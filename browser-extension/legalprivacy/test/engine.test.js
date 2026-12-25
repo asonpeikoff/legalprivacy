@@ -12,7 +12,7 @@ require(path.join(EXT, "data.js"));
 const D = globalThis.LP_DATA;
 const E = require(path.join(EXT, "lib", "engine.js"));
 
-const cfg = (o) => Object.assign({ persona: "Default mix", personaShare: 0.8, level: 4, coverTopics: [] }, o);
+const cfg = (o) => Object.assign({ persona: "Default", personaShare: 0.8, level: 4, coverTopics: [] }, o);
 
 test("decoys follow the persona's themes and stay clear of unsafe words", () => {
   const rng = E.makeRng(1), st = E.newState(), seen = [];

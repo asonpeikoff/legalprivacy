@@ -26,7 +26,16 @@ IA_SEARCH = "https://archive.org/advancedsearch.php"
 IA_META = "https://archive.org/metadata/{id}"
 IA_FILE = "https://archive.org/download/{id}/{name}"
 UP_URL = "https://speed.cloudflare.com/__up"
-USER_AGENT = "legalPrivacy file noise (+https://github.com/asonpeikoff/legalprivacy)"
+
+
+def file_headers(identity=None) -> dict:
+    """What a file transfer says it is: the browser of the made-up person doing it. (It used to say "legalPrivacy file noise",
+    with the project's address: noise that introduces itself as noise.)"""
+    if identity is None or not getattr(identity, "user_agent", ""):
+        from .useragents import _this_os, build_pool
+        ua = next(e["ua"] for e in build_pool()["desktop-firefox"] if e["platform"] == _this_os())
+        return {"User-Agent": ua, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.5"}
+    return {"User-Agent": identity.user_agent, "Accept": "*/*", "Accept-Language": identity.accept_language}
 
 # kind -> (collection, formats we take, relative weight)
 KINDS: dict[str, tuple[str, tuple[str, ...], int]] = {
@@ -48,9 +57,10 @@ class Pick:
     name: str
 
 
-def _get_json(url: str, params: dict | None = None, timeout: float = 20.0) -> dict:
+def _get_json(url: str, params: dict | None = None, timeout: float = 20.0, headers: dict | None = None,
+              proxies: dict | None = None) -> dict:
     import requests
-    r = requests.get(url, params=params, timeout=timeout, headers={"User-Agent": USER_AGENT})
+    r = requests.get(url, params=params, timeout=timeout, headers=headers or file_headers(), proxies=proxies)
     r.raise_for_status()
     return r.json()
 
@@ -61,9 +71,12 @@ def wanted_size(rng: random.Random, cap: int) -> int:
 
 
 class FileCatalog:
-    def __init__(self, rng: random.Random | None = None, get_json: Callable[..., dict] = _get_json):
+    def __init__(self, rng: random.Random | None = None, get_json: Callable[..., dict] | None = None):
         self.rng = rng or random.Random()
-        self.get_json = get_json
+        self.headers: dict | None = None          # the made-up person looking for a file, and the way out: set before pick()
+        self.proxies: dict | None = None
+        self.get_json = get_json or (lambda url, params=None, timeout=20.0:
+                                     _get_json(url, params, timeout, self.headers, self.proxies))
         self.pools: dict[str, list[str]] = {}
 
     def _refill(self, kind: str) -> None:
@@ -117,7 +130,7 @@ def transfer(target: Target, proxies: dict | None, headers: dict | None, timeout
             cap = target.size or DEFAULT_CAP
             got = 0
             with requests.get(target.url, stream=True, timeout=timeout or max(target.timeout, 30.0), proxies=proxies,
-                              headers=headers or {"User-Agent": USER_AGENT}, allow_redirects=True) as r:
+                              headers=headers or file_headers(), allow_redirects=True) as r:
                 for chunk in r.iter_content(65536):
                     got += len(chunk)
                     if got >= cap:
@@ -130,7 +143,7 @@ def transfer(target: Target, proxies: dict | None, headers: dict | None, timeout
             n = target.size or 100_000
 
             r = requests.post(target.url, data=os.urandom(n), timeout=timeout or max(target.timeout, 30.0), proxies=proxies,
-                              headers={"User-Agent": USER_AGENT, "Content-Type": "application/octet-stream"})
+                              headers={**(headers or file_headers()), "Content-Type": "application/octet-stream"})
             res = HitResult(r.status_code, "")
             res.bytes = n
             res.detail = f"uploaded {human(n)} in {time.time() - t0:.1f} s"

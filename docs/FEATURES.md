@@ -8,7 +8,7 @@ checked against the source.
 
 | Kind of noise | Engine | Route | Default |
 |---|---|---|---|
-| Web searches on real engines, chosen by the persona (Default mix: DuckDuckGo ~70%, Google 12%; others Google-led with Bing, DuckDuckGo, Brave, Ecosia...) | `search` | clearnet | **on** |
+| Web searches on real engines, chosen by the persona (Google-led with Bing, DuckDuckGo, Brave, Ecosia...; Renaissance Man: DuckDuckGo ~70%, Google 12%) | `search` | clearnet | **on** |
 | Visits to websites, following links like a reader | `crawl` | clearnet | **on** |
 | DNS lookups, with the burst of lookups a page load makes | `dns` | clearnet (own resolvers) | **on** |
 | Package installs (pip, npm), removed again | `packages` | clearnet | **auto** (techy personas) |
@@ -190,13 +190,14 @@ visits (section 3b) are part of the same extension.
   or keyed APIs. Link-following (`engines._looks_like_page`, also used for the second-tab glance) skips any page whose
   path has a money step in it (buy, sell, send, swap, trade, wallet, deposit, withdraw, transfer, pay, KYC, verify,
   connect, apply, invest, stake), as well as sign-in, account, cart and checkout pages.
-- **Personas** (`interests.PERSONAS`): Default mix (data science 30%, Objectivism 22%, a regular person's web 48%,
-  which now includes about 5% crypto and a little streaming and local search), Data scientist, Developer, Sports fan,
+- **Personas** (`interests.PERSONAS`): **Default** (an ordinary person: everyday sites, shopping, news, streaming,
+  cooking, films, local search, sport and so on), **Renaissance Man** (the default until Dec 2026: data science 30%,
+  Objectivism 22%, a regular person's web 48%), Data scientist, Developer, Sports fan,
   Student, Home cook and gardener, Traveller, **Crypto enthusiast** (about 55% crypto, plus finance, tech and news;
   online late, with a flatter day since markets never close), **Job seeker** (job boards, local search, banking;
   daytime), **Gamer** (games, streaming; late evenings) and **Everyday adult** (errands, local search, banking, health
   info, streaming, shopping, news, cooking).
-- **The persona picks the search engines** (`engines.PERSONA_SEARCH`): Default mix is DuckDuckGo-first (about 70%,
+- **The persona picks the search engines** (`engines.PERSONA_SEARCH`): Renaissance Man is DuckDuckGo-first (about 70%,
   Google 12%); the other personas are Google-led the way most people are (Google at most 60%, since it shows robot
   checks soonest), with Bing strong for the Home cook and Sports fan, Ecosia for the Student, Brave and DuckDuckGo for
   the Developer. Settings -> Search engines still wins; both UIs show the persona's mix as the default.

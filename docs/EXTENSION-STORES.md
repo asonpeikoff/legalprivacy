@@ -49,6 +49,7 @@ Works alone or with the legalPrivacy app.
 | `storage` | Your settings; the list of recent decoys, gone when the browser closes |
 | `alarms` | When the next few searches happen |
 | `tabs` | Opens a decoy in a background tab and closes it, if you choose tabs instead of quiet searches |
+| `declarativeNetRequestWithHostAccess` | Gives the decoy searches the headers of an ordinary search page, so they can't be sorted out at a glance. Only this extension's own requests to the search engines; never your pages |
 | `history` | Takes the decoy's own address out of your history. It never reads history |
 | Search engine sites | Sends the decoy searches there |
 | `127.0.0.1`, `localhost` | Pairs with the desktop app on the same computer, if you use it |

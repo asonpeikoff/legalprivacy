@@ -11,6 +11,7 @@ import asyncio
 import binascii
 import os
 import random
+import re
 import socket
 import threading
 import time
@@ -289,11 +290,21 @@ def _fragmented_get(sess, url: str, headers: dict, proxies, timeout: float, chun
         raise NotImplementedError
 
 
+def proxy_map(proxy: str | None) -> dict | None:
+    """The proxy as requests and curl want it. With a plain socks5:// they look every name up on this computer first, so your
+    normal DNS sees each site you meant to reach through the proxy; the "h" leaves the lookup to the proxy."""
+    if not proxy:
+        return None
+    p = re.sub(r"^socks5://", "socks5h://", proxy.strip(), flags=re.I)
+    p = re.sub(r"^socks4://", "socks4a://", p, flags=re.I)
+    return {"http": p, "https": p}
+
+
 def test_proxy(proxy_url: str, test_url: str = "http://1.1.1.1", timeout: float = 2.5) -> float | None:
     """Test a proxy for connectivity and latency in milliseconds; returns None if bad/slow."""
     try:
         t0 = time.time()
-        proxies = {"http": proxy_url, "https": proxy_url}
+        proxies = proxy_map(proxy_url)
         resp = requests.head(test_url, proxies=proxies, timeout=timeout, allow_redirects=False)
         latency = (time.time() - t0) * 1000.0
         return latency if resp.status_code < 500 else None
@@ -347,10 +358,10 @@ class ClearnetTransport(Transport):
 
     def hit(self, identity: Identity, target: Target) -> HitResult:
         from .identity import navigation_headers, subresource_headers
-        proxies = {"http": self.proxy, "https": self.proxy} if self.proxy else None
+        proxies = proxy_map(self.proxy)
         if target.kind in ("download", "upload"):
-            from .files import transfer
-            return transfer(target, proxies, None)
+            from .files import file_headers, transfer
+            return transfer(target, proxies, file_headers(identity))
         headers = navigation_headers(identity, target.url, target.referer)
         try:
             # A fresh session with none of requests' own default headers, so the request carries exactly the
@@ -569,10 +580,10 @@ class CurlCffiTransport(Transport):
         self.burst_parallel = profile.burst_parallel
 
     def hit(self, identity: Identity, target: Target) -> HitResult:
-        proxies = {"http": self.proxy, "https": self.proxy} if self.proxy else None
+        proxies = proxy_map(self.proxy)
         if target.kind in ("download", "upload"):
-            from .files import transfer
-            return transfer(target, proxies, None)
+            from .files import file_headers, transfer
+            return transfer(target, proxies, file_headers(identity))
         try:
             return asyncio.run(self._hit_async(identity, target, proxies))
         except RuntimeError:

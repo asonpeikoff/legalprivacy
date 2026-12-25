@@ -21,12 +21,14 @@ from __future__ import annotations
 import configparser
 import os
 import random
+import re
 import shutil
 import sqlite3
 import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 from collections import deque
 from pathlib import Path
 from typing import Callable
@@ -38,8 +40,9 @@ from .transports import ClearnetTransport, HitResult, Target
 COPY_FILES = ("prefs.js", "user.js", "handlers.json", "containers.json", "search.json.mozlz4", "extensions.json",
               "extension-settings.json", "extension-preferences.json", "xulstore.json", "compatibility.ini")
 COPY_DIRS = ("extensions", "browser-extension-data", "chrome")
+# (The last one is legalPrivacy's own extension: in the noise browser it would start making searches of its own.)
 NEVER = ("cookies.sqlite", "logins.json", "logins-backup.json", "key4.db", "cert9.db", "formhistory.sqlite",
-         "sessionstore.jsonlz4", "sessionstore-backups", "storage", "cache2", "saved-telemetry-pings")
+         "sessionstore.jsonlz4", "sessionstore-backups", "storage", "cache2", "saved-telemetry-pings", "legalprivacy@peikoff.net*")
 
 
 def find_firefox(override: str = "") -> tuple[str | None, str]:
@@ -109,6 +112,44 @@ def default_profile() -> Path | None:
             if size > best_size:
                 best, best_size = places.parent, size
     return best
+
+
+def proxy_prefs(proxy: str | None) -> dict:
+    """Firefox settings that send everything through `proxy`. Raises when Firefox can't be told how: then the app's own browser
+    is used. It used to set only "use a proxy", never which, and Firefox went straight out from your own address."""
+    if not proxy:
+        return {}
+    u = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
+    scheme = u.scheme.lower()
+    if not u.hostname or not u.port:
+        raise RuntimeError("the proxy needs an address and a port")
+    if u.username:
+        raise RuntimeError("Firefox can't be given a proxy with a user name and password")
+    # never fall back to a direct connection, and no WebRTC around the proxy
+    out = {"network.proxy.type": 1, "network.proxy.failover_direct": False, "network.proxy.no_proxies_on": "",
+           "media.peerconnection.ice.proxy_only": True}
+    if scheme in ("http", "https"):
+        for kind in ("http", "ssl"):
+            out |= {f"network.proxy.{kind}": u.hostname, f"network.proxy.{kind}_port": u.port}
+    elif scheme.startswith("socks"):
+        out |= {"network.proxy.socks": u.hostname, "network.proxy.socks_port": u.port,
+                "network.proxy.socks_version": 4 if scheme.startswith("socks4") else 5, "network.proxy.socks_remote_dns": True}
+    else:
+        raise RuntimeError(f"Firefox can't use a {scheme} proxy")
+    return out
+
+
+def clear_old_copies() -> None:
+    """Delete private profile copies left behind by a run that was killed: they hold your bookmarks and settings."""
+    import psutil
+    for d in Path(tempfile.gettempdir()).glob("lp-firefox-*"):
+        try:
+            m = re.fullmatch(r"lp-firefox-(\d+)-.*", d.name)
+            left = not psutil.pid_exists(int(m.group(1))) if m else time.time() - d.stat().st_mtime > 2 * 86400
+            if left and d.is_dir() and not d.is_symlink():
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            continue
 
 
 def _copy_bookmarks(src: Path, dst: Path) -> None:
@@ -260,7 +301,8 @@ class RealFirefoxTransport:
     def _ensure(self) -> None:
         if self._driver is not None:
             return
-        self._copy = Path(tempfile.mkdtemp(prefix="lp-firefox-"))
+        clear_old_copies()
+        self._copy = Path(tempfile.mkdtemp(prefix=f"lp-firefox-{os.getpid()}-"))
         done = copy_profile(self.profile_src, self._copy)
         if self._factory is not None:
             self._driver = self._factory(self._copy)
@@ -275,8 +317,8 @@ class RealFirefoxTransport:
             if self.headless:
                 opts.add_argument("-headless")
             opts.profile = webdriver.FirefoxProfile(str(self._copy))
-            if self.proxy:
-                opts.set_preference("network.proxy.type", 1)
+            for k, v in proxy_prefs(self.proxy).items():
+                opts.set_preference(k, v)
             self._driver = webdriver.Firefox(options=opts)
             try:
                 self._hide_driving(self._driver)

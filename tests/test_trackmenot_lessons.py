@@ -44,7 +44,7 @@ def test_every_persona_has_its_own_engine_mix_and_your_own_choice_still_wins():
     for name, mix in PERSONA_SEARCH.items():
         assert set(mix) <= set(ENGINE_NAMES) and sum(mix.values()) > 0, name
         assert mix.get("Google", 0) <= 60, f"{name}: Google shows robot checks sooner, keep it at 60% or less"
-    assert PERSONA_SEARCH["Default mix"]["DuckDuckGo"] > PERSONA_SEARCH["Default mix"]["Google"]   # the author's own
+    assert PERSONA_SEARCH["Renaissance Man"]["DuckDuckGo"] > PERSONA_SEARCH["Renaissance Man"]["Google"]   # the author's own
     assert PERSONA_SEARCH["Home cook and gardener"]["Bing"] > PERSONA_SEARCH["Developer"]["Bing"]
     try:
         engines.configure_search({}, False, "Sports fan")
@@ -95,7 +95,7 @@ def test_a_run_of_related_searches_stays_on_one_engine():
 
 def test_now_and_then_the_same_search_is_tried_on_another_engine():
     _fresh()
-    engines.configure_search({}, False, "Default mix")
+    engines.configure_search({}, False, "Renaissance Man")
     old = engines.RECHECK_CHANCE
     engines.RECHECK_CHANCE = 1.0
     try:

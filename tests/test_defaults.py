@@ -93,14 +93,13 @@ def test_firefox_leads_when_the_engine_is_there_and_nobody_claims_it_when_it_is_
         U.set_firefox_engine(None)
 
 
-def test_ason_persona_is_the_default_and_spreads_over_many_sites():
+def test_renaissance_man_spreads_over_many_sites():
     import random as _r
     from collections import Counter
-    from legalprivacy.config import Profile
     from legalprivacy.interests import CATEGORIES, PERSONAS, Persona
-    assert Profile(name="d").extras.persona == "Default mix" and abs(sum(PERSONAS["Default mix"].values()) - 1) < 1e-9
-    assert set(PERSONAS["Default mix"]) <= set(CATEGORIES)
-    p = Persona(_r.Random(3), "Default mix")
+    assert abs(sum(PERSONAS["Renaissance Man"].values()) - 1) < 1e-9
+    assert set(PERSONAS["Renaissance Man"]) <= set(CATEGORIES)
+    p = Persona(_r.Random(3), "Renaissance Man")
     c = Counter(p.site() for _ in range(4000))
     assert len(c) > 300                                           # many different sites ...
     assert c.most_common(1)[0][1] < 0.03 * 4000                   # ... and no single one dominates
@@ -111,7 +110,7 @@ def test_ason_persona_is_the_default_and_spreads_over_many_sites():
     assert not any("prometheusfdn" in s or "meetup" in s for s in objectivist)
 
 
-def test_old_default_persona_is_switched_to_ason_once(tmp_path, monkeypatch):
+def test_old_default_persona_is_switched_to_the_default_once(tmp_path, monkeypatch):
     monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
     cfg = tmp_path / "config.yaml"
     c = Controller(str(cfg))
@@ -119,7 +118,7 @@ def test_old_default_persona_is_switched_to_ason_once(tmp_path, monkeypatch):
     c.app["migrated_ason"] = False
     c._save()
     c2 = Controller(str(cfg))
-    assert c2.profile.extras.persona == "Default mix"
+    assert c2.profile.extras.persona == Profile(name="d").extras.persona
     c2.apply_config({"extras": {"persona": "Data scientist"}})          # a later, deliberate choice is kept
     assert Controller(str(cfg)).profile.extras.persona == "Data scientist"
 
@@ -179,12 +178,12 @@ def test_old_defaults_move_to_the_new_ones_once():
         "identity": {"ua_mode": "pin", "ua_pin": "own"}, "traffic": {"mobile_share": 0.55},
         "engines": {"search": {"budget_per_day": 120}, "crawl": {"budget_per_day": 40}, "dns": {"budget_per_day": 200}}})
     moved = move_old_defaults(p)
-    assert p.extras.persona == "Default mix" and p.extras.persona_share == 0.8
+    assert p.extras.persona == Profile(name="d").extras.persona and p.extras.persona_share == 0.8
     assert {"Objectivism", "Authors and readers", "Web 2.0"} <= set(p.extras.interest_list)
     assert p.transports["clearnet"].browser_engine == "mine"
     assert p.identity.ua_mode == "mix" and p.identity.ua_own_share == 0.85
     assert p.engines["dns"].budget_per_day == 480 and p.traffic.mobile_share == 0.10 and len(moved) == 7
-    assert apply_overrides(Profile(name="x"), {"extras": {"persona": "Ason"}}).extras.persona == "Default mix"
+    assert apply_overrides(Profile(name="x"), {"extras": {"persona": "Ason"}}).extras.persona == Profile(name="d").extras.persona
 
 
 def test_background_amounts_sit_outside_the_activity_mix():
@@ -237,3 +236,37 @@ def test_the_start_script_stops_a_running_copy_before_starting_a_fresh_one():
     fg = sh.split("--foreground)", 1)[1].split(";;", 1)[0]
     assert fg.index("stop_running") < fg.index("exec ")
     assert "killall -9 legalprivacy" in sh.split("stop_running() {", 1)[1].split("\n}", 1)[0]
+
+
+def test_the_default_persona_is_an_ordinary_person_with_nothing_of_the_authors():
+    import json
+    import random as _r
+    import re
+    from legalprivacy.interests import CATEGORIES, DEFAULT_PERSONA, PERSONAS, Persona
+    assert DEFAULT_PERSONA == "Default"
+    mix = PERSONAS["Default"]
+    assert abs(sum(mix.values()) - 1) < 1e-9 and max(mix.values()) < 0.2
+    assert not set(mix) & {"Objectivism", "My own corners", "Bookmarks", "Web 2.0", "Wikipedia", "Authors and readers"}
+    everything = json.dumps([CATEGORIES[t] for t in mix], default=list).lower()
+    assert not re.search(r"objectivis|ayn.?rand|peikoff|posocap|ason\.pw", everything)
+    p = Persona(_r.Random(3), "Default")
+    from collections import Counter
+    c = Counter(p.site() for _ in range(4000))
+    assert len(c) > 100 and c.most_common(1)[0][1] < 0.05 * 4000
+
+
+def test_an_old_default_becomes_the_new_one_and_a_chosen_persona_survives_an_update(tmp_path, monkeypatch):
+    import yaml
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    cfg = tmp_path / "config.yaml"
+    Controller(str(cfg))._save()
+    raw = yaml.safe_load(cfg.read_text())
+    raw["profile"]["extras"]["persona"] = "Default mix"
+    cfg.write_text(yaml.safe_dump(raw))
+    c = Controller(str(cfg))
+    assert c.profile.extras.persona == Profile(name="d").extras.persona
+    assert any("Renaissance Man" in json_line for json_line in map(str, c.log.since(0)))
+    c.apply_config({"extras": {"persona": "Student", "persona_share": 0.6}})
+    c.upgrade_pending = {"from": "old", "to": "new"}                       # an update, and nobody answers its question
+    c.resolve_upgrade(keep=False)
+    assert (c.profile.extras.persona, c.profile.extras.persona_share) == ("Student", 0.6)

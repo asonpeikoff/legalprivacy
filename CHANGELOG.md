@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **The default persona has a new name, and there is an ordinary one.** "Default mix" is now called Renaissance Man; the app
+  still starts with it for now. The new persona, Default, is an ordinary person (everyday sites, shopping, news, streaming,
+  cooking, sport) with nothing unusual in it; the browser extension starts with that one. Your persona now survives an
+  update that resets the other settings.
+- **The browser extension can really be paired with the app.** The app turned away every request from it ("bad origin"), in
+  Firefox and in Chromium, so pairing never worked outside the tests.
+- **The extension's quiet searches look like searches.** They were marked as background requests, which a search engine could
+  tell from a search you type at a glance.
+- **A proxy is now used by every browser, for everything.** Your own Firefox was told to use a proxy but never which one, and
+  went out from your own address. With a `socks5://` proxy the plain lane looked names up on your own DNS first. In the app's
+  Chromium, WebRTC could show a site your address past the proxy. All three are closed, and tested with real browsers.
+- **File transfers no longer introduce themselves.** Every download and upload said "legalPrivacy file noise" with this
+  project's address. They now carry the made-up person's browser, and go through the proxy.
+- **Your own browser speaks your language.** Visits with your user agent asked for pages in Spanish, French or German more than
+  half the time. Now they use this computer's language.
+- **Nothing left behind.** If the app was killed, a private copy of your Firefox profile (bookmarks, settings) stayed in the
+  temporary folder; such copies are deleted at the next start. That copy no longer carries legalPrivacy's own extension, which
+  would have made searches of its own there.
 - **The browser extension is ready to go to the stores.** The Chrome package no longer asks for access to every site, which only
   the Firefox one uses, and the Firefox one has the data statement Mozilla now requires (Firefox 140 or newer). The pop-up names
   the persona from the start. Listing text, permission reasons, privacy policy and steps are in `docs/EXTENSION-STORES.md`.

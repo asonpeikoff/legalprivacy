@@ -272,7 +272,8 @@ class ScrapeJob:
 
     def _one_get(self, url: str, stream_to: Path | None = None, limit: int = 0):
         import requests
-        proxies = {"http": self.proxy, "https": self.proxy} if self.proxy else None
+        from .transports import proxy_map
+        proxies = proxy_map(self.proxy)
         r = requests.get(url, headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"}, timeout=25,
                          proxies=proxies, stream=True, allow_redirects=True)
         try:

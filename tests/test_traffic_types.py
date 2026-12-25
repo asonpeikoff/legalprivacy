@@ -82,12 +82,12 @@ def test_the_crypto_persona_mostly_reads_crypto_sites():
     assert 0.45 < share < 0.65
 
 
-def test_the_default_mix_now_includes_a_little_crypto_streaming_and_local_browsing():
-    mix = PERSONAS["Default mix"]
+def test_renaissance_man_includes_a_little_crypto_streaming_and_local_browsing():
+    mix = PERSONAS["Renaissance Man"]
     assert abs(sum(mix.values()) - 1) < 1e-9
     assert 0.03 <= mix["Cryptocurrency"] <= 0.08 and mix["Streaming & video"] > 0 and mix["Maps & local"] > 0
     assert abs(mix["Objectivism"] - 0.22) < 1e-9                       # the main parts are unchanged
     assert abs(mix["Data science"] + mix["AI tools"] + mix["Technology"] - 0.30) < 1e-9
-    p = Persona(random.Random(9), "Default mix")
+    p = Persona(random.Random(9), "Renaissance Man")
     c = Counter(p.site() for _ in range(4000))
     assert sum(n for s, n in c.items() if s in CATEGORIES["Cryptocurrency"]["sites"]) > 0

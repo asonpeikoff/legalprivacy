@@ -365,10 +365,10 @@ def test_during_a_long_session_visits_to_other_sites_of_that_kind_are_rare():
     assert abs(share - 0.15) < 0.03 and abs(-600 / math.log(1 - 0.15) / 60 - 61.6) < 0.5
 
 
-def test_ason_long_sessions_sometimes_are_a_duck_ai_chat():
+def test_default_long_sessions_sometimes_are_a_duck_ai_chat():
     from legalprivacy.transports import Target
     p = Profile(name="t")
-    assert p.extras.persona == "Default mix"
+    assert p.extras.persona in ("Default", "Renaissance Man")
     r = _app_runner(p, lambda: 0.0)
     r.rng = random.Random(11)                                     # seeded: the long sessions are drawn at random
     lane = r.lanes[0]
@@ -386,7 +386,7 @@ def test_ason_long_sessions_sometimes_are_a_duck_ai_chat():
         assert not lane.linger or lane.linger["url"] != "https://duck.ai/"
 
 
-def test_default_persona_skips_celebrity_sites_in_the_popular_draw():
+def test_renaissance_man_skips_celebrity_sites_in_the_popular_draw():
     import random
     from legalprivacy.domains import DomainPool, is_entertainment_news
     assert is_entertainment_news("www.people.com") and not is_entertainment_news("wikipedia.org")

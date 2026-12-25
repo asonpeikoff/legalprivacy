@@ -299,7 +299,7 @@ class ExtrasConfig:
     busy_kbps: int = 400          # unused (the old "Pause while I'm busy"); kept so old settings load
     metrics: bool = False         # Prometheus metrics at /metrics (needs the dashboard token)
     site_list: str = "both"       # both = Tranco re-ranked by Chrome's real browsing (CrUX), default | tranco
-    persona: str = "Default mix"  # who the noise mostly looks like ("" = nobody in particular)
+    persona: str = field(default_factory=lambda: _default_persona())   # who the noise mostly looks like ("" = nobody in particular)
     persona_share: float = 0.8    # how closely the persona is followed (share of visits and searches); the rest is random
     packages: str = "auto"        # real pip/npm installs (removed again): auto (techy personas) | on | off
     household: bool = False       # noise from a virtual household of several people
@@ -682,6 +682,11 @@ def apply_overrides(profile: Profile, raw: dict[str, Any]) -> Profile:
     if profile.realtime_scale <= 0:
         raise ConfigError("realtime_scale must be > 0")
     return profile
+
+
+def _default_persona() -> str:
+    from .interests import APP_DEFAULT_PERSONA
+    return APP_DEFAULT_PERSONA
 
 
 def _persona_name(x) -> str:

@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
   "name": "legalPrivacy",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Decoy searches for a made-up person, so your real searches are a few among many. Works alone or with the legalPrivacy app.",
   "background": {
     "scripts": ["lib/compat.js", "data.js", "lib/engine.js", "background.js"],
     "service_worker": "sw.js"
   },
-  "permissions": ["storage", "alarms", "tabs", "history", "scripting", "contextualIdentities"],
+  "permissions": ["storage", "alarms", "declarativeNetRequestWithHostAccess", "tabs", "history", "scripting", "contextualIdentities"],
   "host_permissions": [
     "https://www.google.com/*",
     "https://duckduckgo.com/*",

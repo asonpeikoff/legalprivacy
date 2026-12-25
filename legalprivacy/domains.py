@@ -32,7 +32,7 @@ _NOT_A_SITE = ("domaincontrol", "appsflyer", "relay", "update", "sdk", "api", "a
                "gov.", "mux.com", "eeroup", "cloudapp")
 
 
-# Celebrity, gossip and tabloid sites: the default (Ason) persona does not browse these, so the generic
+# Celebrity, gossip and tabloid sites: the Renaissance Man persona does not browse these, so the generic
 # "popular sites" draw skips them. Matched on the site name with "www." and a leading "m." removed.
 _ENTERTAINMENT_NEWS = frozenset({
     "people.com", "ew.com", "tmz.com", "usmagazine.com", "eonline.com", "pagesix.com", "dailymail.co.uk",

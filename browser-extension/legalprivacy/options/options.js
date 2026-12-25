@@ -25,7 +25,7 @@ async function load() {
   const s = await B.storage.local.get(DEFAULTS);
   for (const name of Object.keys(LP_DATA.personas)) {
     const o = document.createElement("option");
-    o.value = name; o.textContent = name + (name === LP_DATA.defaultPersona ? " (default)" : "");
+    o.value = name; o.textContent = name + (name === LP_DATA.defaultPersona ? " (an ordinary person)" : "");
     $("persona").append(o);
   }
   $("persona").value = s.persona in LP_DATA.personas ? s.persona : LP_DATA.defaultPersona;

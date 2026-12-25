@@ -110,11 +110,35 @@ function waitForLoad(tabId, ms) {
   });
 }
 
+/* A quiet search is a background request, and browsers mark those: "Accept: any", "Sec-Fetch-Mode: cors". A search you type is
+ * marked as opening a page, so an engine could sort the decoys out at a glance. This gives this extension's own requests to the
+ * search engines (never a tab's) the marks of a page being opened. */
+let dressed = null;
+function dressQuietSearches() {
+  return dressed ||= (async () => {
+    const set = (header, value) => ({ header, operation: "set", value });
+    const accept = globalThis.LP_IS_FIREFOX ? "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      : "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7";
+    const ua = globalThis.navigator && navigator.userAgentData;      // Chromium names itself on pages, but not in background requests
+    const hints = ua ? [set("Sec-CH-UA", ua.brands.map((b) => `"${b.brand}";v="${b.version}"`).join(", ")),
+      set("Sec-CH-UA-Mobile", ua.mobile ? "?1" : "?0"), set("Sec-CH-UA-Platform", `"${ua.platform}"`)] : [];
+    await B.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1], addRules: [{
+      id: 1, priority: 1,
+      action: { type: "modifyHeaders", requestHeaders: [set("Accept", accept), set("Upgrade-Insecure-Requests", "1"),
+        set("Sec-Fetch-Site", "none"), set("Sec-Fetch-Mode", "navigate"), set("Sec-Fetch-User", "?1"), set("Sec-Fetch-Dest", "document"),
+        ...hints] },
+      condition: { tabIds: [-1], resourceTypes: ["xmlhttprequest"], requestDomains: B.runtime.getManifest().host_permissions
+        .map((h) => new URL(h.replace("/*", "/")).hostname).filter((h) => h !== "127.0.0.1" && h !== "localhost") },
+    }] });
+  })().catch(() => { dressed = null; });
+}
+
 async function quietSearch(url, cfg) {
+  await dressQuietSearches();
   // The results page is fetched and read to the end, but never shown and never run: no script and no ad on it can do
   // anything. "Count them as mine" sends your cookies with it (the engine files it under you); otherwise none go.
   const res = await fetch(url, { credentials: cfg.cookies === "mine" ? "include" : "omit", redirect: "follow",
-    cache: "no-store", referrerPolicy: "no-referrer" });
+    referrerPolicy: "no-referrer" });
   await res.text();
   return res.status === 202 && url.includes("duckduckgo") ? 429 : res.status;   // DuckDuckGo's robot check
 }
