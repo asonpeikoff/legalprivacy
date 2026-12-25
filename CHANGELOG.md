@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The browser extension is ready to go to the stores.** The Chrome package no longer asks for access to every site, which only
+  the Firefox one uses, and the Firefox one has the data statement Mozilla now requires (Firefox 140 or newer). The pop-up names
+  the persona from the start. Listing text, permission reasons, privacy policy and steps are in `docs/EXTENSION-STORES.md`.
+- **Traffic Decks is out of the app for now.** The experimental DJ booth was not ready. It is kept, working, on the
+  `traffic-decks` branch. Everything it could set is in Settings and on the Dashboard.
 - **Your own Firefox is really used now.** With the default engine ("your own Firefox") and the default user agent mix, no
   visit at all went to it: the check for "is this you?" looked for a name no identity has, so every visit went to the app's
   own browsers. Now your share of the visits (85% unless you changed it) runs in your Firefox. Your user agent is read from
@@ -32,11 +37,6 @@
   use the file to tell noise from real traffic.
 - **Updating no longer shortens your graph history.** Starting from fresh settings reset "Keep graph history" to 7 days,
   and the next start deleted anything older. The number of days is now carried over.
-- **Traffic Decks, an experimental DJ booth for your noise.** Deck A is what is live, deck B is a draft: how much,
-  how random, the mix, phones, persona and four switches. Both show the pages planned for each hour of a day, worked out
-  by the same planner the scheduler uses. Nothing changes until Drop it. In the web dashboard you can also play the day
-  and hear it as trance or drum and bass, made in the browser from the plan; a banner on the Dashboard leads there and
-  can be closed. The desktop app has the same booth without the music.
 - **The amount description follows the slider again.** In the web Settings, the text under "How much noise" stayed on
   the old level while you dragged.
 - **The traffic mix you set is now the mix you get.** Set to 60% Tor, the dashboard could show about 10%. Three causes,

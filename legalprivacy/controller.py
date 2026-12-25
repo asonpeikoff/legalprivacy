@@ -29,7 +29,6 @@ from .config import (ConfigError, Profile, apply_overrides, profile_to_dict, val
 from .engines import ENGINE_NAMES, PERSONA_SEARCH, SEARCH_WEIGHTS, load_wordlist
 from .dnsplan import DnsPlan
 from .domains import DomainPool
-from .interests import PERSONAS
 from .rate import RatePlanner, describe as describe_rate
 from .events import EventLog
 from .feeds import FeedStore
@@ -3198,48 +3197,6 @@ class Controller:
             "update": self.update_state(),
             "max_traffic": self.max_traffic_status(),
         }
-
-    # ── Traffic Decks (experimental) ────────────────────────────────────────
-    def decks_preview(self, body: dict | None = None) -> dict:
-        """The live settings and a draft, each with the day it would plan. Reads only: nothing is saved or sent."""
-        from . import decks
-        body = body or {}
-        prof = self.profile
-        draft = body.get("draft") or {}
-        move = body.get("nudge")
-        if move is not None:
-            if not isinstance(move, dict) or move.get("direction") not in (1, -1):
-                raise ConfigError("decks: a knob moves one step up or down")
-            new = decks.nudge(draft, prof, str(move.get("what", "")), move["direction"])
-        else:
-            new = decks.check(draft, prof)
-        live = decks.settings_of(prof)
-
-        def deck(settings: dict) -> dict:
-            return {"settings": settings, "day": decks.day(settings, prof, self.observer.hour_gain)}
-        return {"live": deck(live), "cue": deck(new), "changed": sorted(k for k in new if new[k] != live[k]),
-                "tor": "onion" in decks.kinds_on(prof), "personas": list(PERSONAS),
-                "active": [prof.extras.active_from, prof.extras.active_to] if prof.extras.active_hours else None,
-                "cap_mb": prof.extras.daily_data_mb,
-                "max_traffic": self.max_traffic_status()["on"], "running": self.running}
-
-    def decks_drop(self, draft: dict) -> dict:
-        """Apply a draft: save only what differs from the live settings and rebuild the running noise."""
-        from . import decks
-        with self._save_lock:
-            if self.max_traffic_status()["on"]:
-                # Max traffic puts the old amount back when it is switched off, which would undo this.
-                raise ConfigError("Max traffic is on. Turn it off on the Dashboard, then drop your mix.")
-            diff = decks.changes(draft, self.profile)
-            if diff:
-                self.apply_config(decks.to_config(diff))
-        if not diff:
-            return {"changed": [], "note": "Deck B is the same as what is live, so nothing changed."}
-        if self.running:
-            self.reapply()
-        self.log.info("app", f"Traffic Decks: applied a new mix ({', '.join(sorted(diff))}).")
-        return {"changed": sorted(diff),
-                "note": "Your mix is live." if self.running else "Saved. It takes effect when you press Start."}
 
     def _search_share(self) -> float:
         """Searches as a part of everything the noise does in an hour (pages of every kind in the mix, plus the lookups,

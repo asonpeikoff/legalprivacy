@@ -12,7 +12,7 @@ async function render() {
   const on = s.enabled && !paused;
   $("state").textContent = !s.enabled ? "Off" : paused ? `Paused for ${Math.ceil((s.pausedUntil - Date.now()) / 60e3)} min` : "On";
   $("state").className = "state " + (on ? "on" : "off");
-  const persona = s.pair && lpPair && lpPair.ok ? `${lpPair.persona || "nobody in particular"} (from the app)` : s.persona;
+  const persona = s.pair && lpPair && lpPair.ok ? `${lpPair.persona || "nobody in particular"} (from the app)` : s.persona || LP_DATA.defaultPersona;
   $("who").textContent = `Persona: ${persona}.` + (on && lpNext > Date.now() ? ` Next searches in about ${Math.max(1, Math.round((lpNext - Date.now()) / 60e3))} min.` : "");
   $("toggle").textContent = !s.enabled ? "Turn on" : paused ? "Resume" : "Pause 1 hour";
   $("log").replaceChildren(...lpLog.slice(0, 25).map((e) => {

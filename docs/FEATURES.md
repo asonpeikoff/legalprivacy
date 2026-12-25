@@ -145,7 +145,7 @@ service worker background) comes later.
 
 ## 3c. The browser extension (Firefox and Chromium, alone or paired)
 
-`browser-extension/legalprivacy/` is one Manifest V3 extension that loads in Firefox (121+) and Chrome, Edge or Brave
+`browser-extension/legalprivacy/` is one Manifest V3 extension that loads in Firefox (140+) and Chrome, Edge or Brave
 (121+). **Alone**, it makes decoy searches from inside your browser for people who will not install the app, following a
 persona (the same personas, engines, hours and cover topics as the app; data built by `tools/build_extension_data.py`).
 It fetches the results page in the background and never shows or runs it (no page script and no ad ever runs), or, in
@@ -245,17 +245,6 @@ visits (section 3b) are part of the same extension.
   it back; a second press puts back exactly what was set before (it remembers across restarts). The daily budgets,
   data cap, active hours, low-data mode, polite pacing and per-engine search limits still apply, so it is the most
   noise the settings allow, not unlimited. While it is on, the button reads "Max traffic: ON" and a notice says so.
-
-### Traffic Decks (experimental)
-
-A draft-then-apply view of the settings above (`decks.py`; web: menu and a closable Dashboard banner; desktop: its own
-tab). A draft can hold only: level, randomness, the traffic mix, phone share, persona, "Adjust to my rhythm", polite
-pacing, low-data mode and packet shaping. Safety rules, data cap, active hours, DNS, Tor and accounts are not in it.
-The waves are the hourly planner averaged over many days with a fixed seed: pages only, with the onion hourly limit and
-active hours applied, and the rhythm correction when it is on. Daily budgets, the data cap, pattern drift and failures
-are not modelled. Drop it saves only what differs from live and rebuilds the running noise; it is refused while Max
-traffic is on, because switching that off would undo it. The music (web only, off by default) is synthesized with Web
-Audio from the plan; no files, no network.
 
 ## 6. DNS
 

@@ -81,7 +81,10 @@ def pack() -> list[Path]:
         else:
             m["background"].pop("scripts", None)
             m.pop("browser_specific_settings", None)
-            m["permissions"] = [p for p in m["permissions"] if p != "contextualIdentities"]
+            # Only Firefox opens the app's page visits (it has containers). Chromium must not ask for what only that needs:
+            # access to every site is the first thing a store review and a careful person object to.
+            m["permissions"] = [p for p in m["permissions"] if p not in ("contextualIdentities", "scripting")]
+            m.pop("optional_host_permissions", None)
         path = dist / f"legalprivacy-{flavour}.zip"
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
             for f in sorted(EXT.rglob("*")):
