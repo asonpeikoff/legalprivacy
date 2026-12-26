@@ -23,6 +23,7 @@ import threading
 import time
 
 from . import core_logic as core
+from .timing import about
 
 STALL_SECONDS = 20 * 60
 SILENT_SECONDS = 30 * 60          # nothing sent although some of this hour's plan is still to do
@@ -169,7 +170,7 @@ class KeepAlive:
         if tm is None or getattr(tm, "ready", False) is not True or self._ip_busy or now < self._ip_next:
             return
         self._ip_busy = True
-        self._ip_next = now + (IP_RECHECK if self.ip_exposed else IP_CHECK_EVERY)
+        self._ip_next = now + about(IP_RECHECK if self.ip_exposed else IP_CHECK_EVERY)
         threading.Thread(target=self._ip_check, args=(tm,), daemon=True, name="ip-watch").start()
 
     def _ip_check(self, tm, lookup=None) -> None:
@@ -199,7 +200,7 @@ class KeepAlive:
         fn = getattr(self.ctl, "refresh_bridges_if_stale", None)
         if fn is None or now < self._bridge_next:
             return
-        self._bridge_next = now + 3600
+        self._bridge_next = now + about(3600)
         threading.Thread(target=lambda: self._quiet(fn), daemon=True, name="tor-bridges").start()
 
     def _quiet(self, fn) -> None:

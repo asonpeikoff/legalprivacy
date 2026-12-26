@@ -1,6 +1,7 @@
 """Activity graphs: intended pattern from the rate planner, session vs plan, baseline vs noise."""
 import os
 import random
+import re
 import sys
 import tempfile
 import time
@@ -88,7 +89,7 @@ def test_baseline_vs_noise_close_and_different():
     assert close["state"] == "ok" and close["similarity"] >= 0.9 and close["verdict"].startswith("✓")
     night = set(range(0, 5)) | day
     far = ac.baseline_vs_noise(_sel(_day_rows(day)), _noise_rows(night, seed=4))
-    assert far["state"] == "off" and far["verdict"].startswith("✗") and "Noise active at 1 AM" in far["verdict"]
+    assert far["state"] == "off" and far["verdict"].startswith("✗") and re.search(r"Noise active at (12|[1-4]) AM", far["verdict"])
     assert len(far["you"]) == 24 and abs(sum(far["noise"]) - 1) < 0.01
     assert far["bursts"]["you"] and len(far["gaps"]["noise"]) == len(far["labels"])
 

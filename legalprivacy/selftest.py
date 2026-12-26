@@ -349,9 +349,11 @@ def demo_person(since: float, until: float, tail_sites: list[str] | None = None,
     weights = [w for _, w in DEMO_HABITS]
     tail = list(tail_sites or [f"site{i}.example.com" for i in range(60)])
     events: list[tuple[float, str]] = []
-    day = since - (since % 86400)
-    while day < until:
-        wd = time.localtime(day + 43200).tm_wday
+    first = time.localtime(since)
+    for n in range(int((until - since) // 86400) + 2):
+        # midnight where you are (not in Greenwich), also across a clock change
+        day = time.mktime((first.tm_year, first.tm_mon, first.tm_mday + n, 0, 0, 0, 0, 0, -1))
+        wd = time.localtime(day).tm_wday
         starts = ([12.2 + rng.uniform(0, 0.8)] if wd < 5 else [9.5 + rng.uniform(0, 2.0), 14.0 + rng.uniform(0, 2.0)]) \
             + [19.0 + rng.uniform(0, 3.0)] * (1 if rng.random() < 0.9 else 0)
         for hr in starts:
@@ -364,7 +366,6 @@ def demo_person(since: float, until: float, tail_sites: list[str] | None = None,
                     site = rng.choices(sites, weights=weights)[0] if rng.random() < 0.78 else rng.choice(tail)
                 events.append((t, site))
                 t += max(2.0, rng.lognormvariate(3.3, 0.9))                      # seconds between requests
-        day += 86400
     return sorted(e for e in events if since <= e[0] < until)
 
 
@@ -385,8 +386,8 @@ def simulate_noise(profile, pool, since: float, until: float, seed: int = 7) -> 
     events, t = [], since
     last_site = None
     while t < until:
-        hour_start = t - (t % 3600)
         lt = time.localtime(t)
+        hour_start = int(t) - lt.tm_min * 60 - lt.tm_sec      # the local clock hour: some zones are half an hour off
         active = True
         if ex is not None and ex.active_hours:
             a, b = ex.active_from, ex.active_to

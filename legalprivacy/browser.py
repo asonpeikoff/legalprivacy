@@ -654,8 +654,15 @@ class BrowserTransport(Transport):
         else:
             self._why.pop(tab, None)
 
+    def _undressed(self, exc: Exception) -> None:
+        """Frames could not take the identity: still never "Headless" (see _launch_as_itself), only less exact. Said once."""
+        if not getattr(self, "_undressed_said", False):
+            self._undressed_said = True
+            self.on_event("warn", "This browser won't let frames from other sites take the identity's user agent "
+                                  f"({' '.join(str(exc).split())[:120]}); they send the browser's own version.")
+
     @staticmethod
-    def _dress_children(cdp, override: dict) -> None:
+    def _dress_children(cdp, override: dict, problem=lambda exc: None) -> None:
         """Give the tab's identity to everything the page starts: frames from other sites (ads, trackers, "are you a
         robot?" checks) and workers run in processes of their own, which the tab's user agent does not reach. Each one is
         held at the start, given the user agent, and only then let go; the same again for whatever it starts itself."""
@@ -676,7 +683,9 @@ class BrowserTransport(Transport):
                                    ("Target.setAutoAttach", attach), ("Runtime.runIfWaitingForDebugger", None)):
                 try:
                     send(path, method, params)
-                except Exception:                        # it closed already
+                except Exception as exc:
+                    if not re.search(r"closed|no session|not found", str(exc), re.I):     # closed already: nothing to dress
+                        problem(exc)
                     return
 
         def message(ev: dict, path: tuple = ()) -> None:
@@ -891,10 +900,9 @@ class BrowserTransport(Transport):
                 cdp = ctx.new_cdp_session(page)
                 cdp.send("Emulation.setUserAgentOverride", override)
                 try:
-                    self._dress_children(cdp, override)
-                except Exception as exc:       # still never "Headless" (see _launch_as_itself), only less exact
-                    self.on_event("warn", "This browser won't let frames from other sites take the identity's user agent "
-                                          f"({' '.join(str(exc).split())[:120]}); they send the browser's own version.")
+                    self._dress_children(cdp, override, self._undressed)
+                except Exception as exc:
+                    self._undressed(exc)
                 try:
                     self._guard_tab(page, cdp)
                 except Exception:

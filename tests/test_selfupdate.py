@@ -175,3 +175,21 @@ def test_an_appimage_updates_the_appimage_file(monkeypatch, tmp_path):
     assert selfupdate.can_self_update() is selfupdate.sys.platform.startswith("linux")
     monkeypatch.delenv("APPIMAGE")
     assert selfupdate.program()[1] == "legalprivacy-launch-linux"
+
+
+def test_a_failed_swap_puts_the_old_program_back(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    exe, data = tmp_path / "legalprivacy-launch", b"new"
+    exe.write_bytes(b"old")
+    real = SU.os.replace
+
+    def replace(a, b):
+        if str(a).endswith(".new"):
+            raise OSError("disk trouble")
+        real(a, b)
+    monkeypatch.setattr(SU.os, "replace", replace)
+    rel = {"url": "https://x", "size": 3, "sha256": hashlib.sha256(data).hexdigest()}
+    with pytest.raises(OSError):
+        SU.download_and_swap(rel, exe, opener=lambda *a, **k: io.BytesIO(data))
+    assert exe.read_bytes() == b"old"

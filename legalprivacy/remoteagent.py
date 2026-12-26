@@ -22,6 +22,7 @@ Python 3.7 or newer. The same file runs on Linux, macOS and Windows.
 """
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import json
 import os
@@ -73,6 +74,10 @@ LANGS = ["en-US,en;q=0.9", "en-GB,en;q=0.9", "en-US,en;q=0.8", "en-CA,en;q=0.9,f
 ASSET_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com", "www.googletagmanager.com", "ajax.googleapis.com",
                "cdnjs.cloudflare.com", "cdn.jsdelivr.net", "code.jquery.com", "www.gstatic.com", "unpkg.com"]
 DOWNLOAD_EXT = (".pdf", ".zip", ".tar.gz", ".tgz", ".epub", ".csv", ".txt", ".xlsx", ".docx", ".mp3")
+
+
+# Everything a bad page, link or connection can raise: none of it may end the runner.
+NET_ERRORS = (urllib.error.URLError, http.client.HTTPException, OSError, ValueError)
 
 
 # ── output ──────────────────────────────────────────────────────────────────
@@ -140,10 +145,13 @@ class _Links(HTMLParser):
             self.assets.append(a["href"])
 
 
+URL_SAFE = "%/:&=?~+!$,;'@()*[]"
+
+
 def parse_page(html: str, base: str) -> tuple[list[str], list[str]]:
-    p = _Links()
+    page = _Links()
     try:
-        p.feed(html[:MAX_PAGE_BYTES])
+        page.feed(html[:MAX_PAGE_BYTES])
     except Exception:
         pass
 
@@ -152,12 +160,15 @@ def parse_page(html: str, base: str) -> tuple[list[str], list[str]]:
         for r in refs:
             try:
                 u = urllib.parse.urljoin(base, r.strip())
+                p = urllib.parse.urlsplit(u)              # "my page.html" is asked for as "my%20page.html", as a browser does
+                u = p._replace(path=urllib.parse.quote(p.path, safe=URL_SAFE), query=urllib.parse.quote(p.query, safe=URL_SAFE),
+                               fragment="").geturl()
             except ValueError:
                 continue
             if u.startswith(("http://", "https://")) and u not in out:
                 out.append(u)
         return out
-    return fix(p.links), fix(p.assets)
+    return fix(page.links), fix(page.assets)
 
 
 def unwrap_result_link(href: str) -> str:
@@ -439,7 +450,7 @@ class Agent:
             return True
         try:
             getattr(self, "do_" + lane)()
-        except (urllib.error.URLError, OSError, ValueError) as exc:
+        except NET_ERRORS as exc:
             self.counts["error"] += 1
             emit(lane, "failed: %s" % (getattr(exc, "reason", None) or exc), "warn")
         return True
@@ -496,12 +507,13 @@ class Agent:
             try:
                 st, _t, nn = self.net.fetch(a, self.ident, url, limit=200_000)
                 self._spent(nn)
-            except (urllib.error.URLError, OSError, ValueError):
+            except NET_ERRORS:
                 break
         for link in links:
             if link.lower().split("?")[0].endswith(DOWNLOAD_EXT):
                 self.found_downloads.append(link)
-        same = [x for x in links if (urllib.parse.urlparse(x).hostname or "") .endswith(host.removeprefix("www."))
+        base = host[4:] if host.startswith("www.") else host
+        same = [x for x in links if ("." + (urllib.parse.urlparse(x).hostname or "")).endswith("." + base)
                 and not x.lower().split("?")[0].endswith(DOWNLOAD_EXT)]
         depth = 0
         while same and depth < 3 and self.rng.random() < 0.55 and not self.stop.is_set():
@@ -659,6 +671,13 @@ def cmd_stop(folder: str) -> int:
     except (OSError, ValueError):
         print(json.dumps({"kind": "stop", "stopped": False, "msg": "no runner is recorded in that folder"}))
         return 0
+    try:                                             # the number may belong to another program by now: never stop that one
+        with open("/proc/%d/cmdline" % pid, "rb") as fh:
+            if b"run" not in fh.read().split(b"\0"):
+                print(json.dumps({"kind": "stop", "stopped": False, "msg": "the runner is not running any more"}))
+                return 0
+    except OSError:
+        pass                                         # no /proc here (macOS, Windows), or it just ended
     try:
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=15)

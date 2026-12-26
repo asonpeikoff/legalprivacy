@@ -12,7 +12,7 @@ if not exist .venv\Scripts\python.exe (
 fc /b pyproject.toml .venv\installed-pyproject.toml >nul 2>nul || set NEED=1
 if "%NEED%"=="1" (
   echo Installing or updating what legalPrivacy needs...
-  .venv\Scripts\python -m pip install --quiet -e . || (echo Install failed & pause & exit /b 1)
+  .venv\Scripts\python -m pip install --quiet -e ".[remote]" || (echo Install failed & pause & exit /b 1)
   copy /y pyproject.toml .venv\installed-pyproject.toml >nul
 )
 .venv\Scripts\python -m legalprivacy

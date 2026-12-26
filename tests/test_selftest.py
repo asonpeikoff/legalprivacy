@@ -4,6 +4,8 @@ import random
 import sys
 import time
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from legalprivacy.config import Profile, apply_overrides  # noqa: E402
 from legalprivacy.domains import DomainPool  # noqa: E402
@@ -59,7 +61,8 @@ def test_simulation_respects_active_hours_and_window():
     assert all(9 <= time.localtime(t).tm_hour < 17 for t, _ in ev)
 
 
-def test_ml_report_has_the_numbers_a_data_scientist_expects_and_predicts():
+def test_ml_report_has_the_numbers_a_data_scientist_expects_and_predicts(zone):
+    zone("UTC")                                                           # the made-up visits below use UTC hours
     from legalprivacy.selftest import predict
     rng = random.Random(3)
     real = _person(rng)
@@ -105,6 +108,31 @@ def test_stronger_observer_reports_future_events_and_low_false_alarm_rates():
     rows = featurize([(0.0, "a.com", 0), (5.0, "b.com", 0), (9.0, "c.com", 0), (4000.0, "d.com", 0)], {})
     assert rows[0][0]["burst"] == "0" and rows[2][0]["burst"] == "2-3" and rows[3][0]["burst"] == "0"
     assert rows[1][0]["stay"] == "0"
+
+
+@pytest.fixture
+def zone(monkeypatch):
+    """Run a test in another time zone (Unix only)."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("this system can't change its time zone for one test")
+
+    def set_zone(name):
+        monkeypatch.setenv("TZ", name)
+        time.tzset()
+    yield set_zone
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize("tz", ["UTC", "America/Chicago", "Asia/Kolkata", "Asia/Tokyo"])
+def test_demo_person_lives_in_your_time_zone(zone, tz):
+    from legalprivacy.selftest import demo_person
+    zone(tz)
+    since = 1_772_000_000.0                                               # includes a US clock change (8 March 2026)
+    ev = demo_person(since, since + 14 * 86400)
+    hours = [time.localtime(t).tm_hour for t, _ in ev]
+    assert len(ev) > 300 and not [h for h in hours if 2 <= h < 7]         # asleep at 3 am, wherever you are
+    assert sum(19 <= h <= 23 for h in hours) / len(hours) > 0.3           # and online in the evening
 
 
 def test_demo_person_looks_like_a_person_and_the_demo_stays_out_of_your_history(tmp_path, monkeypatch):

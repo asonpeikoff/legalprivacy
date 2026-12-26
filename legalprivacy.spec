@@ -41,6 +41,7 @@ a = Analysis(
         'legalprivacy.onion',
         'legalprivacy.observe',
         'psutil',
+        'paramiko',                     # the Remote tab (SSH)
         'legalprivacy.paths',
         'legalprivacy.torcontrol',
         'legalprivacy.tormanager',

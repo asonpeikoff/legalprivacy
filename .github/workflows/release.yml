@@ -66,8 +66,10 @@ jobs:
           docker run --rm -v "$PWD:/work" -w /work almalinux:8 bash -c '
             set -e
             dnf install -y -q python3.12 python3.12-pip gcc
-            python3.12 -m pip install --no-cache-dir . pyinstaller
+            python3.12 -m pip install --no-cache-dir ".[remote]" pyinstaller
             pyinstaller legalprivacy.spec --clean --noconfirm
+            pyi-archive_viewer -r -l dist/legalprivacy-launch > /tmp/contents
+            grep -q paramiko /tmp/contents     # without it the Remote tab cannot work in the downloaded program
           '
 
       # The container ran as root, so dist/ and build/ are root-owned; the AppImage, .deb and .rpm steps below write into

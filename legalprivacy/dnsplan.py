@@ -402,7 +402,12 @@ class DnsPlan:
 
     def check_async(self) -> None:
         if not self.checking:
-            threading.Thread(target=self.check, daemon=True, name="dns-check").start()
+            self.checking = True         # said before the thread runs, so whoever waits for the check really waits for it
+            try:
+                threading.Thread(target=self.check, daemon=True, name="dns-check").start()
+            except RuntimeError:
+                self.checking = False
+                raise
 
     def verdict(self, ip: str) -> str:
         """ok | slow | down | intercepted | hijack | disagrees | disputed | unknown — for the UI."""

@@ -77,7 +77,7 @@ def build_checks(f: dict[str, Any]) -> list[dict]:
     else:
         flags = list(sr.get("flags") or [])
         vd = f.get("vpn_dns")
-        if vd and vd["status"] == "ok" and "your network" in flags:
+        if vd and vd["vpn_on"] and vd["status"] == "ok" and "your network" in flags:
             flags.remove("your network")          # the VPN's own resolver shares the VPN's network: that is expected
         saw = f"{sr['ip']}, {sr.get('label') or 'owner unknown'}" + (f" (via {', '.join(lan)})" if lan and sr["ip"] not in lan else "")
         if "government" in flags:
@@ -94,7 +94,7 @@ def build_checks(f: dict[str, Any]) -> list[dict]:
     # 3a. the resolver belongs to a VPN company
     vd = f.get("vpn_dns")
     if vd:
-        out.append(_c("vpndns", "Your DNS fits your VPN", "The resolver of the VPN you have on",
+        out.append(_c("vpndns", "VPN company's DNS is used safely", "Through its own VPN, or encrypted",
                       vd["detail"], vd["status"], vd["advice"]))
 
     # 3b. your public IP (information)
@@ -235,7 +235,7 @@ def gather(ctl, with_network: bool = True) -> dict:
                 "intercepted": rep.get("intercepted"), "system_resolvers": None,
                 "system_egress": rep.get("system_egress")}
     from .dnsplan import describe_ip
-    from .nettools import ipv6_privacy, vpn_interfaces, vpn_provider
+    from .nettools import dns_over_tls, ipv6_privacy, vpn_interfaces, vpn_provider
     f["system_resolvers"] = [{"ip": ip, "what": describe_ip(ip)} for ip in system_resolvers()["resolvers"]]
     f["system_real"], f["ipv6"] = rep.get("system_real"), ipv6_privacy()
     if rep.get("public") is not None:
@@ -245,7 +245,7 @@ def gather(ctl, with_network: bool = True) -> dict:
     from .dnsplan import system_resolvers as upstream_resolvers      # sees past the systemd-resolved stub
     ips = [x["ip"] for x in f["system_resolvers"]]
     ips += [ip for ip in upstream_resolvers() if ip not in ips]
-    f["vpn_dns"] = vpndns.assess(ips, vpn_interfaces(), org, kind)
+    f["vpn_dns"] = vpndns.assess(ips, vpn_interfaces(), org, kind, dns_over_tls())
     cfg = ctl._tor_cfg()
     if cfg.enabled:
         tm = ctl.tor_manager()
@@ -292,8 +292,8 @@ class LeakRunner:
     def _go(self) -> None:
         try:
             self.ctl.check_dns()
-            deadline = time.time() + about(30)       # wait for the resolver check and who-is-who lookups
-            while time.time() < deadline:
+            deadline = time.monotonic() + about(30)       # wait for the resolver check and who-is-who lookups
+            while time.monotonic() < deadline:
                 plan = getattr(self.ctl, "dns_plan", None)
                 if not plan or not plan.checking:
                     break
