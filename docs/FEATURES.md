@@ -336,6 +336,9 @@ visits (section 3b) are part of the same extension.
 - **Privacy score** (Kodachi-style), **who really answers your DNS** (external IP, owner, government or ISP flag), **your public IP**, **IPv6 privacy addresses**, and a **real IP alarm** if Tor ever shows your own address (only while the Tor exit check is switched on, since that check is what can see it)
 - **Tools**: privacy check, DNS leak check, speed test, data estimate, MAC address, ClamAV, scraper, load tester,
   proxy tester.
+  The DNS checks name the resolvers of NordVPN, Proton VPN, Mullvad, Surfshark, Private Internet Access, IVPN and
+  Windscribe (from each provider's documentation), and the privacy and leak checks say whether they fit the VPN you
+  have on. Private in-tunnel addresses count only while a VPN is seen.
 
 ## 9. Running it
 

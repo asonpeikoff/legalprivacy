@@ -28,6 +28,8 @@ import threading
 import time
 
 from . import core_logic as core
+from . import vpndns
+from .timing import about
 
 PROBE_NAME = "wikipedia.org"
 WHOAMI_NAME = "whoami.akamai.net"
@@ -100,10 +102,10 @@ def answers_a(resp: bytes) -> list[str]:
         return []
 
 
-def _ask(ip: str, name: str, timeout: float = 2.0, port: int = 53) -> bytes | None:
+def _ask(ip: str, name: str, timeout: float | None = None, port: int = 53) -> bytes | None:
     fam = socket.AF_INET6 if ":" in ip else socket.AF_INET
     s = socket.socket(fam, socket.SOCK_DGRAM)
-    s.settimeout(timeout)
+    s.settimeout(timeout or about(2))
     qid = random.randint(0, 0xFFFF)
     try:
         s.sendto(_query(name, qid), (ip, port))
@@ -169,13 +171,13 @@ def consensus(results: dict[str, dict[str, set[str] | None]]) -> dict[str, str]:
     return out
 
 
-def probe(ip: str, timeout: float = 2.0) -> dict:
+def probe(ip: str, timeout: float | None = None) -> dict:
     """Ask one resolver directly. Returns ok, rtt_ms, egress (who really resolved), error."""
     out = {"ip": ip, "ok": False, "rtt_ms": None, "egress": None, "error": None, "checked": time.time()}
     fam = socket.AF_INET6 if ":" in ip else socket.AF_INET
     for name, key in ((PROBE_NAME, "rtt"), (WHOAMI_NAME, "egress")):
         s = socket.socket(fam, socket.SOCK_DGRAM)
-        s.settimeout(timeout)
+        s.settimeout(timeout or about(2))
         qid = random.randint(0, 0xFFFF)
         try:
             t0 = time.monotonic()
@@ -209,7 +211,7 @@ def system_resolvers() -> list[str]:
             out = subprocess.run(["powershell", "-NoProfile", "-Command",
                                   "Get-DnsClientServerAddress -AddressFamily IPv4 | "
                                   "Select-Object -ExpandProperty ServerAddresses"],
-                                 capture_output=True, text=True, timeout=8,
+                                 capture_output=True, text=True, timeout=about(8),
                                  creationflags=0x08000000).stdout
             ips = out.split()
         else:
@@ -241,6 +243,9 @@ def describe_ip(ip: str) -> str:
     """Plain-English hint for an IP shown in the UI."""
     if ip in KNOWN:
         return KNOWN[ip]
+    vpn = vpndns.provider_of(ip, False)          # public addresses only: a private one could be your router
+    if vpn:
+        return f"{vpn}'s resolver"
     try:
         a = ipaddress.ip_address(ip)
     except ValueError:

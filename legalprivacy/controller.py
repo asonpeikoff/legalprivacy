@@ -36,6 +36,7 @@ from .queries import QueryConfig, QuerySource
 from .onion import BUILTIN_ONION_SEEDS, clean_seed_list
 from .paths import app_dir, config_path, resolve_resource, write_private
 from .scheduler import MaxFailuresExceeded, Runner, build_lanes
+from .timing import about
 from .tormanager import TorManager, find_tor_binary, port_open
 
 PRESETS = {   # budgets per day: search / crawl / dns / onion
@@ -849,7 +850,7 @@ class Controller:
             if first:
                 def loop():
                     while True:
-                        time.sleep(600)
+                        time.sleep(about(600))
                         if self.running and self.profile.dns.mode != "system":
                             plan.check_async()
                 threading.Thread(target=loop, daemon=True, name="dns-recheck").start()
