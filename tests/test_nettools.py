@@ -122,6 +122,8 @@ def test_privacy_check_has_a_mac_row():
 def test_a_vpn_providers_address_is_recognised_and_counts_for_encrypted_dns(monkeypatch):
     monkeypatch.setattr(nettools, "qubes_vm_type", lambda: None)
     monkeypatch.setattr(nettools, "vpn_interfaces", lambda: [])
+    monkeypatch.setattr(nettools, "system_resolvers", lambda: {"resolvers": ["192.168.1.1"]})   # not this machine's
+    monkeypatch.setattr("legalprivacy.dnsplan.system_resolvers", lambda: [])
     monkeypatch.setattr(nettools, "external_ip_owner",
                         lambda timeout=6.0: {"ip": "203.0.113.5", "org": "AS62371 Proton AG", "hostname": "", "error": None})
     rows = {r["name"]: r for r in nettools.privacy_check(_ctl())}
