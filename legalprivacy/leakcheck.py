@@ -13,7 +13,9 @@ import threading
 import time
 from typing import Any
 
+from . import vpndns
 from .nettools import system_resolvers
+from .timing import about
 
 TOR_API = "https://check.torproject.org/api/ip"      # {"IsTor": bool, "IP": "..."} — same page the Tor self-test uses
 
@@ -73,7 +75,10 @@ def build_checks(f: dict[str, Any]) -> list[dict]:
         out.append(_c("realdns", title, want, "Not tested yet" + (f" (this computer asks {', '.join(lan)})" if lan else ""),
                       "unknown", "Press “Run checks”."))
     else:
-        flags = sr.get("flags") or []
+        flags = list(sr.get("flags") or [])
+        vd = f.get("vpn_dns")
+        if vd and vd["status"] == "ok" and "your network" in flags:
+            flags.remove("your network")          # the VPN's own resolver shares the VPN's network: that is expected
         saw = f"{sr['ip']}, {sr.get('label') or 'owner unknown'}" + (f" (via {', '.join(lan)})" if lan and sr["ip"] not in lan else "")
         if "government" in flags:
             out.append(_c("realdns", title, want, saw + ": a government network", "bad",
@@ -85,6 +90,12 @@ def build_checks(f: dict[str, Any]) -> list[dict]:
                           "encrypted DNS in your system or router, or use a VPN with its own resolver."))
         else:
             out.append(_c("realdns", title, want, saw, "ok"))
+
+    # 3a. the resolver belongs to a VPN company
+    vd = f.get("vpn_dns")
+    if vd:
+        out.append(_c("vpndns", "Your DNS fits your VPN", "The resolver of the VPN you have on",
+                      vd["detail"], vd["status"], vd["advice"]))
 
     # 3b. your public IP (information)
     pub = f.get("public")
@@ -208,8 +219,8 @@ def _exit_test(tm) -> dict:
     import requests
     from .transports import TOR_BROWSER_HEADERS, explain_tor_error, tor_request_kwargs
     try:
-        direct = requests.get(TOR_API, timeout=15, headers=dict(TOR_BROWSER_HEADERS)).json()
-        via = requests.get(TOR_API, timeout=60, **tor_request_kwargs(tm.socks_addr)).json()
+        direct = requests.get(TOR_API, timeout=about(15), headers=dict(TOR_BROWSER_HEADERS)).json()
+        via = requests.get(TOR_API, timeout=about(60), **tor_request_kwargs(tm.socks_addr)).json()
         return {"direct_ip": direct.get("IP"), "tor_ip": via.get("IP"), "is_tor": bool(via.get("IsTor"))}
     except Exception as exc:
         return {"error": explain_tor_error(str(exc), tm.socks_addr)[:160]}
@@ -224,11 +235,17 @@ def gather(ctl, with_network: bool = True) -> dict:
                 "intercepted": rep.get("intercepted"), "system_resolvers": None,
                 "system_egress": rep.get("system_egress")}
     from .dnsplan import describe_ip
-    from .nettools import ipv6_privacy
+    from .nettools import ipv6_privacy, vpn_interfaces, vpn_provider
     f["system_resolvers"] = [{"ip": ip, "what": describe_ip(ip)} for ip in system_resolvers()["resolvers"]]
     f["system_real"], f["ipv6"] = rep.get("system_real"), ipv6_privacy()
     if rep.get("public") is not None:
         f["public"] = rep["public"]
+    pub_name = str((f.get("public") or {}).get("label") or "")
+    kind, org = vpn_provider({"org": pub_name})
+    from .dnsplan import system_resolvers as upstream_resolvers      # sees past the systemd-resolved stub
+    ips = [x["ip"] for x in f["system_resolvers"]]
+    ips += [ip for ip in upstream_resolvers() if ip not in ips]
+    f["vpn_dns"] = vpndns.assess(ips, vpn_interfaces(), org, kind)
     cfg = ctl._tor_cfg()
     if cfg.enabled:
         tm = ctl.tor_manager()
@@ -245,7 +262,7 @@ def gather(ctl, with_network: bool = True) -> dict:
         res = None
         if dns_info["ready"] and with_network:
             from . import tordns
-            res = tordns.probe(dns_info["address"], dns_info["port"], timeout=20)
+            res = tordns.probe(dns_info["address"], dns_info["port"], timeout=about(20))
         f["tordns"] = {"ready": dns_info["ready"], "result": res}
     bi = ctl.browser_info()
     f["real_browser"] = bool(bi.get("active"))
@@ -275,11 +292,12 @@ class LeakRunner:
     def _go(self) -> None:
         try:
             self.ctl.check_dns()
-            for _ in range(150):                     # wait (up to ~30 s) for the resolver check and who-is-who lookups
+            deadline = time.time() + about(30)       # wait for the resolver check and who-is-who lookups
+            while time.time() < deadline:
                 plan = getattr(self.ctl, "dns_plan", None)
                 if not plan or not plan.checking:
                     break
-                time.sleep(0.2)
+                time.sleep(about(0.2))
             checks = build_checks(gather(self.ctl))
             self._state = {"running": False, "ts": time.time(), "checks": checks, "summary": summarize(checks)}
         except Exception as exc:

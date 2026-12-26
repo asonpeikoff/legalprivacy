@@ -19,7 +19,9 @@ from collections.abc import Callable
 
 # Override with LEGALPRIVACY_SPEED_DOWN_URL / LEGALPRIVACY_SPEED_UP_URL to test against your own endpoint
 # ({n} in the download URL is replaced by the byte count).
+from . import vpndns
 from .paths import getenv  # noqa: E402
+from .timing import about
 
 DOWN_URL = getenv("SPEED_DOWN_URL") or "https://speed.cloudflare.com/__down?bytes={n}"
 UP_URL = getenv("SPEED_UP_URL") or "https://speed.cloudflare.com/__up"
@@ -32,7 +34,7 @@ LEAK_TEST_URL = "https://www.dnsleaktest.com/"
 
 def _run(cmd: list[str]) -> str:
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=about(10)).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -121,12 +123,16 @@ def dns_leak_check(secure_ips: list[str]) -> dict:
     chosen = set(_valid_ips(secure_ips))
     qubes = qubes_vm_type()
     rows = []
+    vpn_seen = bool(vpn_interfaces())
     for ip in info["resolvers"]:
         try:
             private = ipaddress.ip_address(ip).is_private
         except ValueError:
             private = False
-        if ip in ("127.0.0.53", "127.0.0.1"):
+        vpn_name = vpndns.provider_of(ip, vpn_seen)
+        if vpn_name:
+            verdict = f"{vpn_name}'s resolver"
+        elif ip in ("127.0.0.53", "127.0.0.1"):
             verdict = "local stub: forwards upstream"
         elif chosen and ip in chosen:
             verdict = "one of your chosen secure resolvers"
@@ -286,11 +292,12 @@ VPN_HOSTS = ("m247", "datacamp", "cdn77", "clouvider", "xtom", "leaseweb", "zenl
              "tzulo", "quadranet", "performive", "gsl networks", "100tb", "tier.net")
 
 
-def external_ip_owner(timeout: float = 6.0) -> dict:
+def external_ip_owner(timeout: float | None = None) -> dict:
     """The address this computer reaches the internet from, and who it is registered to (ifconfig.me for the
     address, then ipinfo.io for the owner). Sends one small request to each; no identifying data beyond the
     address itself, which both see anyway."""
     import json
+    timeout = timeout or about(6)
     out: dict = {"ip": None, "org": "", "hostname": "", "error": None}
     hdr = {"User-Agent": "curl/8.5.0", "Accept": "application/json"}
     try:
@@ -323,7 +330,7 @@ def vpn_provider(owner: dict) -> tuple[str | None, str]:
     return None, org
 
 
-def _vpn_interfaces() -> list[str]:
+def vpn_interfaces() -> list[str]:
     import socket
     try:
         names = [n for _, n in socket.if_nameindex()]
@@ -370,7 +377,7 @@ def privacy_check(ctl) -> list[dict]:
         "uBlock Origin not found in this qube's browsers. Browsers in other qubes (a disposable one, say) can't be seen "
         "from here." if qubes else "uBlock Origin not found in your browsers",
         "" if blockers else "Blocking trackers stops more profiling than any amount of noise. Install uBlock Origin first.")
-    vpn = _vpn_interfaces()
+    vpn = vpn_interfaces()
     owner = external_ip_owner()
     kind, org = vpn_provider(owner)
     seen = f"Your public address {owner['ip']} belongs to {org}" if owner.get("ip") else ""
@@ -394,7 +401,11 @@ def privacy_check(ctl) -> list[dict]:
             "A VPN moves what your ISP sees to the VPN provider; noise still helps against whoever sees your traffic.")
     dot = "+DNSOverTLS" in _run(["resolvectl", "status"]) if platform.system() == "Linux" else False
     res = system_resolvers()["resolvers"]
-    if vpn_on:
+    from .dnsplan import system_resolvers as upstream_resolvers
+    vd = vpndns.assess(res + [ip for ip in upstream_resolvers() if ip not in res], vpn, org, kind)
+    if vd:
+        add("Encrypted DNS", {"bad": "warn"}.get(vd["status"], vd["status"]), vd["detail"], vd["advice"])
+    elif vpn_on:
         add("Encrypted DNS", "ok", "Your lookups go through the VPN's encrypted tunnel to the VPN provider "
             "(the usual VPN setup), so your ISP doesn't see them.",
             "Run the DNS leak test on Proof to confirm the VPN's resolver is the one answering.")

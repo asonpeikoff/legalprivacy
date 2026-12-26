@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The DNS checks now recognise the resolvers of major VPNs.** NordVPN, Proton VPN, Mullvad, Surfshark, Private
+  Internet Access, IVPN and Windscribe resolvers are named, using addresses from each provider's own documentation.
+  The privacy check and leak check say whether the resolver fits the VPN you have on, and the leak score counts it
+  (for example, a NordVPN resolver with no VPN seen fails). Private in-tunnel addresses count only while a VPN is
+  seen, because a home router can use the same numbers. ExpressVPN and AirVPN publish no fixed address, so they are
+  not recognised. The waits and timeouts of these checks are now drawn at random.
+
 - **The default persona has a new name, and there is an ordinary one.** "Default mix" is now called Renaissance Man; the app
   still starts with it for now. The new persona, Default, is an ordinary person (everyday sites, shopping, news, streaming,
   cooking, sport) with nothing unusual in it; the browser extension starts with that one. Your persona now survives an

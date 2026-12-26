@@ -513,7 +513,8 @@ class ToolsTab(Tab):
         self.priv = self._tool(c, "Run privacy check", self.privacy)
         c = add_card(self, app, "DNS leak check", "proof")
         c.note("Shows which DNS servers your computer is set to use (often just a router, VPN or Qubes network qube "
-               "forwarding for you) and which resolver really answered a lookup. Each click makes two small lookups.")
+               "forwarding for you) and which resolver really answered a lookup. Each click makes two small lookups. "
+               "Resolvers of major VPNs are named, and the privacy and leak checks say whether they fit the VPN you have on.")
         self.dns = self._tool(c, "Run DNS check", self.dnscheck)
         self.link(c, "For the authoritative external test: dnsleaktest.com", "https://www.dnsleaktest.com/")
         c = add_card(self, app, "Speed test")

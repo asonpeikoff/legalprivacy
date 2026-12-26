@@ -17,6 +17,8 @@ import struct
 import threading
 import time
 
+from .timing import about
+
 TXT = 16
 RESOLVERS = ("9.9.9.9", "149.112.112.112", "1.1.1.1", "1.0.0.1")
 TTL = 24 * 3600
@@ -71,11 +73,11 @@ def parse_txt(data: bytes) -> list[str]:
     return out
 
 
-def _udp(ip: str, packet: bytes, timeout: float = 3.0) -> bytes | None:
+def _udp(ip: str, packet: bytes, timeout: float | None = None) -> bytes | None:
     import socket
     fam = socket.AF_INET6 if ":" in ip else socket.AF_INET
     with socket.socket(fam, socket.SOCK_DGRAM) as s:
-        s.settimeout(timeout)
+        s.settimeout(timeout or about(3))
         try:
             s.sendto(packet, (ip, 53))
             data, addr = s.recvfrom(4096)
@@ -169,12 +171,12 @@ def label(info: dict) -> str:
     return f"{name} ({', '.join(b for b in bits if b)})" if any(bits) else name
 
 
-def public_ip(timeout: float = 15.0, proxies: dict | None = None) -> dict:
+def public_ip(timeout: float | None = None, proxies: dict | None = None) -> dict:
     """{"ip", "is_tor"} as a website sees this computer (through `proxies` if given), or {"error"}."""
     import requests
     try:
         from .transports import TOR_BROWSER_HEADERS     # a browser's headers, not "python-requests"
-        j = requests.get(CHECK_URL, timeout=timeout, proxies=proxies, headers=dict(TOR_BROWSER_HEADERS)).json()
+        j = requests.get(CHECK_URL, timeout=timeout or about(15), proxies=proxies, headers=dict(TOR_BROWSER_HEADERS)).json()
         return {"ip": j.get("IP"), "is_tor": bool(j.get("IsTor"))}
     except Exception as exc:
         return {"error": str(exc)[:160]}
