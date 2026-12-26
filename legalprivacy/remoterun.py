@@ -63,17 +63,14 @@ STATE_LABELS = {"idle": ("Stopped", "off"), "testing": ("Testing…", "warn"), "
 AGENT_FILE = "agent.py"
 SETTINGS_FILE = "settings.json"
 
-
-
 KEY_ORDER = ("id_ed25519", "id_ecdsa", "id_rsa", "id_ed25519_sk", "id_ecdsa_sk", "id_dsa")
 
 
 def ssh_home() -> Path:
     """Your home folder, also when the app was started with sudo (then the key files are yours, not root's)."""
-    import os
-    import pwd
     user = os.environ.get("SUDO_USER") if hasattr(os, "geteuid") and os.geteuid() == 0 else None
     if user and user != "root":
+        import pwd                      # not on Windows
         try:
             return Path(pwd.getpwnam(user).pw_dir)
         except KeyError:
@@ -102,6 +99,7 @@ def find_ssh_keys(folder: Path | None = None) -> list[str]:
     found.sort(key=lambda f: (KEY_ORDER.index(f.name) if f.name in KEY_ORDER else len(KEY_ORDER), f.name))
     home = str(ssh_home())
     return [("~" + str(f)[len(home):]) if str(f).startswith(home + "/") else str(f) for f in found]
+
 
 class RemoteConfigError(SSHError, ConfigError):
     """A bad setting for a remote machine (the text is safe to show)."""
@@ -490,6 +488,11 @@ class RemoteManager:
             with m.lock:
                 m.state, m.error = "error", _scrub(str(exc), m.creds.secrets())
             return {"ok": False, "status": "error", "message": m.error}
+        except Exception as exc:                       # whatever it was, never leave the machine on "Testing…"
+            with m.lock:
+                m.state, m.error = "error", f"Unexpected {type(exc).__name__}; see the App log."
+            self.log.error("remote", f"{m.label}: unexpected {type(exc).__name__} while testing")
+            return {"ok": False, "status": "error", "message": m.error}
         finally:
             if t is not None:
                 t.close()
@@ -550,6 +553,8 @@ class RemoteManager:
         with m.lock:
             if m.running:
                 raise RemoteConfigError("That machine is already running.")
+            if m.state == "testing":
+                raise RemoteConfigError("The connection test is still going. Try again in a moment.")
             if not m.creds.usable():
                 raise RemoteConfigError("Enter the password again; it is only kept in memory while the app runs.")
             if not paramiko_available() and self._factory is make_transport:
@@ -577,8 +582,14 @@ class RemoteManager:
             t.put(self._agent_source(), plat.sftp(plat.join(plat.folder, AGENT_FILE)), 0o600)
             t.put(json.dumps(settings).encode("utf-8"), plat.sftp(plat.join(plat.folder, SETTINGS_FILE)), 0o600)
             m.add_log(f"Copied the runner to {plat.folder} on the machine.")
+            if m.stopping:                             # Stop was pressed while it was still connecting
+                return
             stream = t.open_stream(plat.start())
             with m.lock:
+                if m.stopping:
+                    stream.write("stop\n")
+                    stream.close()
+                    return
                 m.stream, m.state, m.started_at = stream, "running", time.time()
             self.log.info("remote", f"{m.label}: noise started ({m.settings.intensity}"
                                     f"{', dry run' if m.settings.dry_run else ''}).")
@@ -656,6 +667,8 @@ class RemoteManager:
                     stream.close()
                 th.join(timeout=5)
         with m.lock:
+            if th is not None and th.is_alive() and th is not threading.current_thread():
+                return self._snap(m)                    # still connecting: it ends by itself, and shows "Stopping…" until then
             if m.state != "error":
                 m.state = "idle"
         self.log.info("remote", f"{m.label}: noise stopped.")

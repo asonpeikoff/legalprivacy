@@ -9,7 +9,7 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
-RUN pip install --no-cache-dir "requests[socks]>=2.31" "PyYAML>=6.0" "playwright>=1.45"
+RUN pip install --no-cache-dir "requests[socks]>=2.31" "PyYAML>=6.0" "playwright>=1.45" "curl-cffi>=0.8" "psutil>=5.9" "paramiko>=3.4"
 COPY legalprivacy ./legalprivacy
 COPY data ./data
 COPY profiles ./profiles

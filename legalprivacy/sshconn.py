@@ -161,17 +161,14 @@ def paramiko_available() -> bool:
 
 
 class _ParamikoStream(Stream):
-    def __init__(self, chan, redact: list[str]):
+    def __init__(self, chan):
         self._chan = chan
-        self._redact = redact
         chan.set_combine_stderr(True)
 
     def lines(self) -> Iterator[str]:
-        f = self._chan.makefile("r", encoding="utf-8", errors="replace") if _accepts_enc(self._chan) \
-            else self._chan.makefile("r")
         try:
-            for line in f:
-                yield line.rstrip("\r\n")
+            for line in self._chan.makefile("rb"):             # bytes: a message in another encoding must not end the stream
+                yield line.decode("utf-8", "replace").rstrip("\r\n")
         except (OSError, EOFError):
             return
 
@@ -193,14 +190,6 @@ class _ParamikoStream(Stream):
             return self._chan.recv_exit_status() if self._chan.exit_status_ready() else None
         except Exception:
             return None
-
-
-def _accepts_enc(chan) -> bool:
-    try:
-        import inspect
-        return "encoding" in inspect.signature(chan.makefile).parameters
-    except (TypeError, ValueError):
-        return False
 
 
 class ParamikoTransport(Transport):
@@ -235,6 +224,13 @@ class ParamikoTransport(Transport):
             self._verify(ktype, fp)                            # BEFORE anything secret is sent
             self._authenticate(paramiko, t)
             t.set_keepalive(20)
+        except SSHError:
+            t.close()
+            raise
+        except (paramiko.SSHException, OSError, EOFError) as exc:
+            t.close()
+            raise SSHError(f"{tg.host}:{tg.port} answered, but the SSH connection could not be set up "
+                           f"({_scrub(str(exc), self.creds.secrets()) or type(exc).__name__}). Is that the SSH port?") from None
         except Exception:
             t.close()
             raise
@@ -256,6 +252,9 @@ class ParamikoTransport(Transport):
                 t.auth_password(user, c.password)
             else:
                 raise AuthFailed("No password or key was given for this machine.")
+            if not t.is_authenticated():
+                raise AuthFailed("The machine accepted that, but wants a second login step (such as a code), "
+                                 "which this app can't give.")
         except paramiko.AuthenticationException:
             raise AuthFailed("The machine refused the login (wrong user, password or key).") from None
         except paramiko.SSHException as exc:
@@ -272,7 +271,9 @@ class ParamikoTransport(Transport):
                 return cls.from_private_key_file(path, password=c.passphrase)
             except paramiko.PasswordRequiredException:
                 raise AuthFailed("That private key is protected by a passphrase; enter it.") from None
-            except paramiko.SSHException as exc:
+            except PermissionError:
+                raise AuthFailed("The private key file can't be read (its permissions don't allow it).") from None
+            except (paramiko.SSHException, ValueError) as exc:
                 last = exc
         if c.passphrase:
             raise AuthFailed("The key could not be read (wrong passphrase, or not an OpenSSH/PEM key).") from last
@@ -284,8 +285,16 @@ class ParamikoTransport(Transport):
             raise SSHError("The connection to the machine is closed.")
         return self._t
 
+    def _session(self):
+        import paramiko
+        try:
+            return self._need().open_session(timeout=CONNECT_TIMEOUT)
+        except (paramiko.SSHException, OSError, EOFError) as exc:
+            raise SSHError(f"The machine did not let a command start ({exc or type(exc).__name__}).") from None
+
     def run(self, command: str, timeout: float = 30.0) -> tuple[int, str, str]:
-        chan = self._need().open_session(timeout=CONNECT_TIMEOUT)
+        import paramiko
+        chan = self._session()
         chan.settimeout(timeout)
         try:
             chan.exec_command(command)
@@ -294,28 +303,38 @@ class ParamikoTransport(Transport):
             return chan.recv_exit_status(), out, err
         except TimeoutError:
             raise SSHError("A command on the machine took too long.") from None
+        except (paramiko.SSHException, OSError, EOFError) as exc:
+            raise SSHError(f"The connection broke during a command ({exc or type(exc).__name__}).") from None
         finally:
             chan.close()
 
     def put(self, data: bytes, remote_path: str, mode: int = 0o600) -> None:
         import paramiko
-        sftp = paramiko.SFTPClient.from_transport(self._need())
+        sftp = None
         try:
+            sftp = paramiko.SFTPClient.from_transport(self._need())
+            if sftp is None:
+                raise SSHError("The machine does not offer file transfer (SFTP), which is needed to copy the runner.")
             with sftp.file(remote_path, "wb") as fh:
                 fh.write(data)
             try:
                 sftp.chmod(remote_path, mode)
             except OSError:
                 pass                                           # Windows servers ignore modes
-        except OSError as exc:
-            raise SSHError(f"Could not write {remote_path} on the machine ({exc}).") from None
+        except (paramiko.SSHException, OSError, EOFError) as exc:
+            raise SSHError(f"Could not write {remote_path} on the machine ({exc or type(exc).__name__}).") from None
         finally:
-            sftp.close()
+            if sftp is not None:
+                sftp.close()
 
     def open_stream(self, command: str) -> Stream:
-        chan = self._need().open_session(timeout=CONNECT_TIMEOUT)
-        chan.exec_command(command)
-        return _ParamikoStream(chan, self.creds.secrets())
+        import paramiko
+        chan = self._session()
+        try:
+            chan.exec_command(command)
+        except (paramiko.SSHException, OSError, EOFError) as exc:
+            raise SSHError(f"The runner could not be started ({exc or type(exc).__name__}).") from None
+        return _ParamikoStream(chan)
 
     def close(self) -> None:
         t, self._t = self._t, None

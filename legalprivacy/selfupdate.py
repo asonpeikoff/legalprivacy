@@ -102,7 +102,12 @@ def download_and_swap(rel: dict, exe: Path, opener=urllib.request.urlopen, log=N
         prev = exe.with_name(exe.name + ".previous")
         if exe.exists():
             os.replace(exe, prev)
-        os.replace(tmp, exe)
+        try:
+            os.replace(tmp, exe)
+        except OSError:
+            if prev.exists() and not exe.exists():
+                os.replace(prev, exe)                  # put the old one back: never leave no program at all
+            raise
         return prev
     finally:
         if tmp.exists():

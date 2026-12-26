@@ -1,6 +1,10 @@
+import random
+import socket
+from types import SimpleNamespace
+
 import pytest
 
-from legalprivacy import dnsplan, leakcheck, vpndns
+from legalprivacy import dnsplan, leakcheck, nettools, vpndns
 from legalprivacy.timing import about
 
 
@@ -30,7 +34,7 @@ def test_advice_and_status():
     off = vpndns.assess(["103.86.96.100"], [])
     assert off["status"] == "bad" and "Connect NordVPN" in off["advice"]
     assert vpndns.assess(["103.86.96.100"], [], "Some Host", "host")["status"] == "info"
-    assert vpndns.assess(["194.242.2.2"], [])["status"] == "info"       # public encrypted service, fine without the VPN
+    assert vpndns.assess(["198.245.51.147"], [])["status"] == "info"
     other = vpndns.assess(["103.86.96.100"], ["tun0"], "Mullvad VPN AB", "vpn")
     assert other["status"] == "info" and "Mullvad" in other["advice"]
 
@@ -47,3 +51,47 @@ def test_leak_check_scores_it():
 def test_waits_are_random_within_range():
     got = {about(10) for _ in range(50)}
     assert len(got) > 1 and all(7 <= x <= 13 for x in got)
+
+
+def test_a_mesh_network_or_an_unconfirmed_vpn_is_not_called_safe():
+    assert vpndns.assess(["103.86.96.100"], ["tailscale0"], "Comcast Cable")["status"] == "bad"
+    assert vpndns.assess(["172.16.0.1"], ["tailscale0"]) is None                      # a home router, not IVPN
+    d = vpndns.assess(["103.86.96.100"], ["tun0"], "Comcast Cable")                   # a work VPN, say
+    assert d["status"] == "info" and "Comcast Cable" in d["detail"]
+    assert vpndns.assess(["103.86.96.100"], ["nordlynx"], "Comcast Cable")["status"] == "ok"
+    assert vpndns.assess(["103.86.96.100"], ["tun0"], "unknown")["status"] == "ok"
+
+
+def test_encrypted_lookups_and_owners_under_another_name():
+    assert vpndns.assess(["194.242.2.2"], [])["status"] == "ok"                       # Mullvad's only answer encrypted
+    assert vpndns.assess(["103.86.96.100"], [], encrypted=True)["status"] == "ok"
+    assert vpndns.assess(["194.242.2.2", "8.8.8.8"], [])["status"] == "info"
+    d = vpndns.assess(["103.86.96.100"], ["wg0"], "31173 Services AB", "vpn")         # Mullvad's network
+    assert d["status"] == "info" and "Mullvad" in d["detail"]
+
+
+@pytest.mark.parametrize("org,host,kind", [
+    ("AS5650 Frontier Communications", "static.dllstx.fios.frontier.net", None), ("AS1 Olympia Fiber", "", None),
+    ("AS1 Utopia Networks", "", None), ("AS1 Some ISP", "node1.tier.net", "host"), ("AS1 PIA Inc", "", "vpn"),
+    ("AS1 Host", "us1.expressvpn.example", "vpn"), ("AS62371 Proton AG", "", "vpn"), ("AS9009 M247 Europe SRL", "", "host"),
+])
+def test_a_vpn_company_is_matched_by_whole_words(org, host, kind):
+    assert nettools.vpn_provider({"org": org, "hostname": host})[0] == kind
+
+
+def test_macos_built_in_tunnels_are_not_a_vpn(monkeypatch):
+    psutil = pytest.importorskip("psutil")
+    from types import SimpleNamespace as N
+    up, down = N(isup=True), N(isup=False)
+    monkeypatch.setattr(psutil, "net_if_stats", lambda: {"utun0": up, "utun4": up, "wg0": down, "en0": up, "NordLynx": up})
+    monkeypatch.setattr(psutil, "net_if_addrs", lambda: {"utun0": [N(family=socket.AF_INET6)], "utun4": [N(family=socket.AF_INET)]})
+    assert nettools.vpn_interfaces() == ["utun4", "NordLynx"]
+
+
+def test_a_dns_check_says_it_is_checking_before_its_thread_runs(monkeypatch):
+    started = []
+    monkeypatch.setattr(dnsplan.threading, "Thread", lambda **k: SimpleNamespace(start=lambda: started.append(k["name"])))
+    plan = dnsplan.DnsPlan(random.Random(1), SimpleNamespace(resolvers=[]))
+    plan.check_async()
+    plan.check_async()                                 # already on its way: not twice
+    assert plan.checking and started == ["dns-check"]

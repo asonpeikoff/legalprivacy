@@ -509,7 +509,8 @@ class ToolsTab(Tab):
         page(self, app).columnconfigure(1, weight=1)
         self._speed_job = None
         c = add_card(self, app, "Privacy check", "proof")
-        c.note("What actually protects you, checked on this computer only. Nothing is sent anywhere.")
+        c.note("What actually protects you. To tell whether you use a VPN, it asks ifconfig.me for your public address and "
+               "ipinfo.io who owns it; the rest is checked on this computer.")
         self.priv = self._tool(c, "Run privacy check", self.privacy)
         c = add_card(self, app, "DNS leak check", "proof")
         c.note("Shows which DNS servers your computer is set to use (often just a router, VPN or Qubes network qube "

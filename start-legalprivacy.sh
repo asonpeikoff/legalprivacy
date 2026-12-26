@@ -49,7 +49,7 @@ SUM=$(cksum pyproject.toml | cut -d' ' -f1)
 [ "$(cat .venv/.installed 2>/dev/null)" = "$SUM" ] || NEED=1
 if [ "$NEED" = 1 ]; then
   echo "Installing or updating what legalPrivacy needs…"
-  .venv/bin/python -m pip install --quiet -e . || { echo "Install failed"; read -r -p "Press Enter…"; exit 1; }
+  .venv/bin/python -m pip install --quiet -e ".[remote]" || { echo "Install failed"; read -r -p "Press Enter…"; exit 1; }
   echo "$SUM" > .venv/.installed
 fi
 DIR=$(pwd)

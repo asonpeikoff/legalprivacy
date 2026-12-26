@@ -123,7 +123,7 @@ def dns_leak_check(secure_ips: list[str]) -> dict:
     chosen = set(_valid_ips(secure_ips))
     qubes = qubes_vm_type()
     rows = []
-    vpn_seen = bool(vpn_interfaces())
+    vpn_seen = bool(vpndns.tunnels(vpn_interfaces()))
     for ip in info["resolvers"]:
         try:
             private = ipaddress.ip_address(ip).is_private
@@ -213,7 +213,8 @@ UBO_CHROMIUM_IDS = ("cjpalhdlnbpafiamejdnhcphjbkeiagm", "ddkjiahejlhfcafbddmgiah
                     "odfafepnkmbhccpbejgmiehpchacaeak")                                     # uBO (Edge store)
 UBO_FIREFOX_ID = "uBlock0@raymondhill.net"
 UBO_FIREFOX = UBO_FIREFOX_ID + ".xpi"
-_VPN_IF = ("tun", "tap", "wg", "ppp", "ipsec", "nordlynx", "proton", "mullvad", "tailscale")
+_VPN_IF = ("tun", "tap", "wg", "ppp", "ipsec", "nordlynx", "nordvpn", "proton", "mullvad", "surfshark", "windscribe", "ivpn",
+           "expressvpn", "openvpn", "tailscale")
 # Firefox-family profile folders beyond the ones the history reader knows (forks, Flatpaks, Tor/Mullvad Browser).
 _MORE_FIREFOX_BASES = (".librewolf", ".waterfox", ".floorp", ".var/app/io.gitlab.librewolf-community/.librewolf",
                        ".var/app/net.waterfox.waterfox/.waterfox", ".var/app/one.ablaze.floorp/.floorp")
@@ -285,7 +286,7 @@ def _content_blocker() -> list[str]:
 
 # Who owns the address the world sees: names of VPN companies, and networks that mostly rent servers to VPNs.
 VPN_ORGS = ("proton", "nordvpn", "nord security", "tefincom", "packethub", "mullvad", "31173 services", "expressvpn", "surfshark",
-            "private internet access", "pia ", "cyberghost", "kape", "windscribe", "ivpn", "airvpn", "torguard",
+            "private internet access", "pia", "cyberghost", "kape", "windscribe", "ivpn", "airvpn", "torguard",
             "hide.me", "purevpn", "gz systems", "ipvanish", "strongvpn", "hotspot shield", "pango", "astrill",
             "perfect privacy", "ovpn", "azire", "vpn")
 VPN_HOSTS = ("m247", "datacamp", "cdn77", "clouvider", "xtom", "leaseweb", "zenlayer", "hostroyale", "creanova",
@@ -318,25 +319,46 @@ def external_ip_owner(timeout: float | None = None) -> dict:
     return out
 
 
+def _names(keys: tuple[str, ...], text: str) -> bool:
+    """One of the keys appears as a word of its own ("tier.net" is not in "frontier.net", nor "pia" in "Olympia"). Only
+    "vpn" also counts inside a word."""
+    return any(k in text if k == "vpn" else re.search(rf"(?<![a-z0-9]){re.escape(k)}(?![a-z])", text) for k in keys)
+
+
 def vpn_provider(owner: dict) -> tuple[str | None, str]:
     """('vpn' | 'host' | None, why) from external_ip_owner(): 'vpn' when the address belongs to a VPN company,
     'host' when it is a server network that VPNs commonly rent."""
     text = f"{owner.get('org', '')} {owner.get('hostname', '')}".lower()
     org = re.sub(r"^as\d+\s+", "", owner.get("org") or "", flags=re.I) or "unknown"
-    if any(k in text for k in VPN_ORGS):
+    if _names(VPN_ORGS, text):
         return "vpn", org
-    if any(k in text for k in VPN_HOSTS):
+    if _names(VPN_HOSTS, text):
         return "host", org
     return None, org
 
 
 def vpn_interfaces() -> list[str]:
+    """VPN-style network interfaces that are up. macOS always has a few `utun` ones of its own; only those with an IPv4
+    address are a VPN."""
     import socket
+    try:
+        import psutil
+        addrs = psutil.net_if_addrs()
+        names = [n for n, st in psutil.net_if_stats().items() if st.isup]
+        return [n for n in names if n.lower().startswith(_VPN_IF)
+                or (n.startswith("utun") and any(x.family == socket.AF_INET for x in addrs.get(n, ())))]
+    except Exception:                       # no psutil, or a system it can't read: the plain list of names
+        pass
     try:
         names = [n for _, n in socket.if_nameindex()]
     except (OSError, AttributeError):
         return []
     return [n for n in names if n.lower().startswith(_VPN_IF)]
+
+
+def dns_over_tls() -> bool:
+    """True when systemd-resolved sends this computer's lookups over TLS."""
+    return platform.system() == "Linux" and "+DNSOverTLS" in _run(["resolvectl", "status"])
 
 
 def _mac_row(add) -> None:
@@ -399,10 +421,10 @@ def privacy_check(ctl) -> list[dict]:
         add("VPN", "info", "No VPN seen" + (f": {seen}, not a known VPN company." if seen else
                                              f" ({owner['error']})." if owner.get("error") else "."),
             "A VPN moves what your ISP sees to the VPN provider; noise still helps against whoever sees your traffic.")
-    dot = "+DNSOverTLS" in _run(["resolvectl", "status"]) if platform.system() == "Linux" else False
+    dot = dns_over_tls()
     res = system_resolvers()["resolvers"]
     from .dnsplan import system_resolvers as upstream_resolvers
-    vd = vpndns.assess(res + [ip for ip in upstream_resolvers() if ip not in res], vpn, org, kind)
+    vd = vpndns.assess(res + [ip for ip in upstream_resolvers() if ip not in res], vpn, org, kind, dot)
     if vd:
         add("Encrypted DNS", {"bad": "warn"}.get(vd["status"], vd["status"]), vd["detail"], vd["advice"])
     elif vpn_on:

@@ -3,7 +3,7 @@
 Every address comes from the provider's own documentation (the `source` link). `tunnel` addresses are private: they
 exist only inside that VPN, but a home router can use the same numbers, so they count only while a VPN is seen.
 `public` addresses are recognised with or without one. Pure functions: nothing here touches the network.
-Providers that publish no fixed address (ExpressVPN, AirVPN) are deliberately left out.
+ExpressVPN and AirVPN are left out: no fixed address could be confirmed in their documentation.
 """
 from __future__ import annotations
 
@@ -36,6 +36,20 @@ PROVIDERS: dict[str, dict] = {
 }
 
 
+# What the owner of a provider's exit addresses, or its network interface, is called.
+ALIASES = {"NordVPN": ("nord", "tefincom"), "Proton VPN": ("proton",), "Mullvad": ("mullvad", "31173 services"),
+           "Surfshark": ("surfshark",), "Private Internet Access": ("private internet access", "wgpia"),
+           "IVPN": ("ivpn",), "Windscribe": ("windscribe",)}
+ENCRYPTED_ONLY = ("Mullvad",)        # its public addresses answer only DNS over TLS or HTTPS (see `source`)
+PLAIN = ("NordVPN", "Surfshark")     # meant to be used inside the VPN
+MESH = ("tailscale", "zt", "netbird")     # links your own devices together; your web traffic does not leave through it
+
+
+def tunnels(interfaces: list[str]) -> list[str]:
+    """The interfaces that can carry your internet traffic to a VPN company (mesh networks can't be counted on to)."""
+    return [i for i in interfaces if not i.lower().startswith(MESH)]
+
+
 def provider_of(ip: str, vpn_seen: bool) -> str | None:
     """The VPN whose resolver `ip` is, or None. Private addresses count only while a VPN is seen."""
     try:
@@ -50,13 +64,20 @@ def provider_of(ip: str, vpn_seen: bool) -> str | None:
     return None
 
 
-def assess(resolvers: list[str], vpn_interfaces: list[str], vpn_owner: str = "", owner_kind: str | None = None) -> dict | None:
+def _is(name: str, text: str) -> bool:
+    return any(a in text.lower() for a in ALIASES[name])
+
+
+def assess(resolvers: list[str], vpn_interfaces: list[str], vpn_owner: str = "", owner_kind: str | None = None,
+           encrypted: bool = False) -> dict | None:
     """What the computer's resolvers say when one of them belongs to a VPN company; None when none does.
 
-    vpn_owner / owner_kind describe who owns the public address (nettools.vpn_provider). Returns
-    {"provider", "ip", "status" (ok, bad or info: only ok and bad move the score), "detail", "advice", "vpn_on"}.
+    vpn_owner / owner_kind describe who owns the public address (nettools.vpn_provider); encrypted: the system sends its
+    lookups over TLS. Returns {"provider", "ip", "status" (ok, bad or info: only ok and bad move the score), "detail",
+    "advice", "vpn_on"}.
     """
-    vpn_on = bool(vpn_interfaces) or owner_kind == "vpn"
+    ifaces = tunnels(vpn_interfaces)
+    vpn_on = bool(ifaces) or owner_kind == "vpn"
     found = [(ip, name) for ip in resolvers if (name := provider_of(ip, vpn_on))]
     if not found:
         return None
@@ -67,28 +88,35 @@ def assess(resolvers: list[str], vpn_interfaces: list[str], vpn_owner: str = "",
             loopback = ipaddress.ip_address(x).is_loopback
         except ValueError:
             continue
-        if not loopback and not provider_of(x, vpn_on):
+        if not loopback and provider_of(x, vpn_on) != name:
             others.append(x)
 
     def out(status: str, detail: str, advice: str) -> dict:
         return {"provider": name, "ip": ip, "status": status, "detail": detail, "advice": advice, "vpn_on": vpn_on}
 
     seen = f"{name}'s resolver {ip}"
-    other_vpn = next((n for n in PROVIDERS if owner_kind == "vpn" and n != name
-                      and n.split()[0].lower() in vpn_owner.lower()), None)
+    sees = f"{name} can still see every name you look up; the noise helps blur which ones are yours."
+    public = not ipaddress.ip_address(ip).is_private
+    other_vpn = next((n for n in PROVIDERS if owner_kind == "vpn" and n != name and _is(n, vpn_owner)), None)
     if other_vpn:
         return out("info", f"{seen}, but your public address belongs to {other_vpn}.",
                    f"Two companies now see parts of your traffic. Unless you chose that, use {other_vpn}'s own DNS.")
-    if vpn_on and others:
+    if others:
         return out("info", f"{seen}, and also {', '.join(others)}.",
-                   "Some lookups may skip the VPN. Turn on the VPN app's DNS leak protection, then run a leak test.")
+                   "Some lookups may skip the VPN. Turn on the VPN app's DNS leak protection, then run a leak test." if vpn_on else
+                   f"Some lookups go to the others instead. Keep only {name}'s if that is the one you want.")
+    if public and (encrypted or name in ENCRYPTED_ONLY):
+        return out("ok", f"{seen}, over an encrypted connection.", sees)
     if vpn_on:
-        return out("ok", f"{seen}: lookups stay inside the VPN tunnel.",
-                   f"{name} can still see every name you look up; the noise helps blur which ones are yours.")
+        owner_known = bool(vpn_owner) and "unknown" not in vpn_owner.lower()
+        if public and owner_known and owner_kind is None and not any(_is(name, i) for i in ifaces):
+            return out("info", f"{seen}. A VPN-style connection is up, but your public address belongs to {vpn_owner}.",
+                       f"Lookups may be going out beside the VPN. Check that {name} is connected.")
+        return out("ok", f"{seen}: lookups stay inside the VPN tunnel.", sees)
     if owner_kind == "host":
         return out("info", f"{seen}. A VPN may be running on your router, but that can't be confirmed from here.",
                    f"Check that the VPN is on. Without it, lookups to {name} can be read on the way.")
-    if name in ("NordVPN", "Surfshark"):
+    if name in PLAIN:
         return out("bad", f"{seen} is set, but no VPN is seen.",
                    f"Connect {name}, or remove this DNS setting and use encrypted DNS (DoH or DoT). Plain lookups "
                    "can be read by your internet provider.")

@@ -233,7 +233,7 @@ class UIServer:
                         return self._send(200, ctl.traffic_export(fmt).encode(), ctype,
                                           {"Content-Disposition": f"attachment; filename=legalprivacy-history.{fmt}"})
                     if u.path == "/api/history":
-                        return self._json(ctl.history_series(float((q.get("hours") or ["24"])[0] or 24)))
+                        return self._json(ctl.history_series(_qfloat(q, "hours", "24")))
                     if u.path == "/api/hits":
                         return self._json({"hits": ctl.hits(_qint(q, "after", "0"))})
                     if u.path == "/api/logs":

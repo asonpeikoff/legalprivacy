@@ -31,6 +31,8 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeout
 from pathlib import Path
 
+from .timing import about
+
 GOV_NETS = ["6.0.0.0/8", "11.0.0.0/8", "22.0.0.0/8", "26.0.0.0/8", "28.0.0.0/8", "29.0.0.0/8", "30.0.0.0/8", "33.0.0.0/8",
             "55.0.0.0/8", "214.0.0.0/8", "215.0.0.0/8"]
 DBIP_URL = "https://download.db-ip.com/free/dbip-city-lite-{ym}.csv.gz"
@@ -279,4 +281,4 @@ def maintain(log=None, stop=lambda: False) -> None:
         except Exception as exc:
             if log:
                 log.info("app", f"Address-list update failed: {exc!r}")
-        time.sleep(3600)
+        time.sleep(about(3600))

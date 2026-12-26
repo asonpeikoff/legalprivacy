@@ -733,6 +733,71 @@ def test_real_ssh_unreachable_host_message():
 
 
 @needs_paramiko
+def test_a_port_that_is_not_ssh_ends_the_test_with_a_plain_message(tmp_path):
+    import socket
+    srv = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        c, _ = srv.accept()
+        c.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+        c.close()
+    threading.Thread(target=serve, daemon=True).start()
+    mgr = RR.RemoteManager(EventLog(), path=tmp_path / "m.json", store=SC.HostKeyStore(tmp_path / "h.json"))
+    mid = mgr.add(f"pat@127.0.0.1:{srv.getsockname()[1]}", password="s3cret", authorised=True)["id"]
+    r = mgr.test(mid)
+    srv.close()
+    assert not r["ok"] and "SSH port" in r["message"] and mgr.get(mid).state == "error"      # not "Testing…" for ever
+
+
+def test_an_unexpected_failure_never_leaves_a_machine_testing(tmp_path, monkeypatch):
+    mgr, _ = manager(tmp_path)
+    mid = add(mgr)["id"]
+    monkeypatch.setattr(mgr, "_connect", lambda *a: 1 / 0)
+    assert mgr.test(mid)["status"] == "error" and mgr.get(mid).state == "error"
+
+
+def test_stop_while_still_connecting_never_starts_the_runner(tmp_path, monkeypatch):
+    mgr, _ = manager(tmp_path, stream_lines=[], hold=True)
+    mid = add(mgr)["id"]
+    trust_it_manual(mgr, mid)
+    gate, real = threading.Event(), mgr._connect
+    monkeypatch.setattr(mgr, "_connect", lambda *a: (gate.wait(10), real(*a))[1])
+    mgr.start(mid)
+    m = mgr.get(mid)
+    join = m.thread.join
+    monkeypatch.setattr(m.thread, "join", lambda timeout=None: join(timeout=0.1))
+    assert mgr.stop(mid)["state"] == "stopping"
+    gate.set()
+    assert wait_for(lambda: m.state == "idle") and not F.FakeTransport.instances[-1].streams
+
+
+def test_a_page_with_odd_links_does_not_end_the_runner():
+    links, assets = RA.parse_page('<a href="/my page.html?q=a b#x">1</a><a href="/caf\u00e9">2</a><a href="/a%20b">3</a>'
+                                  '<a href="http://[bad">4</a><img src="/i 1.png">', "https://a.org/")
+    assert links == ["https://a.org/my%20page.html?q=a%20b", "https://a.org/caf%C3%A9", "https://a.org/a%20b"]
+    assert assets == ["https://a.org/i%201.png"]
+    import http.client
+    for exc in (http.client.InvalidURL("x"), http.client.IncompleteRead(b""), http.client.BadStatusLine("x")):
+        a = RA.Agent({"dry_run": True, "lanes": {"search": False, "dns": False, "download": False}}, sleep=lambda s: None)
+
+        def fail(*_a, _exc=exc, **_k):
+            raise _exc
+        a.net.fetch = fail
+        assert a.step() and a.counts["error"] == 1
+
+
+def test_the_stop_command_leaves_another_program_with_that_number_alone(tmp_path):
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        (tmp_path / "agent.pid").write_text(str(p.pid))
+        if Path("/proc/self/cmdline").exists():
+            assert json.loads(_run_agent(["stop", str(tmp_path)]).stdout)["stopped"] is False and p.poll() is None
+    finally:
+        p.kill()
+        p.wait()
+
+
+@needs_paramiko
 def test_end_to_end_manager_runs_the_real_runner_over_real_ssh(ssh_server, tmp_path, monkeypatch):
     srv = ssh_server
     store = SC.HostKeyStore(tmp_path / "h.json")

@@ -1,13 +1,34 @@
 # Changelog
 
-## Unreleased
+## v2.28.0
 
+- **The Remote tab works in the downloaded program.** The SSH part was never packed into the AppImage, the plain program,
+  the .deb or the .rpm, so the tab could only say "install paramiko". It is included now, the start scripts install it too,
+  and a release is not built without it. The Docker image gets it as well, with the browser-like plain lane and the Proof
+  tab's connection counts, which it also lacked.
+- **A remote machine no longer stops by itself after a page with an odd link.** One link with a space in it, or one broken
+  answer from a site, ended the runner. Links are now asked for the way a browser does, and a bad page is one failed visit.
+- **Remote machines: Test and Stop always end.** A port that is not SSH, or a connection that breaks, left a machine on
+  "Testing…" for good; now it says what went wrong. Stop pressed while a machine is still connecting really stops it. The
+  stop command never ends another program that has taken over the runner's process number. The tab opens on Windows.
+- **The VPN and DNS checks make fewer wrong claims.** Frontier customers were told they were on a VPN's server network, and
+  names like "Olympia" or "Utopia" counted as a VPN. A Tailscale-style network no longer counts as a VPN for your lookups,
+  and a VPN company's resolver is only called safe when that VPN, or an encrypted connection, is really seen. VPNs on
+  macOS are now seen, and connections that are switched off no longer count.
+- **The leak check waits for its DNS check.** It could start reading the results before the check had begun, and score old ones.
+- **The privacy check says what it sends.** Its card said "Nothing is sent anywhere", but it asks ifconfig.me for your public
+  address and ipinfo.io who owns it. The card now says so.
+- **The ML tab's demo person keeps your hours.** Their day was built on Greenwich time, so anywhere else they were
+  awake and asleep at the wrong times, and the demo's score was off.
+- **An update that fails halfway puts the old program back**, so there is always one to start.
+- **Background checks no longer run on a fixed clock.** Looking for updates, new lists, fresh bridges, and the optional Tor
+  exit check each wait a freshly drawn time.
 - **The DNS checks now recognise the resolvers of major VPNs.** NordVPN, Proton VPN, Mullvad, Surfshark, Private
   Internet Access, IVPN and Windscribe resolvers are named, using addresses from each provider's own documentation.
   The privacy check and leak check say whether the resolver fits the VPN you have on, and the leak score counts it
   (for example, a NordVPN resolver with no VPN seen fails). Private in-tunnel addresses count only while a VPN is
-  seen, because a home router can use the same numbers. ExpressVPN and AirVPN publish no fixed address, so they are
-  not recognised. The waits and timeouts of these checks are now drawn at random.
+  seen, because a home router can use the same numbers. ExpressVPN and AirVPN are not recognised: no fixed
+  address could be confirmed in their documentation. The waits and timeouts of these checks are now drawn at random.
 
 - **The default persona has a new name, and there is an ordinary one.** "Default mix" is now called Renaissance Man; the app
   still starts with it for now. The new persona, Default, is an ordinary person (everyday sites, shopping, news, streaming,
@@ -276,8 +297,6 @@
 - **An upgrade could still show the setup wizard instead of asking whether to keep your settings.** The settings-folder move (from the pre-rename folder to the new name) skipped the copy entirely when the new folder already existed and had anything in it — even if your settings and dashboard token were still in the old folder. The app then started as a first run: setup wizard, no keep-or-reset question, and a new token, so a saved dashboard link stopped working too. The move now copies in whatever the new folder is missing (settings, token) and never overwrites what it already has. The app also logs which settings file it is reading at startup, so the next time this happens the answer is in `journalctl -u legalprivacy`.
 
 - **Rename leftovers cleaned out.** Audited the whole repo for anything the noisyCricket → legalPrivacy rename left behind: no stale files or folders, no imports of the old module name, no old repo addresses, no empty folders. The only stale item was one line in a research note pointing at the old checkout path, now fixed. Everything still carrying the old name is deliberate and stays: the old commands (`cricket`, `cricket-launch`), the `CRICKET_*` settings, the one-time settings-folder move, and the old Tor relay nickname — all so existing setups keep working.
-
-## v2.27.0
 
 - **The after-update question now fires on packaged copies too, and duck.ai chats no longer switch on before you answer it.** A packaged copy (AppImage, .deb, .rpm, self-update) has no `.git`, so its build id used to be just the version number — and the question only fired when that changed. Now a packaged copy also carries a short hash of the release file, so a new release changes the build id even when the version number does not (this release is 2.27.0, so the question fires for it either way). The start-up log now says plainly which it is — "Updated from … to …: asking whether to keep your settings", "your settings were kept", "settings are back to their defaults (no answer)" after the 3-minute wait, or "No update: your settings were saved by this copy" — and the dashboard state now carries `settings_version` so you can see it there too. And the duck.ai chat move (chats back on, because the chat method works now) no longer runs while the question is still open: it waits for your answer — on if you keep your settings, already on in the fresh defaults if you reset — and the log says "UPGRADE CHANGE" when it moves, so it is never a silent change.
 

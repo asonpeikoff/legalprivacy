@@ -1722,13 +1722,13 @@ class Controller:
         return self.update_state()
 
     def update_watch(self) -> None:
-        """Ask GitHub once at start-up and then twice a day."""
+        """Ask GitHub soon after start-up and then about every six hours."""
         def loop():
             from . import selfupdate
-            time.sleep(30)                                    # the banner needs an answer soon after start-up
+            time.sleep(about(30))                              # the banner needs an answer soon after start-up
             if self.app.get("update_check", True):
                 self.update_check()
-            time.sleep(570)                                   # automatic installs wait a while longer: not while starting
+            time.sleep(about(570))                            # automatic installs wait a while longer: not while starting
             while True:
                 if self.app.get("update_check", True):
                     self.update_check()
@@ -1740,7 +1740,7 @@ class Controller:
                     self.tor_manager().refresh_if_newer()     # and so does the Tor the app runs
                 except Exception as exc:
                     self.log.info("tor", f"Tor update check failed: {exc!r}")
-                time.sleep(21600)
+                time.sleep(about(21600))
         threading.Thread(target=loop, daemon=True, name="update-watch").start()
 
     # ── Tor Browser (for your own private browsing) ──────────────────────────
@@ -1793,7 +1793,7 @@ class Controller:
         def loop():
             while True:
                 self.torbrowser.auto_update()       # installs a newer release (signature checked) when it isn't open
-                time.sleep(21600)
+                time.sleep(about(21600))
         threading.Thread(target=loop, daemon=True, name="torbrowser-watch").start()
 
     # ── Relay (a separate Tor process; starts with the app as a public middle relay by default) ──
@@ -2178,7 +2178,7 @@ class Controller:
         def loop():
             while self.app.get("auto_refresh_sources"):     # switching it off in Settings ends the timer
                 self.feeds.refresh_async()
-                time.sleep(1800)
+                time.sleep(about(1800))
             self._feed_timer_started = False
         threading.Thread(target=loop, daemon=True, name="feed-timer").start()
 

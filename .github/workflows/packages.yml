@@ -21,9 +21,11 @@ jobs:
           python-version: '3.12'
       - name: Build the one-file program
         run: |
-          pip install -e .
+          pip install -e '.[remote]'
           pip install pyinstaller
           pyinstaller legalprivacy.spec --clean --noconfirm
+          pyi-archive_viewer -r -l dist/legalprivacy-launch > contents.txt
+          grep -q paramiko contents.txt     # without it the Remote tab cannot work in the downloaded program
       - name: Wrap it in an AppImage
         run: |
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
