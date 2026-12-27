@@ -4,9 +4,11 @@ REM and updates it whenever the requirements (pyproject.toml) change.
 cd /d "%~dp0"
 where py >nul 2>nul && (set PY=py -3) || (set PY=python)
 set NEED=0
-if not exist .venv\Scripts\python.exe (
-  echo First run: setting things up, one moment...
-  %PY% -m venv .venv || (echo Python 3.10+ is required: https://www.python.org/downloads/ & pause & exit /b 1)
+REM A cancelled first run can leave .venv with a python but no pip: then make it again from scratch.
+.venv\Scripts\python -m pip --version >nul 2>nul
+if errorlevel 1 (
+  echo Setting things up, one moment...
+  %PY% -m venv --clear .venv || (echo Python 3.10+ is required: https://www.python.org/downloads/ & pause & exit /b 1)
   set NEED=1
 )
 fc /b pyproject.toml .venv\installed-pyproject.toml >nul 2>nul || set NEED=1

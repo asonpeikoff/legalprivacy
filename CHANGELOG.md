@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The start scripts repair a half-made environment.** A cancelled first run could leave `.venv` without pip, and every later start failed with "No module named pip". The scripts now check pip works and rebuild `.venv` if it does not.
 - **`./start-legalprivacy.sh --update --force`.** Updates a checkout where a normal update is stuck (edited files, a half-done merge, another branch, files owned by root). Your changes are saved in `git stash` and a backup branch first.
 
 ## v2.28.0

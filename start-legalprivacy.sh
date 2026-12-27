@@ -43,9 +43,15 @@ if [ -d .git ] && command -v git >/dev/null 2>&1; then
 fi
 PY=$(command -v python3 || command -v python) || { echo "Python 3.10+ is required."; read -r -p "Press Enter…"; exit 1; }
 NEED=0
-if [ ! -x .venv/bin/python ]; then
-  echo "First run: setting things up, one moment…"
-  "$PY" -m venv .venv || { echo "Could not create the environment"; read -r -p "Press Enter…"; exit 1; }
+# A first run that was cancelled (or a missing python3-venv, or a Python upgrade) can leave .venv with a python
+# but no pip: check pip really works, and if not, make the environment again from scratch.
+if ! .venv/bin/python -m pip --version >/dev/null 2>&1; then
+  echo "Setting things up, one moment…"
+  if ! { "$PY" -m venv --clear .venv && .venv/bin/python -m pip --version >/dev/null 2>&1; }; then
+    rm -rf .venv
+    echo "Could not create the environment. On Debian or Ubuntu first run:  sudo apt install python3-venv"
+    read -r -p "Press Enter…"; exit 1
+  fi
   NEED=1
 fi
 SUM=$(cksum pyproject.toml | cut -d' ' -f1)
