@@ -76,7 +76,8 @@ dashboard answers (or shows the service's error if it does not). The link is als
 `systemctl status legalprivacy` and in `journalctl -u legalprivacy -f`; `./start-legalprivacy.sh --url` prints it any
 time. `./start-legalprivacy.sh --uninstall-service` removes it.
 
-**Update it.** `./start-legalprivacy.sh --update` pulls the newest code, installs changed requirements, refreshes the
+**Update it.** (Stuck? `./start-legalprivacy.sh --update --force` switches to the newest `master` and keeps your
+changes in `git stash` and a backup branch.) `./start-legalprivacy.sh --update` pulls the newest code, installs changed requirements, refreshes the
 service file, restarts it and prints the link. After an update the app asks once whether to keep your settings; with no
 answer in 3 minutes it starts from the new defaults (your old settings are saved as a backup file; history, My List,
 sign-ins and the relay's identity are always kept). Tick "Keep my settings when legalPrivacy updates" in Settings to skip
