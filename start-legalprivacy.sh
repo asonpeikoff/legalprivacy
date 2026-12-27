@@ -17,6 +17,9 @@
 #                                              service file is new or changed.
 #   ./start-legalprivacy.sh --update           git pull, then everything that must follow: dependencies, the service
 #                                              file, and a restart; prints the dashboard link
+#   ./start-legalprivacy.sh --update --force   when a normal update is stuck (edited files, a half-done merge, another
+#                                              branch, files owned by root): switch to the newest master anyway. Your
+#                                              own changes are saved first (git stash, and a backup branch), not deleted
 #   ./start-legalprivacy.sh --uninstall-service   remove that service again
 #   ./start-legalprivacy.sh --url              print the dashboard link (for the service, or a running copy)
 cd "$(dirname "$0")" || exit 1
@@ -225,6 +228,32 @@ public_url() {
   esac
 }
 
+# --update --force: make this checkout the newest master whatever state it is in. Nothing of yours is thrown away:
+# local commits stay on a backup branch and edited or new files go into git stash. Ignored files (.venv) are untouched.
+force_update() {
+  local url stamp g
+  url=$(public_url); stamp=$(date +%Y%m%d-%H%M%S)-$$
+  g() { git -c user.name=legalPrivacy -c user.email=update@localhost -c credential.helper= -c core.hooksPath=/dev/null "$@"; }
+  if find . -xdev ! -user "$(id -u)" -print -quit 2>/dev/null | grep -q .; then
+    echo "Some files belong to another account; taking them back (needs your password for sudo)…"
+    sudo chown -R "$(id -un):$(id -gn)" . || return 1
+  fi
+  if ! pgrep -x git >/dev/null 2>&1; then rm -f .git/index.lock; fi   # left behind by an interrupted git
+  # Download first: with no network, nothing here is changed.
+  GIT_TERMINAL_PROMPT=0 g fetch "$url" master || return 1
+  g rev-parse --verify -q HEAD >/dev/null || return 1
+  g branch "backup-$stamp" HEAD || return 1
+  g merge --quit >/dev/null 2>&1; g rebase --quit >/dev/null 2>&1; g cherry-pick --quit >/dev/null 2>&1
+  g reset -q || return 1                        # clears conflict markers from the index; the files stay as they are
+  if [ -n "$(g status --porcelain)" ]; then
+    g stash push -q -u -m "before forced update $stamp" || return 1
+    echo "Your changed files were saved. See them with: git stash list"
+  fi
+  g checkout -q -f -B master FETCH_HEAD || return 1
+  g update-ref refs/remotes/origin/master HEAD
+  echo "Now on the newest master. Your previous commit is kept as branch backup-$stamp."
+}
+
 case "${1:-}" in
   --stop)
     if is_running || service_active || old_service_active; then
@@ -248,13 +277,17 @@ case "${1:-}" in
     install_service
     exit 0 ;;
   --update)
-    if [ -d .git ]; then
+    [ -z "${2:-}" ] || [ "$2" = --force ] || { echo "Unknown option '$2'. Use: --update or --update --force"; exit 1; }
+    if [ -d .git ] && [ "${2:-}" = --force ]; then
+      echo "Forcing the newest version…"
+      force_update || { echo "The forced update did not work (see above). Nothing was restarted."; exit 1; }
+    elif [ -d .git ]; then
       echo "Getting the newest version…"
       # Always over public HTTPS (public_url): an update never needs a GitHub login or SSH key.
       URL=$(public_url)
       BR=$(git rev-parse --abbrev-ref HEAD 2>/dev/null); [ "$BR" = HEAD ] && BR=master
       GIT_TERMINAL_PROMPT=0 git -c credential.helper= pull --ff-only "$URL" "$BR" \
-        || { echo "git pull did not work (see above). Nothing was restarted."; exit 1; }
+        || { echo "git pull did not work (see above). Nothing was restarted. To update anyway:  ./start-legalprivacy.sh --update --force"; exit 1; }
       git update-ref "refs/remotes/origin/$BR" HEAD 2>/dev/null   # so "git status" does not say you are behind
     fi
     # Run again on the new script, so its new requirements check and service file are the ones used.

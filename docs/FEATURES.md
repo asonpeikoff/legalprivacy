@@ -359,6 +359,8 @@ visits (section 3b) are part of the same extension.
 - **Downloads**: the AppImage (any Linux, own Python inside, updates itself), the plain one-file program, and .rpm /
   .deb packages (own Python inside; /opt/legalprivacy, `legalprivacy` command, menu entry, `legalprivacy@<user>` service
   that runs as that user; updated through the package).
+- **Forced update**: `./start-legalprivacy.sh --update --force` moves a stuck checkout (edits, half-done merge,
+  other branch, root-owned files) to the newest `master`; edits go to `git stash`, commits to a `backup-*` branch.
 - **Updating**: `./start-legalprivacy.sh --update` (git pull, requirements, service file, restart, link). The
   downloaded Linux program updates itself (checksum checked).
 - **Checking for updates** (on): when the app opens and every six hours it asks GitHub's public API (HTTPS, no

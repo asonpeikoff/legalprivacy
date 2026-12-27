@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`./start-legalprivacy.sh --update --force`.** Updates a checkout where a normal update is stuck (edited files, a half-done merge, another branch, files owned by root). Your changes are saved in `git stash` and a backup branch first.
+
 ## v2.28.0
 
 - **The Remote tab works in the downloaded program.** The SSH part was never packed into the AppImage, the plain program,
