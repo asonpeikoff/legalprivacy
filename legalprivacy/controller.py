@@ -522,6 +522,7 @@ class Controller:
     # not options. (Traffic history, sign-in sessions and the relay's keys are separate files and are never touched.)
     def _carry_user_data(self, old: Profile, new: Profile) -> None:
         new.mylist.sites, new.mylist.weights = list(old.mylist.sites), dict(old.mylist.weights)
+        new.extras.custom_interests = copy.deepcopy(old.extras.custom_interests)
         new.extras.interest_salt = old.extras.interest_salt        # keeps your interest themes yours
         new.extras.persona, new.extras.persona_share = old.extras.persona, old.extras.persona_share   # who the noise is: it must
         # not turn into somebody else overnight because the app was updated

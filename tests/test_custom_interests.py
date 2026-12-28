@@ -37,6 +37,23 @@ def test_custom_theme_survives_partial_settings_and_steers_visits_and_searches(t
     assert "Bird watching" not in ctl.interests_state()["active"]
 
 
+def test_resetting_settings_keeps_definitions_but_resets_theme_choices(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    path = str(tmp_path / "config.yaml")
+    ctl = Controller(path)
+    themes = {"Bird watching": {"sites": ["ebird.org"], "queries": ["spring bird migration"]}}
+    ctl.apply_config({"extras": {"custom_interests": themes, "interest_list": ["Bird watching"],
+                                 "interests": True, "persona": ""}})
+    ctl = Controller(path)
+    assert ctl.interests_state()["active"] == ["Bird watching"]
+    ctl.reset_to_recommended()
+    assert ctl.profile.extras.custom_interests == themes
+    assert ctl.profile.extras.interest_list == []
+    ctl.upgrade_pending = {"from": "2.0.0", "to": "new"}
+    ctl.resolve_upgrade(False)
+    assert Controller(path).profile.extras.custom_interests == themes
+
+
 def test_custom_themes_mix_with_builtins_without_affecting_other_profiles():
     theme = {"sites": ["ebird.org"], "queries": ["spring bird migration"]}
     extras = {"custom_interests": {"Bird watching": theme}, "interest_list": ["Bird watching", "Books"],
