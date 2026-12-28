@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Updates keep rotating interests and your selected themes.** Older settings no longer get a fixed persona in place of rotating interests or extra themes you did not select.
+- **Keep rotating interests when you keep your settings.** The upgrade no longer replaces rotating interests with a fixed persona or adds themes you did not select.
 
 - **Updating from the start script works again.** `./start-legalprivacy.sh --update` could end in "Permission denied", because the script had lost its executable mark in git; and running `chmod +x` on it to get around that made git refuse the next update. The script is executable again, restarts itself in a way that does not need the mark, and `chmod +x` no longer counts as an edit.
 - **The start scripts repair a half-made environment.** A cancelled first run could leave `.venv` without pip, and every later start failed with "No module named pip". The scripts now check pip works and rebuild `.venv` if it does not.
