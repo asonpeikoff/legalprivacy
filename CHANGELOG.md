@@ -13,7 +13,8 @@
 - **`./start-legalprivacy.sh --update --force`.** Updates a checkout where a normal update is stuck (edited files, a half-done merge, another branch, files owned by root). Your changes are saved in `git stash` and a backup branch first.
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes
-  alongside the built-in ones in either dashboard. See [Custom rotating interests](docs/FEATURES.md#custom-rotating-interests).
+  alongside the built-in ones in either dashboard. At startup, the dashboard skips invalid themes, logs
+  the errors and keeps the rest of your settings. See [Custom rotating interests](docs/FEATURES.md#custom-rotating-interests).
 
 ## v2.28.0
 

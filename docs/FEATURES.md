@@ -246,6 +246,12 @@ at a time**. A fixed persona takes priority over rotating interests. Both dashbo
 custom ones. By default the app picks up to three allowed themes every 10 days and uses them for a 30% share of
 visits and searches. A theme can be picked again. Remove a name from `interest_list` if you delete its definition.
 
+At startup, the dashboard skips a theme with an invalid site or search phrase. It also skips unknown names
+in `interest_list`. The other themes and settings still load. If no selected names remain, rotation stops
+instead of allowing all themes. Check the app log for the error and the path to the original settings
+(`config.unreadable-….yaml`). Stop the app before you correct the file. After a save, restore the missing
+entries from the copy. Select the themes you want before you turn rotation back on.
+
 ## 5. How much, and when
 
 - **Amount**: a 1 to 10 level, with **random** variation by the hour (or steady) (`rate.py`).

@@ -101,13 +101,13 @@ def tor_dns_ack_ok(text: str) -> bool:
     return norm(text) == norm(TOR_DNS_ACK)
 
 
-def move_old_defaults(profile) -> list[str]:
+def move_old_defaults(profile, *, recovering_interests: bool = False) -> list[str]:
     """Once: settings still on what an older version used as its default move to the current default.
     Settings files hold every value, so an old default looks like a choice; these were not."""
     moved = []
     ex, ident = profile.extras, profile.identity
     # Older web pages could save a blank persona before the list loaded. Rotation needs that blank.
-    if ex.persona == "" and not ex.interests:
+    if ex.persona == "" and not ex.interests and not recovering_interests:
         from .interests import APP_DEFAULT_PERSONA
         ex.persona = APP_DEFAULT_PERSONA
         moved.append(f"persona: {APP_DEFAULT_PERSONA}")
@@ -404,7 +404,13 @@ class Controller:
             return
         try:
             raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-            self.profile = apply_overrides(Profile(name="default"), raw)
+            interest_warnings: list[str] = []
+            self.profile = apply_overrides(Profile(name="default"), raw, interest_warnings=interest_warnings)
+            if interest_warnings:
+                # A migration can save immediately. Keep even the rejected entries available for repair.
+                self._keep_unreadable_config(p)
+                for warning in interest_warnings:
+                    self.log.warn("app", warning)
             self.app |= {k: v for k, v in (raw.get("app") or {}).items() if k in APP_DEFAULTS}
             saved = ((raw.get("profile") or raw).get("extras") or {}).get("persona")
             if saved in ("Default mix", "Ason"):
@@ -419,7 +425,7 @@ class Controller:
                     tor.share_browser = True               # sharing the app's Tor with Tor Browser is now on by default
                 self.app["migrated_share"] = True
             if not self.app.get("migrated_defaults_v3"):
-                self._moved_defaults = move_old_defaults(self.profile)
+                self._moved_defaults = move_old_defaults(self.profile, recovering_interests=bool(interest_warnings))
                 self.app["migrated_defaults_v3"] = True
             if not self.app.get("migrated_defaults_v4"):
                 self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v4(self.profile)

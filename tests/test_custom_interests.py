@@ -2,6 +2,7 @@
 import random
 
 import pytest
+import yaml
 
 from legalprivacy.config import ConfigError, Profile, apply_overrides, load_profile, save_profile
 from legalprivacy.controller import Controller
@@ -82,3 +83,68 @@ def test_custom_themes_mix_with_builtins_without_affecting_other_profiles():
 def test_invalid_custom_themes_report_the_setting(custom):
     with pytest.raises(ConfigError, match=r"extras\.custom_interests"):
         apply_overrides(Profile(name="test"), {"extras": {"custom_interests": custom}})
+
+
+def test_startup_keeps_good_themes_and_other_settings_and_backs_up_bad_entries(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    path = tmp_path / "config.yaml"
+    original = b"""app:
+  autostart: false
+profile:
+  name: personal
+  extras:
+    typos: true
+    persona: ""
+    interests: true
+    custom_interests:
+      Broken:
+        sites: [example.org, "https://example.org/private"]
+        queries: [rainfall]
+      Bird watching:
+        sites: [ebird.org]
+        queries: [spring bird migration]
+      Unsafe:
+        sites: [example.org]
+        queries: [casino]
+    interest_list: [Broken, Books, Removed, Bird watching, Unsafe]
+"""
+    path.write_bytes(original)
+    ctl = Controller(str(path))
+    assert ctl.profile.name == "personal" and ctl.profile.extras.typos and not ctl.app["autostart"]
+    assert list(ctl.profile.extras.custom_interests) == ["Bird watching"]
+    assert ctl._interests().allowed == ["Books", "Bird watching"]
+    messages = "\n".join(event["message"] for event in ctl.log.since(min_level="warn"))
+    assert "Broken.sites item 2" in messages and "without a URL" in messages
+    assert "Unsafe.queries item 1" in messages and "Removed" in messages and "interest_list" in messages
+    assert "/private" not in messages and "casino" not in messages and "using defaults" not in messages
+    ctl._save()
+    backup, = tmp_path.glob("config.unreadable-*.yaml")
+    assert backup.read_bytes() == original
+    assert load_profile(str(path)).extras.interest_list == ["Books", "Bird watching"]
+
+
+@pytest.mark.parametrize("selection", [["Deleted"], "Books", [None]])
+def test_an_unusable_selection_stops_rotation_instead_of_allowing_every_theme(tmp_path, monkeypatch, selection):
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    path = tmp_path / "config.yaml"
+    extras = {"persona": "", "interests": True, "interest_list": selection,
+              "interest_active": len(CATEGORIES) + 1, "typos": True}
+    path.write_text(yaml.safe_dump({"extras": extras}), encoding="utf-8")
+    ctl = Controller(str(path))
+    assert ctl.profile.extras.typos and ctl.profile.extras.interest_active == len(CATEGORIES)
+    assert not ctl.profile.extras.interests and ctl._interests() is None
+    assert any("Turned off rotation" in e["message"] for e in ctl.log.since(min_level="warn"))
+    ctl._save()
+    assert Controller(str(path))._interests() is None
+
+
+def test_an_explicitly_empty_selection_still_allows_every_theme(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    path = tmp_path / "config.yaml"
+    extras = {"persona": "", "interests": True, "interest_list": [], "custom_interests": ["wrong format"]}
+    path.write_text(yaml.safe_dump({"extras": extras}), encoding="utf-8")
+    ctl = Controller(str(path))
+    assert ctl._interests().allowed == list(CATEGORIES)
+    assert any("extras.custom_interests" in e["message"] for e in ctl.log.since(min_level="warn"))
+    with pytest.raises(ConfigError, match="custom_interests"):
+        ctl.apply_config({"extras": extras})
