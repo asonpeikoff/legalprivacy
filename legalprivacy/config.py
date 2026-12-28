@@ -267,6 +267,50 @@ class IdentityConfig:
             raise ConfigError("identity.own_ua is too long")
 
 
+# Bare DNS names only. A URL, a port or a path could change where a visit goes.
+_INTEREST_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+
+
+def _custom_interests(raw: dict) -> dict[str, dict[str, list[str]]]:
+    """Check the profile's literal sites and searches without resolving any names."""
+    from .interests import CATEGORIES
+    from .safety import safe_domain, safe_query
+
+    if not isinstance(raw, dict):
+        raise ConfigError("extras.custom_interests must map theme names to sites and queries")
+    result = {}
+    names = {name.casefold() for name in CATEGORIES}
+    for name, theme in raw.items():
+        if not isinstance(name, str) or not name.isprintable() or not name.strip() or name != name.strip():
+            raise ConfigError("extras.custom_interests needs a theme name without leading or trailing spaces")
+        if name.casefold() in names:
+            raise ConfigError(f"extras.custom_interests: the theme name '{name}' is already in use")
+        names.add(name.casefold())
+        where = f"extras.custom_interests.{name}"
+        if not isinstance(theme, dict) or theme.keys() != {"sites", "queries"}:
+            raise ConfigError(f"{where} needs exactly two lists: sites and queries")
+        result[name] = {}
+        for key, items in theme.items():
+            if not isinstance(items, list) or not items:
+                raise ConfigError(f"{where}.{key} must be a non-empty list")
+            values = []
+            for i, value in enumerate(items, 1):
+                entry = f"{where}.{key} item {i}"
+                if not isinstance(value, str) or not value.isprintable() or not value.strip():
+                    raise ConfigError(f"{entry} must be non-empty text on one line")
+                value = value.strip()
+                if key == "sites":
+                    value = value.lower()
+                    if (len(value) > 253 or not _INTEREST_HOST.fullmatch(value) or not safe_domain(value)
+                            or value.endswith((".onion", ".local", ".localhost", ".internal", ".lan", ".home.arpa"))):
+                        raise ConfigError(f"{entry}: use a safe public domain such as example.org, without a URL or path")
+                elif not safe_query(value):
+                    raise ConfigError(f"{entry}: use a safe search phrase (3 to 90 characters, no links)")
+                values.append(value)
+            result[name][key] = values
+    return result
+
+
 @dataclass
 class ExtrasConfig:
     """Optional extras: active hours, interests, household, activity-aware pacing and more."""
@@ -282,6 +326,7 @@ class ExtrasConfig:
     dns_bursts: bool = True       # a lookup is often followed by the burst of lookups a page load makes (fonts, scripts, other sites)
     interests: bool = False       # interest personas: a few steady themes at a time
     interest_list: list = field(default_factory=list)   # themes allowed ([] = all)
+    custom_interests: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     interest_active: int = 3      # how many themes at once
     interest_rotate_days: int = 10
     interest_share: float = 0.3   # share of visits and searches that follow the themes
@@ -307,6 +352,11 @@ class ExtrasConfig:
     cover_topics: list = field(default_factory=list)   # topics you search for and want hidden among their neighbours
     cover_share: float = 0.15     # share of searches about the cover topics (only when there are some)
 
+    @property
+    def interest_themes(self) -> list[str]:
+        from .interests import CATEGORIES
+        return [*CATEGORIES, *self.custom_interests]
+
     def validate(self) -> None:
         self.geoban = True   # always on
         from .engines import ENGINE_NAMES
@@ -324,11 +374,12 @@ class ExtrasConfig:
                 raise ConfigError("extras.search_engines weights must be 0 or more")
         if self.search_engines and not any(float(w) > 0 for w in self.search_engines.values()):
             raise ConfigError("Leave at least one search engine on.")
-        from .interests import CATEGORIES
+        self.custom_interests = _custom_interests(self.custom_interests)
+        themes = self.interest_themes
         for c in self.interest_list:
-            if c not in CATEGORIES:
+            if c not in themes:
                 raise ConfigError(f"extras.interest_list: unknown theme '{c}'")
-        if not 1 <= int(self.interest_active) <= len(CATEGORIES):
+        if not 1 <= int(self.interest_active) <= len(themes):
             raise ConfigError("extras.interest_active is out of range")
         if not 1 <= int(self.interest_rotate_days) <= 365:
             raise ConfigError("extras.interest_rotate_days must be 1 to 365")
@@ -609,12 +660,15 @@ def apply_overrides(profile: Profile, raw: dict[str, Any]) -> Profile:
         profile.identity.validate()
     if p.get("extras"):
         m = profile.extras.__dict__ | p["extras"]
+        if m["interest_list"] is not None and not isinstance(m["interest_list"], list):
+            raise ConfigError("extras.interest_list must be a list of theme names")
         profile.extras = ExtrasConfig(
             active_hours=bool(m["active_hours"]), active_from=int(m["active_from"]), active_to=int(m["active_to"]),
             search_engines={str(k): float(v) for k, v in (m.get("search_engines") or {}).items()},
             typos=bool(m["typos"]), low_data=bool(m["low_data"]), daily_data_mb=float(m["daily_data_mb"]),
             polite=bool(m["polite"]), browser_dns=bool(m["browser_dns"]), dns_bursts=bool(m["dns_bursts"]),
             interests=bool(m["interests"]), interest_list=[str(x) for x in (m.get("interest_list") or [])],
+            custom_interests=m["custom_interests"],
             interest_active=int(m["interest_active"]), interest_rotate_days=int(m["interest_rotate_days"]),
             interest_share=float(m["interest_share"]), interest_salt=str(m.get("interest_salt") or ""),
             activity=str(m["activity"]), busy_kbps=int(m["busy_kbps"]), metrics=bool(m["metrics"]),

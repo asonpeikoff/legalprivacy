@@ -669,6 +669,7 @@ class Controller:
         for k in self._KEEP_ON_RESET:
             if k in cur["profile"]:
                 fresh["profile"][k] = cur["profile"][k]
+        fresh["profile"]["extras"]["custom_interests"] = cur["profile"]["extras"]["custom_interests"]
         fresh["profile"].get("identity", {})["own_ua"] = self.profile.identity.own_ua
         tor_now = (cur["profile"].get("transports") or {}).get("tor")
         if tor_now:
@@ -1095,7 +1096,6 @@ class Controller:
         return pool
 
     def interests_state(self) -> dict:
-        from .interests import CATEGORIES
         it = self._interests()
         ex = self.profile.extras
         hh = []
@@ -1105,7 +1105,7 @@ class Controller:
             hh = Household(ex.household_size, ex.interest_salt, sample_entry=sample_entry,
                            mobile_share=self.profile.traffic.mobile_share, device=self.profile.traffic.device).describe()
         from .interests import PERSONAS
-        return {"themes": list(CATEGORIES), "active": it.active() if it else [], "household": hh,
+        return {"themes": ex.interest_themes, "active": it.active() if it else [], "household": hh,
                 "personas": {k: v for k, v in PERSONAS.items()}, "persona": ex.persona, "default": ExtrasConfig().persona}
 
     def estimate(self) -> dict:
@@ -2133,7 +2133,8 @@ class Controller:
             return None
         import random as _r
         from .interests import Interests
-        return Interests(_r.Random(), ex.interest_list, ex.interest_active, ex.interest_rotate_days, ex.interest_salt)
+        return Interests(_r.Random(), ex.interest_list, ex.interest_active, ex.interest_rotate_days, ex.interest_salt,
+                         custom=ex.custom_interests)
 
     def _browser_engine(self) -> str:
         """auto = match your own browser: Firefox if your user agent is Firefox and Playwright's
