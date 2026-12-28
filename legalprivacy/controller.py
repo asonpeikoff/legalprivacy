@@ -106,18 +106,14 @@ def move_old_defaults(profile) -> list[str]:
     Settings files hold every value, so an old default looks like a choice; these were not."""
     moved = []
     ex, ident = profile.extras, profile.identity
-    if ex.persona == "":                                 # older web pages could save "" before the list loaded
+    # Older web pages could save a blank persona before the list loaded. Rotation needs that blank.
+    if ex.persona == "" and not ex.interests:
         from .interests import APP_DEFAULT_PERSONA
         ex.persona = APP_DEFAULT_PERSONA
         moved.append(f"persona: {APP_DEFAULT_PERSONA}")
     if abs(float(ex.persona_share) - 0.9) < 1e-9:
         ex.persona_share = 0.8
         moved.append("persona followed 80% (20% random)")
-    if ex.interest_list:
-        add = [t for t in ("Objectivism", "Authors and readers", "Web 2.0") if t not in ex.interest_list]
-        if add:
-            ex.interest_list = list(ex.interest_list) + add
-            moved.append("allowed themes: added " + ", ".join(add))
     clear = profile.transports.get("clearnet")
     if clear is not None and clear.browser_engine in ("auto", "mix"):
         clear.browser_engine = "mine"
