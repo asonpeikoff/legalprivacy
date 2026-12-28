@@ -24,6 +24,29 @@ def _old_install(tmp_path, monkeypatch, version="2.0.0"):
     return path
 
 
+def test_upgrading_keeps_rotating_interests_and_only_the_selected_themes(tmp_path, monkeypatch):
+    from legalprivacy.interests import Interests
+
+    path = _old_install(tmp_path, monkeypatch)
+    saved = yaml.safe_load(path.read_text())
+    del saved["app"]["migrated_defaults_v3"]
+    themes = ["News", "Data science"]
+    saved["profile"]["extras"].update(persona="", interests=True, interest_list=themes, persona_share=0.9)
+    path.write_text(yaml.safe_dump(saved))
+
+    ctl = Controller(str(path))
+    assert ctl.profile.extras.persona_share == 0.8  # the other old defaults still move
+    assert ctl.profile.extras.persona == ""
+    assert ctl.profile.extras.interest_list == themes
+    ctl.resolve_upgrade(True)
+
+    reloaded = Controller(str(path))
+    assert reloaded.app["migrated_defaults_v3"] is True
+    rotation = reloaded._interests()
+    assert isinstance(rotation, Interests)
+    assert rotation.allowed == themes
+
+
 def test_a_fresh_install_asks_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
     c = Controller(str(tmp_path / "config.yaml"))

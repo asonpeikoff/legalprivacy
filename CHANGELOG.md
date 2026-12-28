@@ -2,7 +2,13 @@
 
 ## Unreleased
 
+- **A mistake in the settings file no longer costs you your settings.** When `config.yaml` could not be read, the app
+  started with the defaults and the next save wrote them over your file. It now keeps a copy next to it first
+  (`config.unreadable-….yaml`), and the log says where it is and how to get your settings back.
+- **Keep rotating interests when you keep your settings.** The upgrade no longer replaces rotating interests with a fixed persona or adds themes you did not select.
+
 - **Updating from the start script works again.** `./start-legalprivacy.sh --update` could end in "Permission denied", because the script had lost its executable mark in git; and running `chmod +x` on it to get around that made git refuse the next update. The script is executable again, restarts itself in a way that does not need the mark, and `chmod +x` no longer counts as an edit.
+- **The Proof tab shows the latest browser recording.** Importing two HAR files in quick succession could show the first file’s counts and sites after the second import.
 - **The start scripts repair a half-made environment.** A cancelled first run could leave `.venv` without pip, and every later start failed with "No module named pip". The scripts now check pip works and rebuild `.venv` if it does not.
 - **`./start-legalprivacy.sh --update --force`.** Updates a checkout where a normal update is stuck (edited files, a half-done merge, another branch, files owned by root). Your changes are saved in `git stash` and a backup branch first.
 

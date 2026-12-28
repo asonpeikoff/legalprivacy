@@ -118,7 +118,7 @@ stays in Settings → Traffic mix.
 <p align="center"><img src="docs/screenshots/nudge-the-mix.png" alt="The Nudge the mix card: web pages in a real browser 90%, web pages without a browser (still HTTPS) 10%, share that is a phone 65%, each with minus and plus buttons" width="900"></p>
 
 The dashboard listens only on `127.0.0.1` and needs the token in its link. Settings live in
-`~/.legalprivacy/config.yaml` (`%APPDATA%\legalPrivacy` on Windows); set `LEGALPRIVACY_HOME` to move them.
+`~/.legalprivacy/config.yaml` (`%APPDATA%\legalPrivacy` on Windows); set `LEGALPRIVACY_HOME` to move them. If a mistake in that file stops the app from reading it, a copy is kept next to it (`config.unreadable-….yaml`).
 
 ## How much, and when
 

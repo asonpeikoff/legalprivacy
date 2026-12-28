@@ -156,6 +156,7 @@ class HarStore:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(out), encoding="utf-8")
         tmp.replace(self.path)
+        self._cache = None  # Two imports can share a modification time.
 
     def load(self) -> dict | None:
         if not self.path:
@@ -185,6 +186,7 @@ class HarStore:
                     p.unlink()
                 except OSError:
                     pass
+            self._cache = None
 
 
 def summary(d: dict | None) -> dict:

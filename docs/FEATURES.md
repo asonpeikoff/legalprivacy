@@ -182,6 +182,8 @@ visits (section 3b) are part of the same extension.
   window, and tabs share cookies, like a real person's.
 - **Cookies** are kept about a day (each jar 60 to 140% of that), so sites see returning visitors.
 - **Typos** in searches (off), **interest personas** (off), **a virtual household** (off).
+- **Rotating interests** work when interests are on and the persona is blank. A fixed persona takes priority.
+  An empty `interest_list` allows all themes. If you keep your settings on update, the app keeps your list unchanged.
 - **Themes** (`interests.CATEGORIES`) are the kinds of browsing personas and interests draw from. Besides data
   science, Objectivism, news, shopping, travel and the others, there are **Cryptocurrency** (coin price trackers, block
   explorers such as mempool.space and Etherscan, exchanges' public price pages, crypto news and forums), **Banking &
