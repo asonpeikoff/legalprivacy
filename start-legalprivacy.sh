@@ -292,13 +292,15 @@ case "${1:-}" in
       # Always over public HTTPS (public_url): an update never needs a GitHub login or SSH key.
       URL=$(public_url)
       BR=$(git rev-parse --abbrev-ref HEAD 2>/dev/null); [ "$BR" = HEAD ] && BR=master
-      GIT_TERMINAL_PROMPT=0 git -c credential.helper= pull --ff-only "$URL" "$BR" \
+      # fileMode=false: a "chmod +x" on this script is not an edit, and must not make git refuse the update.
+      GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c core.fileMode=false pull --ff-only "$URL" "$BR" \
         || { echo "git pull did not work (see above). Nothing was restarted. To update anyway:  ./start-legalprivacy.sh --update --force"; exit 1; }
       git update-ref "refs/remotes/origin/$BR" HEAD 2>/dev/null   # so "git status" does not say you are behind
     fi
     # Run again on the new script, so its new requirements check and service file are the ones used.
-    if has_service || [ -f "$OLD_UNIT" ]; then exec "$DIR/start-legalprivacy.sh" --service; fi
-    exec "$DIR/start-legalprivacy.sh" ;;
+    # Through bash, so it works even when the file is not marked executable ("Permission denied" otherwise).
+    if has_service || [ -f "$OLD_UNIT" ]; then exec bash "$DIR/start-legalprivacy.sh" --service; fi
+    exec bash "$DIR/start-legalprivacy.sh" ;;
   --uninstall-service)
     if [ -f "$UNIT" ]; then
       sudo systemctl disable --now legalprivacy.service 2>/dev/null
