@@ -417,9 +417,11 @@ class Interests:
     """The active themes right now, and sites and searches drawn from them."""
 
     def __init__(self, rng: random.Random, allowed: list[str] | None = None, active: int = 3,
-                 rotate_days: float = 10, salt: str = "", clock=time.time):
+                 rotate_days: float = 10, salt: str = "", clock=time.time, *, custom: dict | None = None):
         self.rng, self.clock, self.salt = rng, clock, salt or "default"
-        self.allowed = [c for c in (allowed or list(CATEGORIES)) if c in CATEGORIES] or list(CATEGORIES)
+        self.custom = custom or {}
+        self.categories = CATEGORIES | self.custom
+        self.allowed = [c for c in (allowed or []) if c in self.categories] or list(self.categories)
         self.active_n = max(1, min(int(active), len(self.allowed)))
         self.rotate_days = max(1.0, float(rotate_days))
 
@@ -429,10 +431,13 @@ class Interests:
         return random.Random(seed).sample(sorted(self.allowed), self.active_n)
 
     def site(self) -> str:
-        return _pick_site(self.rng, CATEGORIES[self.rng.choice(self.active())]["sites"])
+        return _pick_site(self.rng, self.categories[self.rng.choice(self.active())]["sites"])
 
     def query(self) -> str:
-        return _pick_query(self.rng, self.rng.choice(self.active()))
+        theme = self.rng.choice(self.active())
+        if theme in self.custom:  # Literal phrases, never templates or names of bundled query files.
+            return self.rng.choice(self.custom[theme]["queries"])
+        return _pick_query(self.rng, theme)
 
 
 DEFAULT_PERSONA = "Default"                        # an ordinary person

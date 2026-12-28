@@ -2150,6 +2150,7 @@ function fillSettings(force){
   (document.querySelector(`input[name=iact][value=${ex.activity==='off'?'off':'balance'}]`)||{}).checked=true;
   $('#eMetrics').checked=!!ex.metrics;$('#eSites').value=ex.site_list||'both';
   $('#hOn').checked=!!ex.household;$('#hSize').value=String(ex.household_size||3);
+  delete $('#pers').dataset.ready;
   api('/api/interests').then(d=>{
     const allowed=(ex.interest_list&&ex.interest_list.length)?ex.interest_list:d.themes;
     $('#iN').innerHTML=d.themes.map((_,i)=>`<option value="${i+1}">${i+1}</option>`).join('');$('#iN').value=ex.interest_active||3;
@@ -2193,9 +2194,10 @@ async function saveSettings(auto){
       extras:{active_hours:$('#eHours').checked,active_from:parseInt($('#eFrom').value),active_to:parseInt($('#eTo').value),
               browser_dns:$('#eDns').checked,duck_chat:$('#eDuckChat').checked,duck_images:$('#eDuckImg').checked,file_transfers:$('#eFiles').checked,spray:$('#eSpray').checked,spray_level:$('#eSprayLvl').value,dns_bursts:$('#eDnsBurst').checked,typos:$('#eTypos').checked,long_sessions:$('#eLong').checked,polite:$('#ePolite').checked,low_data:$('#eLow').checked,
               daily_data_mb:parseFloat($('#eCap').value||0),search_engines:engWeights(),
-              interests:$('#iOn').checked,interest_active:parseInt($('#iN').value||3),interest_rotate_days:parseInt($('#iDays').value||10),
+              interests:$('#iOn').checked,interest_rotate_days:parseInt($('#iDays').value||10),
               interest_share:parseInt($('#iShare').value||30)/100,
-              interest_list:(()=>{const all=$$('[data-th]'),on=all.filter(c=>c.checked).map(c=>c.dataset.th);return on.length===all.length?[]:on})(),
+              ...($('#pers').dataset.ready?{interest_active:parseInt($('#iN').value),
+                interest_list:(()=>{const all=$$('[data-th]'),on=all.filter(c=>c.checked).map(c=>c.dataset.th);return on.length===all.length?[]:on})()}:{}),
               activity:(document.querySelector('input[name=iact]:checked')||{}).value||'balance',
               metrics:$('#eMetrics').checked,site_list:$('#eSites').value,
               household:$('#hOn').checked,household_size:parseInt($('#hSize').value||3),

@@ -101,13 +101,13 @@ def tor_dns_ack_ok(text: str) -> bool:
     return norm(text) == norm(TOR_DNS_ACK)
 
 
-def move_old_defaults(profile) -> list[str]:
+def move_old_defaults(profile, *, recovering_interests: bool = False) -> list[str]:
     """Once: settings still on what an older version used as its default move to the current default.
     Settings files hold every value, so an old default looks like a choice; these were not."""
     moved = []
     ex, ident = profile.extras, profile.identity
     # Older web pages could save a blank persona before the list loaded. Rotation needs that blank.
-    if ex.persona == "" and not ex.interests:
+    if ex.persona == "" and not ex.interests and not recovering_interests:
         from .interests import APP_DEFAULT_PERSONA
         ex.persona = APP_DEFAULT_PERSONA
         moved.append(f"persona: {APP_DEFAULT_PERSONA}")
@@ -404,7 +404,13 @@ class Controller:
             return
         try:
             raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
-            self.profile = apply_overrides(Profile(name="default"), raw)
+            interest_warnings: list[str] = []
+            self.profile = apply_overrides(Profile(name="default"), raw, interest_warnings=interest_warnings)
+            if interest_warnings:
+                # A migration can save immediately. Keep even the rejected entries available for repair.
+                self._keep_unreadable_config(p)
+                for warning in interest_warnings:
+                    self.log.warn("app", warning)
             self.app |= {k: v for k, v in (raw.get("app") or {}).items() if k in APP_DEFAULTS}
             saved = ((raw.get("profile") or raw).get("extras") or {}).get("persona")
             if saved in ("Default mix", "Ason"):
@@ -419,7 +425,7 @@ class Controller:
                     tor.share_browser = True               # sharing the app's Tor with Tor Browser is now on by default
                 self.app["migrated_share"] = True
             if not self.app.get("migrated_defaults_v3"):
-                self._moved_defaults = move_old_defaults(self.profile)
+                self._moved_defaults = move_old_defaults(self.profile, recovering_interests=bool(interest_warnings))
                 self.app["migrated_defaults_v3"] = True
             if not self.app.get("migrated_defaults_v4"):
                 self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v4(self.profile)
@@ -535,6 +541,7 @@ class Controller:
     # not options. (Traffic history, sign-in sessions and the relay's keys are separate files and are never touched.)
     def _carry_user_data(self, old: Profile, new: Profile) -> None:
         new.mylist.sites, new.mylist.weights = list(old.mylist.sites), dict(old.mylist.weights)
+        new.extras.custom_interests = copy.deepcopy(old.extras.custom_interests)
         new.extras.interest_salt = old.extras.interest_salt        # keeps your interest themes yours
         new.extras.persona, new.extras.persona_share = old.extras.persona, old.extras.persona_share   # who the noise is: it must
         # not turn into somebody else overnight because the app was updated
@@ -682,6 +689,7 @@ class Controller:
         for k in self._KEEP_ON_RESET:
             if k in cur["profile"]:
                 fresh["profile"][k] = cur["profile"][k]
+        fresh["profile"]["extras"]["custom_interests"] = cur["profile"]["extras"]["custom_interests"]
         fresh["profile"].get("identity", {})["own_ua"] = self.profile.identity.own_ua
         tor_now = (cur["profile"].get("transports") or {}).get("tor")
         if tor_now:
@@ -1108,7 +1116,6 @@ class Controller:
         return pool
 
     def interests_state(self) -> dict:
-        from .interests import CATEGORIES
         it = self._interests()
         ex = self.profile.extras
         hh = []
@@ -1118,7 +1125,7 @@ class Controller:
             hh = Household(ex.household_size, ex.interest_salt, sample_entry=sample_entry,
                            mobile_share=self.profile.traffic.mobile_share, device=self.profile.traffic.device).describe()
         from .interests import PERSONAS
-        return {"themes": list(CATEGORIES), "active": it.active() if it else [], "household": hh,
+        return {"themes": ex.interest_themes, "active": it.active() if it else [], "household": hh,
                 "personas": {k: v for k, v in PERSONAS.items()}, "persona": ex.persona, "default": ExtrasConfig().persona}
 
     def estimate(self) -> dict:
@@ -2146,7 +2153,8 @@ class Controller:
             return None
         import random as _r
         from .interests import Interests
-        return Interests(_r.Random(), ex.interest_list, ex.interest_active, ex.interest_rotate_days, ex.interest_salt)
+        return Interests(_r.Random(), ex.interest_list, ex.interest_active, ex.interest_rotate_days, ex.interest_salt,
+                         custom=ex.custom_interests)
 
     def _browser_engine(self) -> str:
         """auto = match your own browser: Firefox if your user agent is Firefox and Playwright's

@@ -478,7 +478,8 @@ class SettingsTab(Tab):
                                                                       "the active themes, which change every so often.")
         r = c.row()
         c.lbl(r, "Themes at once").pack(side="left")
-        self.f_spin(r, "interest_active", 1, 12, 1, 4).pack(side="left", padx=6)
+        theme_count = len(self.app.ctl.profile.extras.interest_themes)
+        self.f_spin(r, "interest_active", 1, theme_count, 1, 4).pack(side="left", padx=6)
         c.lbl(r, "· change every").pack(side="left")
         self.f_spin(r, "interest_days", 1, 365, 1, 5).pack(side="left", padx=6)
         c.lbl(r, "days  (3 themes, every 10 days recommended)", True).pack(side="left")
@@ -491,6 +492,7 @@ class SettingsTab(Tab):
         self.theme_frame = ttk.Frame(c.body, style="CardBody.TFrame")
         self.theme_frame.pack(fill="x", pady=(4, 0))
         self.theme_vars: dict = {}
+        self._pending_themes = list(self.app.ctl.profile.extras.interest_list)
         self.interest_now = c.note("", pady=(4, 0))
         c.heading("Household", "so the noise does not tell how many people live with you")
         r = c.row()
@@ -519,9 +521,10 @@ class SettingsTab(Tab):
                                       ". A persona takes the place of rotating Interests.") if m else "")
 
     def _get_themes(self) -> list:
-        themes = list(self.theme_vars)
+        if not self.theme_vars:  # The list loads asynchronously; do not clear a saved selection.
+            return list(self._pending_themes)
         on = [t for t, v in self.theme_vars.items() if v.get()]
-        return [] if (not themes or len(on) == len(themes)) else on
+        return [] if len(on) == len(self.theme_vars) else on
 
     def _set_themes(self, allowed) -> None:
         for t, v in self.theme_vars.items():
@@ -876,7 +879,7 @@ class SettingsTab(Tab):
         keep = self._get_persona() or self.app.ctl.profile.extras.persona
         self.pers_box.configure(values=["Nobody in particular (neutral)"] + [n + (" (an ordinary person)" if n == "Default" else " (used now unless you choose)" if n == d.get("default") else "") for n in d["personas"]])
         self._set_persona(keep)
-        allowed = list(self.app.ctl.profile.extras.interest_list)
+        allowed = self._get_themes()
         for w in self.theme_frame.winfo_children():
             w.destroy()
         self.theme_vars = {}

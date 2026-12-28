@@ -12,6 +12,10 @@
 - **The start scripts repair a half-made environment.** A cancelled first run could leave `.venv` without pip, and every later start failed with "No module named pip". The scripts now check pip works and rebuild `.venv` if it does not.
 - **`./start-legalprivacy.sh --update --force`.** Updates a checkout where a normal update is stuck (edited files, a half-done merge, another branch, files owned by root). Your changes are saved in `git stash` and a backup branch first.
 
+- **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes
+  alongside the built-in ones in either dashboard. At startup, the dashboard skips invalid themes, logs
+  the errors and keeps the rest of your settings. See [Custom rotating interests](docs/FEATURES.md#custom-rotating-interests).
+
 ## v2.28.0
 
 - **The Remote tab works in the downloaded program.** The SSH part was never packed into the AppImage, the plain program,

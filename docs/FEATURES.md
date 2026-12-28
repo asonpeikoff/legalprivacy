@@ -213,6 +213,45 @@ visits (section 3b) are part of the same extension.
   one step on from it; they start runs of follow-ups like any search. Topics that trip the safety rules are skipped and
   the log says so. Kept only in the settings file. Both UIs: Settings -> Persona.
 
+### Custom rotating interests
+
+Stop legalPrivacy before you edit `config.yaml` (in Docker, `/data/config.yaml` in the settings volume).
+Keep a backup. Add these settings to the existing `profile.extras` section. Do not repeat the `profile` or
+`extras` key. This example rotates between a custom theme and a built-in theme:
+
+```yaml
+profile:
+  extras:
+    persona: ""
+    interests: true
+    custom_interests:
+      Bird watching:
+        sites: [ebird.org, allaboutbirds.org]
+        queries: ["spring bird migration", "how to identify a sparrow"]
+    interest_list: ["Bird watching", "Books"]
+    interest_active: 1
+    interest_rotate_days: 10
+    interest_share: 0.3
+```
+
+Use a unique name for each theme. Do not reuse a built-in name, even with different capitalization.
+Each theme needs two non-empty lists. Use public domain names only (no URLs, paths, ports, IP addresses or
+`.onion` names). Use plain search phrases of 3 to 90 characters, not links or templates. The usual site and
+search safety checks apply. These lists are saved in your settings. The app can visit the sites and send the
+phrases to search engines, so do not include private information.
+
+Restart the app. In **Settings**, set **Persona** to **Nobody in particular** and enable **Follow a few themes
+at a time**. A fixed persona takes priority over rotating interests. Both dashboards show the new names under
+**Allowed themes**. Select only the themes you want. An empty `interest_list` allows all themes, including
+custom ones. By default the app picks up to three allowed themes every 10 days and uses them for a 30% share of
+visits and searches. A theme can be picked again. Remove a name from `interest_list` if you delete its definition.
+
+At startup, the dashboard skips a theme with an invalid site or search phrase. It also skips unknown names
+in `interest_list`. The other themes and settings still load. If no selected names remain, rotation stops
+instead of allowing all themes. Check the app log for the error and the path to the original settings
+(`config.unreadable-….yaml`). Stop the app before you correct the file. After a save, restore the missing
+entries from the copy. Select the themes you want before you turn rotation back on.
+
 ## 5. How much, and when
 
 - **Amount**: a 1 to 10 level, with **random** variation by the hour (or steady) (`rate.py`).
