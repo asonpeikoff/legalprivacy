@@ -126,6 +126,18 @@ def test_denylist_filters_top_hosts_only_and_forget(tmp_path):
     assert store.load() is None and summary(None) == {"present": False}
 
 
+def test_replacing_a_recording_with_the_same_timestamp_loads_the_new_counts(tmp_path):
+    path = tmp_path / "har.json"
+    store = HarStore(path)
+    store.save(parse_har(CHROME))
+    assert store.load()["entries"] == 4
+    stamp = path.stat().st_mtime_ns
+
+    store.save(parse_har(FIREFOX))
+    os.utime(path, ns=(stamp, stamp))  # Both imports can land in one filesystem clock tick.
+    assert store.load()["entries"] == 3
+
+
 def test_har_endpoints_roundtrip():
     import threading
     sys.path.insert(0, os.path.dirname(__file__))
