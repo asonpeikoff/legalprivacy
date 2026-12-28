@@ -34,7 +34,7 @@ from .events import EventLog
 from .feeds import FeedStore
 from .queries import QueryConfig, QuerySource
 from .onion import BUILTIN_ONION_SEEDS, clean_seed_list
-from .paths import app_dir, config_path, resolve_resource, write_private
+from .paths import app_dir, config_path, resolve_resource, write_private, write_private_bytes
 from .scheduler import MaxFailuresExceeded, Runner, build_lanes
 from .timing import about
 from .tormanager import TorManager, find_tor_binary, port_open
@@ -484,6 +484,23 @@ class Controller:
                 self.app["migrated_dns_slow"] = True
         except Exception as exc:
             self.log.error("app", f"Could not read config ({exc}); using defaults.")
+            self._keep_unreadable_config(p)
+
+    def _keep_unreadable_config(self, path: Path) -> None:
+        """Copy a settings file that could not be read, before the next save puts the defaults over it. The name
+        comes from the contents, so starting again with the same file makes no second copy."""
+        import hashlib
+        try:
+            data = path.read_bytes()
+            copy_to = path.with_name(f"{path.stem}.unreadable-{hashlib.sha256(data).hexdigest()[:8]}{path.suffix}")
+            if not copy_to.exists():
+                write_private_bytes(copy_to, data)         # like the settings: it can hold bridges and passwords
+        except OSError as exc:
+            self.log.error("app", f"Could not keep a copy of that settings file ({exc}). Copy {path} yourself "
+                                  "before you change any setting, or it will be replaced.")
+            return
+        self.log.warn("app", f"Your settings file was kept as {copy_to}. To get your settings back, quit the app, correct "
+                             f"the mistake in that copy and save it as {path.name}.")
 
     def _planner(self, prof):
         import random as _r

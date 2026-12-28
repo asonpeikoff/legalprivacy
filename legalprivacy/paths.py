@@ -79,12 +79,17 @@ def _migrate_old_dir(base: Path, old: Path) -> Path:
 
 def write_private(path: Path, text: str) -> None:
     """Atomically write a text file that only its owner can read (0600 where the OS supports it)."""
+    write_private_bytes(path, text.replace("\n", os.linesep).encode("utf-8"))
+
+
+def write_private_bytes(path: Path, data: bytes) -> None:
+    """write_private for contents that must stay exactly as they are."""
     import threading
     path = Path(path)
     tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
     fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
     try:
         tmp.chmod(0o600)
     except OSError:
