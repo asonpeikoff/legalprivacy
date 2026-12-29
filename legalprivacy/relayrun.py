@@ -36,6 +36,13 @@ def monthly_estimate(megabytes_per_second: float) -> dict:
     return {"max_gb_per_direction": round(gb, 1), "max_gb_total": round(gb * 2, 1)}
 
 
+def relay_estimate_text(speed: int) -> str:
+    estimate = monthly_estimate(speed / 1_000_000)
+    return (f"{speed:,} bytes/s ({speed * 8 / 1_000_000:g} Mbps) each way. At full speed, up to about "
+            f"{estimate['max_gb_per_direction']:,.0f} GB a month each way ({estimate['max_gb_total']:,.0f} GB in total). "
+            "A relay usually uses much less.")
+
+
 def _port_free(host: str, port: int) -> bool:
     with socket.socket() as s:
         try:

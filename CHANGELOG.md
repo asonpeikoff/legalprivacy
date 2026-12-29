@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Keep the relay speed limit when restarting from either dashboard.** The speed field now accepts
+  rates such as `25 Mbps`, `3 MB/s`, `2 MiB/s` and Tor's `5Mbit`. Check the speed and monthly estimate
+  before starting. An invalid rate no longer turns into a different limit.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes

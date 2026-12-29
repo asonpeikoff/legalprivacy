@@ -317,7 +317,7 @@ def main(argv: list[str] | None = None) -> int:
                        help="bridge instead of middle relay")
     p_gen.add_argument("--nickname", help="relay nickname (1-19 alnum)")
     p_gen.add_argument("--contact", help="contact email")
-    p_gen.add_argument("--bandwidth", default="5Mbit")
+    p_gen.add_argument("--bandwidth", default="5Mbit", help="relay limit, e.g. 25Mbps, 3MB/s, 2MiB/s or 5Mbit")
     p_gen.add_argument("--out", default="torrc")
     p_gen.set_defaults(func=cmd_relay)
 
