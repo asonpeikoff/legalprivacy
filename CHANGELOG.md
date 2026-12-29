@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Show the relay's port test result when Tor includes the address.** The dashboard could keep waiting
+  after Tor confirmed that other relays could reach the port.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes

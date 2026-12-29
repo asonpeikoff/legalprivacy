@@ -26,6 +26,10 @@ from .relay import RelaySpec, generate_torrc
 from .tormanager import _IS_WIN, find_tor_binary
 
 TAIL_LINES = 200
+# Tor can include the tested IPv4 or IPv6 endpoint between "ORPort" and the result.
+ORPORT_RE = r"\bORPort(?: \S+:\d+)?"
+REACHABLE_RE = re.compile(r"Self-testing indicates your " + ORPORT_RE + r" is reachable\b")
+UNREACHABLE_RE = re.compile(ORPORT_RE + r" is not reachable\b")
 BOOTSTRAP_RE = re.compile(r"Bootstrapped (\d+)%")
 FINGERPRINT_RE = re.compile(r"identity key fingerprint is '([A-Za-z0-9]{1,19}) ([0-9A-F]{40})'")
 
@@ -277,9 +281,9 @@ class RelayManager:
             if self.state == "starting" and (f or "You are running a new relay" in line or self.bootstrap_pct >= 100):
                 self.state = "running"
                 self.log.info("relay", "The relay is running.")
-            if "Self-testing indicates your ORPort is reachable" in line:
+            if REACHABLE_RE.search(line):
                 self.reachable = True
-            elif "not managed to confirm reachability" in line or "ORPort is not reachable" in line:
+            elif "not managed to confirm reachability" in line or UNREACHABLE_RE.search(line):
                 self.reachable = False
             if "[err]" in line and self.state != "error":
                 self.error = line.split("] ", 1)[-1][:300]
