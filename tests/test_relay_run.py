@@ -128,6 +128,21 @@ def free_port():
         return s.getsockname()[1]
 
 
+@pytest.mark.parametrize("endpoint", ["", " 192.0.2.1:9001", " [2001:db8::1]:9001"])
+def test_only_the_relay_self_test_confirms_reachability_with_or_without_an_address(ctl, endpoint, monkeypatch):
+    from unittest.mock import Mock
+    relay = ctl.relay
+    proc = Mock()
+    monkeypatch.setattr(relay, "_proc", proc)
+    relay._line(proc, f"[notice] Checking whether your ORPort{endpoint} is reachable from the outside.")
+    assert relay.reachable is None
+    relay._line(proc, f"[notice] Self-testing indicates your ORPort{endpoint} is reachable from the outside. "
+                      "Excellent. Publishing server descriptor.")
+    assert relay.reachable is True
+    relay._line(proc, f"[warn] Your ORPort{endpoint} is not reachable.")
+    assert relay.reachable is False
+
+
 def test_state_machine(ctl, home):
     assert ctl.relay_state()["status"]["state"] == "stopped"
     port = free_port()

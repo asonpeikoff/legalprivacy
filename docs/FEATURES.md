@@ -415,6 +415,8 @@ entries from the copy. Select the themes you want before you turn rotation back 
 - **Keep-alive**: the noise never stops while the app is open; a watchdog restarts a stopped or stuck run. A restart
   of the noise (keep-alive, settings applied, Max traffic) keeps today's counts ("Hits today", data), this hour's
   spending, "Running for" and Tor's health, so it is never a way round the daily limits.
+- **Relay reachability**: the dashboard waits for Tor's own port test. It reads the result with or without
+  the relay's IPv4 or IPv6 address. A running relay alone does not prove that other relays can reach it.
 - **Relay keeps going**: a relay that stops by itself is started again after a random 20–90 s (at most 3 times an
   hour); the log says in plain words why it stopped (exit code 0 means it was told to stop) and quotes its last line.
 - **Alarm**: while the noise is down when it should run (15 s or more), the page flashes red and whines. "Silence
