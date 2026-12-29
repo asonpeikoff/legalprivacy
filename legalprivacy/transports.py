@@ -584,12 +584,12 @@ class CurlCffiTransport(Transport):
         if target.kind in ("download", "upload"):
             from .files import file_headers, transfer
             return transfer(target, proxies, file_headers(identity))
+        # Check before creating the coroutine: asyncio.run cannot take it inside another loop.
         try:
-            return asyncio.run(self._hit_async(identity, target, proxies))
+            asyncio.get_running_loop()
         except RuntimeError:
-            # Already inside a running event loop (an embedding that drives us from async
-            # code): asyncio.run refuses, so fall back to the sync visit instead of failing.
-            return self._hit_sync(identity, target, proxies)
+            return asyncio.run(self._hit_async(identity, target, proxies))
+        return self._hit_sync(identity, target, proxies)
 
     async def _hit_async(self, identity: Identity, target: Target, proxies) -> HitResult:
         from curl_cffi import requests as crequests

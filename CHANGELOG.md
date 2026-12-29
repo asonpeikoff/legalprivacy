@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Avoid a warning when a browserless visit runs inside an event loop.** The app now uses the
+  synchronous visit directly instead of creating a task that cannot run.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes
