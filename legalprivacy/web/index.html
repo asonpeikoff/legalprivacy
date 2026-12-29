@@ -786,6 +786,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <details class="small" style="margin-top:8px"><summary>Advanced: monitoring</summary>
       <label class="chk"><input type="checkbox" id="eMetrics"><span><b>Publish numbers for a monitoring dashboard</b> <span class="mute">(off by default; most people never need this) — for people who already run a tool such as Prometheus or Grafana. It adds a page at <code>/metrics?t=&lt;your dashboard token&gt;</code> with counts like hits and failures. Nothing leaves this computer.</span></span></label></details>
     <div style="margin-top:8px"><b>Search engines</b> <span class="small mute">— always adds up to 100%. Every engine also has a hard limit of 20 searches an hour.</span></div>
+    <div class="small mute">To add a search engine, put its HTTPS address in <code>config.yaml</code> under <code>extras.custom_search_engines</code>. Use <code>{query}</code> for the search words. New engines start at 0%.</div>
     <div id="eEngines"></div>
     <div class="row"><button id="eEngReset">Back to defaults</button> <span class="small mute">(defaults recommended: the persona's own engines; a person mostly sticks to one, so each made-up person keeps a home engine)</span></div>
   </div>
@@ -907,6 +908,9 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
   </details>
   <details class="card hp"><summary>Getting started</summary>
     <p>Everything already has the recommended setting. Press <b>Start</b>; the first action comes within seconds. Settings save themselves. The <b>Health</b> tab lists anything that would make the noise easier to spot, with one-click fixes.</p>
+  </details>
+  <details class="card hp"><summary>Custom search engines</summary>
+    <p>Stop the app. In <code>config.yaml</code>, add a name and HTTPS address under <code>profile.extras.custom_search_engines</code>, for example <code>Example: 'https://search.example.org/?q={query}'</code>. Use only public search pages without access keys. Restart the app and set a share in <b>Settings</b>, <b>Search engines</b>.</p>
   </details>
   <details class="card hp"><summary>Look like yourself</summary>
     <p>Add the sites you really use on <b>My List</b>, then check the <b>ML</b> tab: it shows how easily your traffic can be told apart from the noise, and which settings help. The <b>Proof</b> tab compares the rhythm of the noise with yours and, with <b>Adjust to my rhythm</b> on, corrects the difference.</p>
@@ -2287,7 +2291,8 @@ function renderEngines(custom){
   // with nothing chosen, the mix shown is the persona's own (each persona has its person's engines)
   const pv=$('#pers')?$('#pers').value:'', names=S.engine_names||[], def=(S.engine_persona_defaults||{})[pv]||S.engine_defaults||{};
   engTouched=Object.keys(custom).length>0;
-  window._seMix=MixBar($('#eEngines'),names.map(n=>({key:n,label:n,value:engTouched?(custom[n]??0):(def[n]||0)})),()=>{engTouched=true});
+  const weights=engTouched?custom:def;
+  window._seMix=MixBar($('#eEngines'),names.map(n=>({key:n,label:n,value:Object.hasOwn(weights,n)?weights[n]:0})),()=>{engTouched=true});
 }
 function engWeights(){return engTouched?window._seMix.values():{}}
 $('#eEngReset').onclick=()=>{renderEngines({});saveSettings(true)};

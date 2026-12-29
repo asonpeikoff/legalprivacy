@@ -405,6 +405,8 @@ class SettingsTab(Tab):
                      "Prometheus or Grafana: adds a page at /metrics?t=<your dashboard token> in the web dashboard "
                      "with counts like hits and failures. Nothing leaves this computer.")
         c.heading("Search engines", "always adds up to 100%; every engine also has a hard limit of 20 searches an hour")
+        c.note("To add a search engine, put its HTTPS address in config.yaml under extras.custom_search_engines. "
+               "Use {query} for the search words. New engines start at 0%.")
         self.se_mix = MixBar(c.body, self.app, [], self.app.edited)
         self.se_mix.pack(fill="x")
         self.se_touched = False
@@ -422,13 +424,12 @@ class SettingsTab(Tab):
         return self.se_mix.values() if self.se_touched else {}
 
     def _set_search(self, custom) -> None:
-        from .controller import ENGINE_NAMES
         from .engines import engine_defaults
         # with nothing chosen, the mix shown is the persona's own (each persona has its person's engines)
         pers = self._get_persona() if hasattr(self, "pers_var") else self.app.ctl.profile.extras.persona
         defaults = engine_defaults(pers)
         self.se_touched = bool(custom)
-        names = list(ENGINE_NAMES)
+        names = self.app.ctl.profile.extras.engine_names
         items = [{"key": n, "label": n, "value": (custom.get(n, 0) if custom else defaults.get(n, 0))} for n in names]
         if [i["key"] for i in self.se_mix.items] != names:
             self.se_mix.set_items(items)

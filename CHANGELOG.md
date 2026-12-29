@@ -12,6 +12,9 @@
   to find YAML and profile errors without starting services, contacting sites or rewriting the file.
 - **See when the app will pick interests again.** Both Settings screens show the next selection
   in local time when the active set can change. A theme can be picked again.
+- **Add your own search engines.** Define public HTTPS search pages in `config.yaml`, then set their shares in
+  either dashboard. New engines start at 0%. A mistake in one entry does not erase the rest of your settings.
+  See [Custom search engines](docs/FEATURES.md#custom-search-engines).
 
 ## v2.29.0
 

@@ -885,6 +885,11 @@ class HelpTab(Tab):
                                           "everything the app says, including starts and stops, Tor's own messages and warnings."),
                 ("Getting started.", "Everything already has the recommended setting. Press Start; the first action comes "
                                      "within seconds. Settings save themselves."),
+                ("Custom search engines.", "Stop the app. In config.yaml, add a name and HTTPS address under "
+                                           "profile.extras.custom_search_engines, for example "
+                                           "Example: 'https://search.example.org/?q={query}'. Use only public search "
+                                           "pages without access keys. Restart the app and set a share in Settings, "
+                                           "Search engines."),
                 ("Look like yourself.", "Add the sites you really use on My List, then check the ML tab: it shows how easily "
                                         "your traffic can be told apart from the noise, and which settings help."),
                 ("Tor.", "Off by default. With Tor on, legalPrivacy can visit .onion sites through its own private "
