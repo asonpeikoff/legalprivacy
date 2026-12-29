@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
+import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -268,12 +270,45 @@ class IdentityConfig:
 
 
 # Bare DNS names only. A URL, a port or a path could change where a visit goes.
-_INTEREST_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+_PUBLIC_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+
+
+def _public_host(host: str) -> bool:
+    from .safety import safe_domain
+    return (len(host) <= 253 and bool(_PUBLIC_HOST.fullmatch(host)) and safe_domain(host)
+            and not host.endswith((".onion", ".local", ".localhost", ".internal", ".lan", ".home.arpa")))
+
+
+def _search_template(name: str, template: str, names: set[str], hosts: set[str]) -> str:
+    """Check a public results page without fetching it. Never include a rejected URL in the log."""
+    from .engines import _looks_like_page
+
+    where = "extras.custom_search_engines"
+    if (not isinstance(name, str) or not name.isprintable() or not 1 <= len(name) <= 60
+            or name.strip() != name or name.casefold() in names):
+        raise ConfigError(f"{where}: use a unique name of 1 to 60 characters without extra spaces")
+    where += f".{name}"
+    if (not isinstance(template, str) or len(template) > 2048 or not template.startswith("https://")
+            or re.search(r'[^\x21-\x7e]|[\\#<>"\[\]]|%(?![\da-fA-F]{2})', template)):
+        raise ConfigError(f"{where}: use an HTTPS results address without spaces or a fragment")
+    url = urllib.parse.urlsplit(template)
+    host = url.hostname or ""
+    if not _public_host(host) or url.netloc.lower() != host or host in hosts:
+        raise ConfigError(f"{where}: use a different public host for each engine, without a login or port")
+    if (template.count("{") != 1 or template.count("}") != 1
+            or not re.search(r"(?:^|&)[^&=]+=\{query\}(?:&|$)", url.query)):
+        raise ConfigError(f"{where}: put {{query}} in one parameter, for example ?q={{query}}&lang=en")
+    decoded = url._replace(path=urllib.parse.unquote(url.path), query=urllib.parse.unquote(url.query))
+    if (not _looks_like_page(decoded) or any(
+            key.lower() in {"key", "api_key", "apikey", "token", "access_token", "password", "secret"}
+            for key, _ in urllib.parse.parse_qsl(url.query, keep_blank_values=True))):
+        raise ConfigError(f"{where}: use a public search page without passwords or access keys")
+    return host
 
 
 def _custom_theme(name: str, theme: dict, names: set[str]) -> dict[str, list[str]]:
     """Check one whole theme before adding any part of it to the profile."""
-    from .safety import safe_domain, safe_query
+    from .safety import safe_query
 
     if not isinstance(name, str) or not name.isprintable() or not name.strip() or name != name.strip():
         raise ConfigError("extras.custom_interests needs a theme name without leading or trailing spaces")
@@ -294,8 +329,7 @@ def _custom_theme(name: str, theme: dict, names: set[str]) -> dict[str, list[str
             value = value.strip()
             if key == "sites":
                 value = value.lower()
-                if (len(value) > 253 or not _INTEREST_HOST.fullmatch(value) or not safe_domain(value)
-                        or value.endswith((".onion", ".local", ".localhost", ".internal", ".lan", ".home.arpa"))):
+                if not _public_host(value):
                     raise ConfigError(f"{entry}: use a safe public domain such as example.org, without a URL or path")
             elif not safe_query(value):
                 raise ConfigError(f"{entry}: use a safe search phrase (3 to 90 characters, no links)")
@@ -333,7 +367,8 @@ class ExtrasConfig:
     active_hours: bool = False    # only make noise between active_from and active_to (local time)
     active_from: int = 8
     active_to: int = 23
-    search_engines: dict = field(default_factory=dict)   # engine -> relative weight 0..10; {} = defaults
+    search_engines: dict = field(default_factory=dict)   # engine -> relative weight; {} = defaults
+    custom_search_engines: dict[str, str] = field(default_factory=dict)  # name -> HTTPS template
     typos: bool = False           # occasionally misspell a word in a search, as people do
     low_data: bool = False        # real browser skips images, video and fonts
     daily_data_mb: float = 0.0    # stop for the day after this much data; 0 = no cap
@@ -402,9 +437,64 @@ class ExtrasConfig:
         if not 1 <= int(self.interest_active) <= len(themes):
             raise ConfigError("extras.interest_active is out of range")
 
-    def validate(self, *, interest_warnings: list[str] | None = None) -> None:
-        self.geoban = True   # always on
+    @property
+    def engine_names(self) -> list[str]:
         from .engines import ENGINE_NAMES
+        return [*ENGINE_NAMES, *self.custom_search_engines]
+
+    def _validate_search(self, warnings: list[str] | None) -> None:
+        from .engines import ENGINE_NAMES, SEARCH_ENDPOINTS
+
+        def problem(message: str) -> None:
+            if warnings is None:
+                raise ConfigError(message)
+            warnings.append(message)
+
+        names = {name.casefold() for name in ENGINE_NAMES}
+        hosts = {urllib.parse.urlsplit(ep).hostname for ep in SEARCH_ENDPOINTS} | {"html.duckduckgo.com"}
+        providers = {}
+        if not isinstance(self.custom_search_engines, dict):
+            problem("extras.custom_search_engines must map names to search addresses.")
+        else:
+            for i, (name, template) in enumerate(self.custom_search_engines.items(), 1):
+                try:
+                    host = _search_template(name, template, names, hosts)
+                except ConfigError as exc:
+                    problem(f"Skipped search engine {i}: {exc}.")
+                    continue
+                names.add(name.casefold())
+                hosts.add(host)
+                providers[name] = template
+        self.custom_search_engines = providers
+
+        weights = {}
+        known = set(self.engine_names)
+        total = 0.0
+        if not isinstance(self.search_engines, dict):
+            problem("extras.search_engines must map engine names to weights.")
+        else:
+            for name, value in self.search_engines.items():
+                if name not in known:
+                    problem(f"extras.search_engines: unknown engine '{name}'. "
+                            "Check its name or restore its definition.")
+                    continue
+                try:
+                    weight = float(value)
+                except (TypeError, ValueError, OverflowError):
+                    weight = -1
+                if weight < 0 or not math.isfinite(weight + total):
+                    problem(f"extras.search_engines: use a finite weight of 0 or more for '{name}'.")
+                    continue
+                weights[name] = weight
+                total += weight
+        if self.search_engines and not total:
+            problem("Leave at least one search engine on.")
+            weights = {}
+        self.search_engines = weights
+
+    def validate(self, *, interest_warnings: list[str] | None = None,
+                 search_warnings: list[str] | None = None) -> None:
+        self.geoban = True   # always on
         if self.spray_level not in ("low", "medium", "high"):
             raise ConfigError("extras.spray_level must be low, medium or high")
         for k in ("active_from", "active_to"):
@@ -412,13 +502,7 @@ class ExtrasConfig:
                 raise ConfigError(f"extras.{k} must be an hour from 0 to 23")
         if self.daily_data_mb < 0:
             raise ConfigError("extras.daily_data_mb must be 0 or more")
-        for name, w in self.search_engines.items():
-            if name not in ENGINE_NAMES:
-                raise ConfigError(f"extras.search_engines: unknown engine '{name}'")
-            if float(w) < 0:
-                raise ConfigError("extras.search_engines weights must be 0 or more")
-        if self.search_engines and not any(float(w) > 0 for w in self.search_engines.values()):
-            raise ConfigError("Leave at least one search engine on.")
+        self._validate_search(search_warnings)
         self._validate_interests(interest_warnings)
         if not 1 <= int(self.interest_rotate_days) <= 365:
             raise ConfigError("extras.interest_rotate_days must be 1 to 365")
@@ -618,8 +702,9 @@ def save_profile(profile: Profile, path: str) -> None:
     os.replace(tmp, path)
 
 
-def apply_overrides(profile: Profile, raw: dict[str, Any], *, interest_warnings: list[str] | None = None) -> Profile:
-    """Validate and merge a partial profile. Only dashboard startup collects warnings instead of rejecting bad themes."""
+def apply_overrides(profile: Profile, raw: dict[str, Any], *, interest_warnings: list[str] | None = None,
+                    search_warnings: list[str] | None = None) -> Profile:
+    """Validate and merge a partial profile. Only dashboard startup recovers bad themes and search engines."""
     p = raw.get("profile", raw)
     profile.name = p.get("name", profile.name)
     if "realtime_scale" in p:
@@ -701,7 +786,8 @@ def apply_overrides(profile: Profile, raw: dict[str, Any], *, interest_warnings:
         m = profile.extras.__dict__ | p["extras"]
         profile.extras = ExtrasConfig(
             active_hours=bool(m["active_hours"]), active_from=int(m["active_from"]), active_to=int(m["active_to"]),
-            search_engines={str(k): float(v) for k, v in (m.get("search_engines") or {}).items()},
+            search_engines=m["search_engines"] if m["search_engines"] is not None else {},
+            custom_search_engines=m["custom_search_engines"],
             typos=bool(m["typos"]), low_data=bool(m["low_data"]), daily_data_mb=float(m["daily_data_mb"]),
             polite=bool(m["polite"]), browser_dns=bool(m["browser_dns"]), dns_bursts=bool(m["dns_bursts"]),
             interests=bool(m["interests"]), interest_list=m["interest_list"],
@@ -722,7 +808,11 @@ def apply_overrides(profile: Profile, raw: dict[str, Any], *, interest_warnings:
         if (profile.extras.interests or profile.extras.household) and not profile.extras.interest_salt:
             import secrets as _s
             profile.extras.interest_salt = _s.token_hex(8)
-        profile.extras.validate(interest_warnings=interest_warnings)
+        profile.extras.validate(interest_warnings=interest_warnings, search_warnings=search_warnings)
+        if search_warnings and not profile.extras.search_engines and m["search_engines"] not in ({}, None):
+            # An empty mix selects the defaults. Do not send searches to engines the user did not select.
+            profile.engines["search"].enabled = False
+            search_warnings.append("Turned off searches. Choose a valid mix before turning searches back on.")
     if p.get("traffic"):
         merged = profile.traffic.__dict__ | p["traffic"]
         profile.traffic = TrafficConfig(

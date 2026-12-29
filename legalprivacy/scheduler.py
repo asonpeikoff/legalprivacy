@@ -262,10 +262,8 @@ class Runner:
         self.bytes_today = 0
         self._host_last: dict[str, float] = {}
         ex = getattr(self.profile, "extras", None)
-        if ex is not None:
-            from .engines import configure_search
-            configure_search(ex.search_engines, ex.typos, ex.persona)
-        from .engines import configure_dns
+        from .engines import SearchMix, configure_dns
+        self.search_mix = SearchMix.from_extras(ex)
         configure_dns(True)       # away from your normal DNS, lookups are always encrypted
         self._ua = UaChooser(self.rng, self.profile.identity,
                              mobile=lambda: (self._mobile_now, tc.device if tc else "iPhone 13"))
@@ -1037,11 +1035,13 @@ class Runner:
             th.start()
             self._helper_threads.append(th)
 
-    def _run_once_lane(self, lane: Lane, eng_name: str, target: Target, identity: Identity, pacer: Pacer,
+    def _run_once_lane(self, lane: Lane, eng_name: str, target: Target | None, identity: Identity, pacer: Pacer,
                        wait: bool = True, report: dict | None = None) -> bool:
         """Execute one already-chosen visit for a lane: probe it, record it, pace the next one. Called by run_once
         (any lane) and by run_once_lane (one lane). The probe itself — the page load and the dwell on it — runs
         without holding any lock, so it can take as long as it likes without blocking another lane."""
+        if target is None:  # every selected search engine is resting
+            return False
         hour = self._local_hour()
         ex = getattr(self.profile, "extras", None)
         if ex is not None and getattr(ex, "geoban", True) and target.kind == "html" and target.role != "search":
@@ -1052,6 +1052,8 @@ class Runner:
                 if not _gb.shared().host_reason(host):
                     break
                 target = self._make_target(lane, eng_name, identity)
+                if target is None:
+                    return False
         if ex is not None and ex.polite and target.kind == "html" and target.role != "search":
             import urllib.parse as _up
             for _ in range(3):                            # polite: no site twice within a minute
@@ -1059,9 +1061,13 @@ class Runner:
                 if self.clock() - self._host_last.get(host, -1e9) >= 60:
                     break
                 target = self._make_target(lane, eng_name, identity)
+                if target is None:
+                    return False
         if target.kind == "html" and target.role != "search" and self._host_rested(target.url):
             for _ in range(4):                     # that site asked for a login recently: go elsewhere
                 target = self._make_target(lane, eng_name, identity)
+                if target is None:
+                    return False
                 if target.kind != "html" or target.role == "search" or not self._host_rested(target.url):
                     break
         if self.guard is not None and eng_name != "onion" and target.kind in ("html", "dns"):
@@ -1079,10 +1085,20 @@ class Runner:
                 self._emit("info", lane.name,
                            f"Skipped {host}: you really visit it, so the noise leaves it alone.")
                 target = self._make_target(lane, eng_name, identity)
+                if target is None:
+                    return False
             if not ok:
                 host = self._guard_host(target)
                 if host is not None and self.guard.blocks(host):
                     return False                    # five other tries were blocked too: this round is skipped
+        if target.role == "search" and self.search_mix.custom_hosts:
+            from .engines import cool_down_engine, search_host_problem
+            host = urllib.parse.urlsplit(target.url).hostname
+            if host in self.search_mix.custom_hosts and (why := search_host_problem(host)):
+                cool_down_engine(target.url, 900, mix=self.search_mix)
+                self._emit("warn", lane.name, f"Skipped {host}: {why}. Waiting 15 minutes before trying again.")
+                lane.pending_visit = None
+                return False
         if target.role == "search" and eng_name != "search":           # a visit that starts with a search
             eng_name = "search"
         if lane.linger and lane.linger["mode"] == "work" and lane.linger["engine"] == eng_name \
@@ -1126,7 +1142,7 @@ class Runner:
         if target.role == "search" and result.status == 429:
             from .engines import cool_down_engine
             hours = self.rng.uniform(2, 8)
-            host = cool_down_engine(target.url, hours * 3600)
+            host = cool_down_engine(target.url, hours * 3600, mix=self.search_mix)
             if host:
                 self._emit("warn", lane.name, f"{host} showed its “are you a robot?” check. Using other search "
                            f"engines for about {hours:.0f} h, the way a person would switch.")
@@ -1135,7 +1151,7 @@ class Runner:
                                                    "ERR_EMPTY_RESPONSE", "ERR_QUIC_PROTOCOL_ERROR")):
             from .engines import cool_down_engine       # the engine is cutting the connection: use others for a while
             minutes = self.rng.uniform(30, 120)
-            host = cool_down_engine(target.url, minutes * 60)
+            host = cool_down_engine(target.url, minutes * 60, mix=self.search_mix)
             if host:
                 self._emit("warn", lane.name, f"{host} cut the connection ({result.error[:60]}). Using other search "
                            f"engines for about {minutes:.0f} minutes.")
@@ -1434,7 +1450,7 @@ class Runner:
         return Target(url=pick.url, kind="download", size=pick.size, timeout=300.0,
                       note=f"download {pick.kind} {F.human(pick.size)}")
 
-    def _make_target(self, lane: Lane, eng_name: str, identity: Identity) -> Target:
+    def _make_target(self, lane: Lane, eng_name: str, identity: Identity) -> Target | None:
         from .engines import CrawlTargetFactory, DnsNoise, SearchTargetFactory
         words = self.wordlist
         if eng_name == "onion":
@@ -1470,7 +1486,7 @@ class Runner:
                 return nxt
             if lane.search_factory is None:
                 lane.search_factory = SearchTargetFactory(
-                    rng=self.rng, words=words, queries=self.queries,
+                    rng=self.rng, words=words, queries=self.queries, mix=self.search_mix,
                     html_mode=not getattr(lane.transport, "is_browser", False))
             return lane.search_factory.make(identity)
         if eng_name == "crawl":
@@ -1533,11 +1549,12 @@ class Runner:
         from .engines import SearchTargetFactory
         if lane.search_factory is None:
             lane.search_factory = SearchTargetFactory(
-                rng=self.rng, words=self.wordlist, queries=self.queries,
+                rng=self.rng, words=self.wordlist, queries=self.queries, mix=self.search_mix,
                 html_mode=not getattr(lane.transport, "is_browser", False))
-        lane.pending_visit = visit
-        return lane.search_factory.for_query(query, note=f"looking for {urllib.parse.urlparse(visit.url).netloc}",
-                                             identity=lane.identity)
+        search = lane.search_factory.for_query(query, note=f"looking for {urllib.parse.urlparse(visit.url).netloc}",
+                                               identity=lane.identity)
+        lane.pending_visit = visit if search else None
+        return search
 
     def _follow_due(self, options, only: Lane | None = None):
         """A search was just done: its click-through comes next, right away, not whenever the dice allow.

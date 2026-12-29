@@ -213,6 +213,40 @@ visits (section 3b) are part of the same extension.
   one step on from it; they start runs of follow-ups like any search. Topics that trip the safety rules are skipped and
   the log says so. Kept only in the settings file. Both UIs: Settings -> Persona.
 
+### Custom search engines
+
+Stop legalPrivacy before you edit `config.yaml` (in Docker, `/data/config.yaml` in the settings volume).
+Keep a backup. Add the settings below to the existing `profile.extras` section. Do not repeat a key.
+Replace the example address with a public search page that you trust and that permits automated searches.
+
+```yaml
+profile:
+  extras:
+    custom_search_engines:
+      Example: "https://search.example.org/results?q={query}&lang=en"
+```
+
+- Give each engine a different name and host. Do not reuse a built-in name or host.
+- Use HTTPS. Put `{query}` in the address once, as the full value of a search parameter. The app encodes the
+  search words, so a word such as `A&B` cannot add a parameter. Other parameters, such as `lang=en`, stay fixed.
+- Do not include a login, access key, port or fragment. The address is part of the saved profile.
+  The engine receives the search words, which can include cover topics. Before a search, the app checks the
+  host with the system resolver. It skips the search if the lookup fails or returns a private or blocked address.
+
+Restart legalPrivacy. In either dashboard, use **Settings → Search engines** to set the share.
+A new engine starts at **0%**. To set the mix in the file instead, use relative weights. For example,
+`search_engines: {DuckDuckGo: 3, Example: 1}` selects only those two engines. An empty mix (`{}`) uses
+the built-in defaults for the persona. Resetting the mix keeps the custom addresses.
+
+The app uses the mix for browser and plain HTTPS searches. Each custom host has a limit of 20 searches per hour
+per running app. If the mix includes an active custom engine and all selected engines need a rest, the app skips
+that search. The separate browser extension can make its own searches only with built-in engines. If it has no
+selected built-in engine, it uses its defaults.
+
+At startup, the dashboard keeps a copy of the file and logs a warning for invalid definitions or weights.
+It keeps the valid entries. If no selected engine has a valid positive weight, it turns off searches.
+Correct the mix before you turn searches back on. The command line and settings editor reject invalid entries.
+
 ### Custom rotating interests
 
 Stop legalPrivacy before you edit `config.yaml` (in Docker, `/data/config.yaml` in the settings volume).

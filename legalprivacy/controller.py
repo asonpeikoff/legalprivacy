@@ -405,11 +405,13 @@ class Controller:
         try:
             raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
             interest_warnings: list[str] = []
-            self.profile = apply_overrides(Profile(name="default"), raw, interest_warnings=interest_warnings)
-            if interest_warnings:
+            search_warnings: list[str] = []
+            self.profile = apply_overrides(Profile(name="default"), raw, interest_warnings=interest_warnings,
+                                           search_warnings=search_warnings)
+            if interest_warnings or search_warnings:
                 # A migration can save immediately. Keep even the rejected entries available for repair.
                 self._keep_unreadable_config(p)
-                for warning in interest_warnings:
+                for warning in interest_warnings + search_warnings:
                     self.log.warn("app", warning)
             self.app |= {k: v for k, v in (raw.get("app") or {}).items() if k in APP_DEFAULTS}
             saved = ((raw.get("profile") or raw).get("extras") or {}).get("persona")
@@ -542,6 +544,7 @@ class Controller:
     def _carry_user_data(self, old: Profile, new: Profile) -> None:
         new.mylist.sites, new.mylist.weights = list(old.mylist.sites), dict(old.mylist.weights)
         new.extras.custom_interests = copy.deepcopy(old.extras.custom_interests)
+        new.extras.custom_search_engines = dict(old.extras.custom_search_engines)
         new.extras.interest_salt = old.extras.interest_salt        # keeps your interest themes yours
         new.extras.persona, new.extras.persona_share = old.extras.persona, old.extras.persona_share   # who the noise is: it must
         # not turn into somebody else overnight because the app was updated
@@ -689,7 +692,8 @@ class Controller:
         for k in self._KEEP_ON_RESET:
             if k in cur["profile"]:
                 fresh["profile"][k] = cur["profile"][k]
-        fresh["profile"]["extras"]["custom_interests"] = cur["profile"]["extras"]["custom_interests"]
+        for key in ("custom_interests", "custom_search_engines"):
+            fresh["profile"]["extras"][key] = cur["profile"]["extras"][key]
         fresh["profile"].get("identity", {})["own_ua"] = self.profile.identity.own_ua
         tor_now = (cur["profile"].get("transports") or {}).get("tor")
         if tor_now:
@@ -3209,7 +3213,8 @@ class Controller:
             "lanes": stats["lanes"], "app": self.app,
             "bytes_today": stats.get("bytes_today", 0) if self.running else 0,
             "data_cap_mb": self.profile.extras.daily_data_mb,
-            "engine_names": ENGINE_NAMES, "engine_defaults": dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS)),
+            "engine_names": self.profile.extras.engine_names,
+            "engine_defaults": dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS)),
             "engine_persona_defaults": dict(PERSONA_SEARCH),
             "profile": profile_to_dict(self.profile)["profile"],
             "tor": self.tor_state(), "log_last_id": self.log.last_id(),

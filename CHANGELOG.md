@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Add your own search engines.** Define public HTTPS search pages in `config.yaml`, then set their shares in
+  either dashboard. New engines start at 0%. A mistake in one entry does not erase the rest of your settings.
+  See [Custom search engines](docs/FEATURES.md#custom-search-engines).
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes
