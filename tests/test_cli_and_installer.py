@@ -45,6 +45,38 @@ def test_help_lists_the_real_commands_only():
     assert "status" in out and "install" in out and "stop" not in out.split("{")[1].split("}")[0]
 
 
+@pytest.mark.parametrize("source", ["name: example", "profile:\n  name: example\napp: {}"])
+def test_check_config_only_reads_the_profile(tmp_path, monkeypatch, source):
+    import socket
+
+    path = tmp_path / "config.yaml"
+    path.write_text(source, encoding="utf-8")
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path / "unused"))
+    monkeypatch.setattr(socket, "socket", lambda *a, **kw: pytest.fail("offline check opened a socket"))
+    code, out, err = _run(["check-config", "--profile", str(path)])
+    assert code == 0 and "offline" in out and not err
+    assert list(tmp_path.iterdir()) == [path] and path.read_bytes() == source.encode()
+
+
+@pytest.mark.parametrize("source,message", [
+    ("", "section"), ("[]", "section"), ("profile: 1", "section"), ("profiel: {}", "No profile"),
+    ("profile: {extras: {interest_list: [Deleted]}}", "Deleted"),
+    ("extras: {interest_rotate_days: 0}", "interest_rotate_days"),
+    ("realtime_scale: wrong", "numbers"), ("profile: [secret-token", "line"),
+])
+def test_check_config_reports_errors_instead_of_recovering(tmp_path, source, message):
+    path = tmp_path / "config.yaml"
+    path.write_text(source, encoding="utf-8")
+    code, out, err = _run(["check-config", "--profile", str(path)])
+    assert code == 2 and not out and message in err and "secret-token" not in err
+    assert list(tmp_path.iterdir()) == [path] and path.read_bytes() == source.encode()
+
+
+def test_check_config_needs_an_existing_file(tmp_path):
+    assert _run(["check-config"])[0] == 2
+    assert _run(["check-config", "--profile", str(tmp_path / "missing.yaml")])[0] == 2
+
+
 def test_relay_gen_writes_a_non_exit_torrc_and_refuses_line_injection():
     d = tempfile.mkdtemp()
     out_file = os.path.join(d, "torrc")

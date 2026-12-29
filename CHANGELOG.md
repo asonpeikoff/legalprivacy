@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Check a profile offline before starting the app.** Run `legalprivacy check-config --profile config.yaml`
+  to find YAML and profile errors without starting services, contacting sites or rewriting the file.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes

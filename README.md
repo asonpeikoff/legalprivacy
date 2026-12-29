@@ -604,6 +604,7 @@ again or refuse you. Your hostname and DHCP client identifier are separate ident
 ```
 legalprivacy ui [--no-browser] [--port N]      # the dashboard
 legalprivacy run --profile profiles/example.yaml [--verbose] [--once] [--dry-run]
+legalprivacy check-config --profile profiles/example.yaml  # offline, read-only
 legalprivacy doctor --profile profiles/example.yaml
 legalprivacy tor status|start|install|newnym   # the app's private Tor
 legalprivacy relay bridges | gen-client | gen  # bridges and relay configurations
