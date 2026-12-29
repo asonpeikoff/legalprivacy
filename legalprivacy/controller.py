@@ -1881,6 +1881,7 @@ class Controller:
                          "bandwidth_mb": mb, "or_port": rc.or_port,
                          "enabled": rc.enabled, "autostart": rc.autostart,
                          "acknowledged": rc.acknowledged, "private": rc.private},
+            "startup_blocked": self.relay_startup_blocked(),
             "status": status, "torrc": torrc, "bridge_line": self._bridge_line(),
             "tor_found": bool(find_tor_binary()), "estimate": monthly_estimate(mb),
             "checklist": list(self.RELAY_CHECKLIST), "platform": sys.platform,
@@ -1989,9 +1990,19 @@ class Controller:
         return self.remote.remove(str(body.get("id") or ""), bool(body.get("wipe", True)),
                                   body.get("password") or None, body.get("passphrase") or None)
 
+    @staticmethod
+    def relay_startup_blocked() -> bool:
+        """The environment can veto automatic starts but cannot grant consent."""
+        value = os.environ.get("LEGALPRIVACY_RELAY_AUTOSTART", "1")
+        return value.strip().lower() not in {"1", "true", "yes", "on"}
+
     def relay_autostart(self) -> None:
         """Called once when the app opens. Starts the relay if 'start with the app' is on (the default): a public
         NON-exit relay (it carries other people's Tor traffic, never exits anything). Switch it off on the Tor tab."""
+        if self.relay_startup_blocked():
+            self.log.info("relay", "Relay not started: LEGALPRIVACY_RELAY_AUTOSTART prevents automatic starts. "
+                                   "Remove it or set it to 1 to use your saved setting.")
+            return
         rc = self.profile.relay
         if rc.enabled and rc.autostart and rc.acknowledged:
             aos = self.anon_os()

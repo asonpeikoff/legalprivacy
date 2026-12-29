@@ -20,6 +20,8 @@
   cannot launch the relay, it does not enable it for the next start.
 - **Explain how to run a public Tor relay in Docker.** The guide shows which port to publish,
   how to check reachability and how to stop the relay. Both help pages now describe the current default.
+- **Keep the relay from starting automatically in Docker.** Set `LEGALPRIVACY_RELAY_AUTOSTART=0`
+  before the first launch or with an existing volume. This does not change saved settings or manual starts.
 
 ## v2.29.0
 
