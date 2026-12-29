@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Explain how to run a public Tor relay in Docker.** The guide shows which port to publish,
+  how to check reachability and how to stop the relay. Both help pages now describe the current default.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes

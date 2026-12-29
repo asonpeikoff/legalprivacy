@@ -341,6 +341,7 @@ entries from the copy. Select the themes you want before you turn rotation back 
 - **Use a real Tor browser** (off): onion visits run in the real Tor Browser through the app's Tor (scrolling and
   reading like a person; opens a window). Off: onion pages are fetched over Tor with Tor Browser's headers.
 - **Relay** (on): a public middle relay that starts with the app; never an exit.
+  The supplied Docker Compose file does not publish the relay port. See [Tor relay in Docker](DOCKER.md#public-tor-relay).
 - **Onion list**: 58 built-in sites (`onion.BUILTIN_ONION_SEEDS`) plus your own; the walk never follows links to
   sites that are not on the list.
 - **Test Tor is onion-only; the exit check is opt-in.** "Test Tor" loads an onion site through Tor — that alone
