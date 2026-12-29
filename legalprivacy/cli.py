@@ -1,6 +1,7 @@
 """legalPrivacy v2 CLI.
 
     legalprivacy run [--profile P] [--once] [--dry-run] [--verbose]
+    legalprivacy check-config --profile P
     legalprivacy doctor [--profile P]
     legalprivacy relay gen --bandwidth 5Mbit --nickname mylegalprivacy [--bridge]
     legalprivacy relay doctor
@@ -155,6 +156,40 @@ def cmd_tor(args: argparse.Namespace) -> int:
     return 2
 
 
+def cmd_check_config(args: argparse.Namespace) -> int:
+    """Use the strict profile checks, not the dashboard's recovery and migration path."""
+    import yaml
+
+    from .config import Profile, apply_overrides, profile_to_dict
+
+    try:
+        with open(args.profile, encoding="utf-8") as fh:
+            raw = yaml.safe_load(fh)
+        if not isinstance(raw, dict) or not isinstance(raw.get("profile", raw), dict):
+            raise ConfigError("Expected a YAML section of profile settings.")
+        if "app" in raw and not isinstance(raw["app"], dict):
+            raise ConfigError("The app settings must be a YAML section.")
+        profile = Profile(name="default")
+        if not profile_to_dict(profile)["profile"].keys() & raw.get("profile", raw).keys():
+            raise ConfigError("No profile settings found. Check the file and the spelling of 'profile'.")
+        apply_overrides(profile, raw)
+    except ConfigError:
+        raise
+    except yaml.YAMLError as exc:
+        # PyYAML's normal error includes the source line, which may contain a password.
+        mark = getattr(exc, "problem_mark", None)
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        raise ConfigError(f"Invalid YAML{where}. Check the indentation and punctuation.") from None
+    except OSError as exc:
+        raise ConfigError(f"Cannot read the profile: {exc.strerror}.") from None
+    except UnicodeError:
+        raise ConfigError("Save the profile as UTF-8 text.") from None
+    except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
+        raise ConfigError("Check the profile's numbers, lists and section names.") from None
+    print("Profile checks passed offline. No settings were changed.")
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     import os
     profile = load_profile(args.profile)
@@ -305,6 +340,10 @@ def main(argv: list[str] | None = None) -> int:
     p_tor.add_argument("tor_command", choices=["status", "start", "install", "newnym"])
     p_tor.add_argument("--profile", help="profile YAML path")
     p_tor.set_defaults(func=cmd_tor)
+
+    p_check = sub.add_parser("check-config", help="check a profile offline without changing it")
+    p_check.add_argument("--profile", required=True, help="path to config.yaml or a profile YAML file")
+    p_check.set_defaults(func=cmd_check_config)
 
     p_doc = sub.add_parser("doctor", help="validate a profile and probe transport health")
     p_doc.add_argument("--profile", help="profile YAML path")

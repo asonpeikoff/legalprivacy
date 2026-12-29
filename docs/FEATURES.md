@@ -214,6 +214,15 @@ visits (section 3b) are part of the same extension.
   one step on from it; they start runs of follow-ups like any search. Topics that trip the safety rules are skipped and
   the log says so. Kept only in the settings file. Both UIs: Settings -> Persona.
 
+### Check a profile offline
+
+Run `legalprivacy check-config --profile config.yaml` with the path to the file you edited.
+The command checks YAML and applies the normal profile rules in memory. It accepts a dashboard
+file with a `profile` section or a standalone profile. Invalid themes fail the check instead of
+being skipped. It does not check individual dashboard preferences in `app` or flag every unknown
+key. It does not start services, test connections, migrate settings or save changes.
+The exit code is 0 on success and 2 on a configuration error. Use `doctor` for connection tests.
+
 ### Custom rotating interests
 
 Stop legalPrivacy before you edit `config.yaml` (in Docker, `/data/config.yaml` in the settings volume).

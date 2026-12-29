@@ -8,6 +8,8 @@
   check country exclusions and the app can filter IPv4 bridges before it starts Tor.
 - **Avoid a warning when a browserless visit runs inside an event loop.** The app now uses the
   synchronous visit directly instead of creating a task that cannot run.
+- **Check a profile offline before starting the app.** Run `legalprivacy check-config --profile config.yaml`
+  to find YAML and profile errors without starting services, contacting sites or rewriting the file.
 
 ## v2.29.0
 
