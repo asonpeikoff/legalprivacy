@@ -6,6 +6,8 @@
   after Tor confirmed that other relays could reach the port.
 - **Include Tor's country databases in Docker.** The image now installs both address lists, so Tor can
   check country exclusions and the app can filter IPv4 bridges before it starts Tor.
+- **Avoid a warning when a browserless visit runs inside an event loop.** The app now uses the
+  synchronous visit directly instead of creating a task that cannot run.
 
 ## v2.29.0
 
