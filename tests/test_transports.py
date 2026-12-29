@@ -123,14 +123,18 @@ def test_a_curl_visit_keeps_going_after_a_broken_subresource():
     assert res.status == 200 and set(seen) == {"/broken", "/missing.png", "/img/cat.png"}
 
 
-def test_a_curl_visit_falls_back_to_the_sync_visit_inside_a_running_loop():
+def test_a_curl_visit_falls_back_to_the_sync_visit_inside_a_running_loop(monkeypatch):
+    def unexpected_async(*args):
+        raise AssertionError("Do not create a coroutine inside a running loop")
+
+    monkeypatch.setattr(CurlCffiTransport, "_hit_async", unexpected_async)
     srv, seen = _site()
 
     async def _run():
         return _curl_transport().hit(_identity(), Target(url=f"http://127.0.0.1:{srv.server_port}/", timeout=5.0))
 
     try:
-        res = asyncio.run(_run())      # a loop is already running inside _run: asyncio.run refuses, so hit falls back
+        res = asyncio.run(_run())
     finally:
         srv.shutdown()
     assert res.status == 200 and "/img/cat.png" in seen

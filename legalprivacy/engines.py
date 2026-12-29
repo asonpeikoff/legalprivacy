@@ -6,14 +6,19 @@ not know which transport will carry them.
 
 from __future__ import annotations
 
+import ipaddress
 import random
 import socket
 import struct
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from typing import TYPE_CHECKING
 
 from .transports import Target
+
+if TYPE_CHECKING:
+    from .config import ExtrasConfig
 
 # Search engine mix: DuckDuckGo is the main one (about 70% plus its lite page), with a little of the others, Google the most
 # of them (about 12%), then Bing, Brave and Startpage, and a trace of the rest. Settings -> Search engines changes any of it.
@@ -31,8 +36,8 @@ SEARCH_ENGINE_TIERS: list[tuple[str, float]] = [
 SEARCH_ENDPOINTS = [url for url, _ in SEARCH_ENGINE_TIERS]
 SEARCH_WEIGHTS = [w for _, w in SEARCH_ENGINE_TIERS]
 ENGINE_NAMES = ["Google", "DuckDuckGo", "Bing", "Brave", "Startpage", "Ecosia", "Mojeek", "Qwant", "DuckDuckGo Lite"]
-# Settings → Search engines: relative weights by name. Empty = the defaults above.
-SEARCH_OPTIONS: dict = {"weights": {}, "typos": False}
+_DDG = "https://duckduckgo.com/?q="
+_DDG_HTML = "https://html.duckduckgo.com/html/?q="
 
 
 # Per-persona search mixes: the persona decides which engines its person uses, the way people really differ (most use
@@ -108,24 +113,47 @@ def dot_query(ip: str, packet: bytes, timeout: float = 3.0, context=None):
         return None
 
 
-def configure_search(weights: dict | None = None, typos: bool = False, persona: str | None = None) -> None:
-    """Your own engine choice from Settings, or else the persona's mix (or the default tiers with no persona)."""
-    SEARCH_OPTIONS["weights"] = dict(weights or PERSONA_SEARCH.get(persona or "", {}))
-    SEARCH_OPTIONS["typos"] = bool(typos)
-    with _ENGINE_LOCK:
-        _HOME.clear()                        # a changed mix redraws every home engine
-
-
 def engine_defaults(persona: str | None) -> dict[str, float]:
     """The engine mix a persona uses when Settings leaves the engines alone (both UIs show it)."""
     return dict(PERSONA_SEARCH.get(persona or "", dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS))))
 
 
+@dataclass
+class SearchMix:
+    """One runner's engine choices and home engines. Never register user templates in the built-in lists."""
+    weights: dict[str, float]  # endpoint -> positive weight
+    typos: bool = False
+    homes: dict[int, str] = field(default_factory=dict)
+    custom_hosts: set[str] = field(default_factory=set)
+
+    @classmethod
+    def from_extras(cls, extras: ExtrasConfig | None) -> SearchMix:
+        if extras is None:
+            return cls(dict(SEARCH_ENGINE_TIERS))
+        weights = extras.search_engines or engine_defaults(extras.persona)
+        endpoints = dict(zip(ENGINE_NAMES, SEARCH_ENDPOINTS)) | extras.custom_search_engines
+        enabled = {ep: weights[n] for n, ep in endpoints.items() if weights.get(n, 0) > 0}
+        hosts = {urllib.parse.urlsplit(ep).hostname for ep in enabled if "{query}" in ep}
+        return cls(enabled, extras.typos, custom_hosts=hosts)
+
+
+# Standalone factories also work without a profile. A running app supplies its own mix.
+_default_mix = SearchMix(dict(SEARCH_ENGINE_TIERS), homes=_HOME)
+
+
+def configure_search(weights: dict | None = None, typos: bool = False, persona: str | None = None) -> None:
+    """Set the built-in engine mix for standalone factories."""
+    from .config import ExtrasConfig
+
+    mix = SearchMix.from_extras(ExtrasConfig(search_engines=weights or {}, persona=persona or "", typos=typos))
+    with _ENGINE_LOCK:
+        _default_mix.weights = mix.weights
+        _default_mix.typos = mix.typos
+        _HOME.clear()
+
+
 def _current_weights() -> list[float]:
-    custom = SEARCH_OPTIONS["weights"]
-    if not custom:
-        return list(SEARCH_WEIGHTS)
-    return [float(custom.get(n, 0.0)) for n in ENGINE_NAMES]
+    return [_default_mix.weights.get(ep, 0.0) for ep in SEARCH_ENDPOINTS]
 
 
 def add_typo(rng, query: str) -> str:
@@ -157,21 +185,45 @@ _ENGINE_LOCK = __import__("threading").Lock()
 _ENGINE_COOLDOWN: dict[str, float] = {}     # endpoint -> time it may be used again
 
 
-def cool_down_engine(url: str, seconds: float, now: float | None = None) -> str | None:
+def search_host_problem(host: str) -> str | None:
+    """Check every address the system resolver returns before visiting a user-supplied engine."""
+    from . import geoban
+    try:
+        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        for info in addresses:
+            ip = ipaddress.ip_address(info[4][0])
+            ip = getattr(ip, "ipv4_mapped", None) or ip
+            if not ip.is_global or ip.is_multicast or ip.is_reserved:
+                return "the address is not public"
+            if geoban.shared().reason(str(ip)):
+                return "the address is in a government range"
+        if addresses:
+            return None
+    except (OSError, ValueError):
+        pass
+    return "could not check the address"
+
+
+def _limit_key(endpoint: str) -> str:
+    # Count custom engines by host, not by URL: a template change must not reset its limit.
+    return urllib.parse.urlsplit(endpoint).hostname if "{query}" in endpoint else endpoint
+
+
+def cool_down_engine(url: str, seconds: float, now: float | None = None, mix: SearchMix | None = None) -> str | None:
     """A search engine showed its robot check: leave it alone for a while (as a person would)."""
     import time as _t
     now = _t.time() if now is None else now
-    for ep in SEARCH_ENDPOINTS:
-        host = urllib.parse.urlparse(ep).hostname or ""
-        if host and host in url:
+    host = urllib.parse.urlsplit(url).hostname
+    for ep in (mix.weights if mix else SEARCH_ENDPOINTS):
+        if host == urllib.parse.urlsplit(ep).hostname or (ep == _DDG and host == "html.duckduckgo.com"):
             with _ENGINE_LOCK:
-                _ENGINE_COOLDOWN[ep] = now + seconds
+                _ENGINE_COOLDOWN[_limit_key(ep)] = now + seconds
             return host
     return None
 
 
 def pick_search_endpoint(rng, now: float | None = None, home_for: int | None = None, stick: float | None = None,
-                         avoid: str | None = None) -> str:
+                         avoid: str | None = None, mix: SearchMix | None = None) -> str | None:
     """Weighted engine choice that skips any engine already at its hourly cap or cooling down.
 
     With `home_for` (an identity's id) the identity's home engine is used most of the time (`stick`, by default
@@ -182,27 +234,29 @@ def pick_search_endpoint(rng, now: float | None = None, home_for: int | None = N
     with _ENGINE_LOCK:
         for hits in _ENGINE_HITS.values():
             hits[:] = [t for t in hits if now - t < 3600]
-        weights = _current_weights()
-        positive = [(ep, w) for ep, w in zip(SEARCH_ENDPOINTS, weights) if w > 0 and ep != avoid]
+        mix = mix or _default_mix
+        positive = [(ep, w) for ep, w in mix.weights.items() if ep != avoid]
         allowed = [(ep, w) for ep, w in positive
-                   if len(_ENGINE_HITS.get(ep, [])) < MAX_SEARCHES_PER_ENGINE_PER_HOUR
-                   and now >= _ENGINE_COOLDOWN.get(ep, 0)]
+                   if len(_ENGINE_HITS.get(_limit_key(ep), [])) < MAX_SEARCHES_PER_ENGINE_PER_HOUR
+                   and now >= _ENGINE_COOLDOWN.get(_limit_key(ep), 0)]
+        if not allowed and mix.custom_hosts:
+            return None  # wait rather than overrun a custom engine or send its query to an unselected one
         pool = allowed or positive or list(zip(SEARCH_ENDPOINTS, SEARCH_WEIGHTS))
         ep = None
         if home_for is not None and avoid is None:
-            home = _HOME.get(home_for)
+            home = mix.homes.get(home_for)
             if home is None or home not in {p for p, _ in positive}:
                 cands = positive or pool
                 home = rng.choices([p for p, _ in cands], weights=[w for _, w in cands])[0]
-                _HOME[home_for] = home
-                while len(_HOME) > 500:
-                    _HOME.pop(next(iter(_HOME)))
+                mix.homes[home_for] = home
+                while len(mix.homes) > 500:
+                    mix.homes.pop(next(iter(mix.homes)))
             share = HOME_ENGINE_SHARE if stick is None else stick
             if home in {p for p, _ in allowed} and rng.random() < share:
                 ep = home                          # at its cap or cooling down: this one search goes elsewhere
         if ep is None:
             ep = rng.choices([p for p, _ in pool], weights=[w for _, w in pool])[0]
-        _ENGINE_HITS.setdefault(ep, []).append(now)
+        _ENGINE_HITS.setdefault(_limit_key(ep), []).append(now)
         return ep
 
 
@@ -311,7 +365,7 @@ def extract_result_links(html: str, search_url: str, limit: int = 12) -> list[st
         parser.feed(html)
     except Exception:
         pass
-    seen_hosts: set[str] = set()
+    seen_hosts = {urllib.parse.urlsplit(search_url).hostname}  # a provider's own controls are not results
     out: list[str] = []
     for href, text in zip(parser.links, parser.texts):
         u = _unwrap_redirect(href, search_url)
@@ -340,6 +394,7 @@ class SearchTargetFactory:
     words: list[str]
     queries: object | None = None      # QuerySource; falls back to built-in topics
     html_mode: bool = True             # True for requests-based transport (needs server-rendered SERPs)
+    mix: SearchMix = field(default_factory=lambda: _default_mix)
 
     def __post_init__(self) -> None:
         if self.queries is None:
@@ -348,32 +403,38 @@ class SearchTargetFactory:
         self._recheck: dict = {}            # identity id -> (query, engine it was first run on)
 
     def _url(self, endpoint: str, query: str) -> str:
-        if self.html_mode and "duckduckgo.com/?q=" in endpoint and "lite." not in endpoint:
-            endpoint = "https://html.duckduckgo.com/html/?q="     # the JS-free results page
-        return endpoint + urllib.parse.quote_plus(query)
+        if self.html_mode and endpoint == _DDG:
+            endpoint = _DDG_HTML
+        encoded = urllib.parse.quote_plus(query)
+        return endpoint.replace("{query}", encoded) if "{query}" in endpoint else endpoint + encoded
 
-    def make(self, identity) -> Target:
+    def make(self, identity) -> Target | None:
         ident = getattr(identity, "id", None)
         again = self._recheck.pop(ident, None) if ident is not None else None
         if again is not None:                # the same search on another engine, as a person who did not find it does
             query, first = again
-            endpoint = pick_search_endpoint(self.rng, avoid=first)
-            return Target(url=self._url(endpoint, query), note="same search, another engine", role="search")
+            endpoint = pick_search_endpoint(self.rng, avoid=first, mix=self.mix)
+            if endpoint:
+                return Target(url=self._url(endpoint, query), note="same search, another engine", role="search")
         query, origin = self.queries.next(identity)
         follow = bool(getattr(self.queries, "last_follow", False))
-        endpoint = pick_search_endpoint(self.rng, home_for=ident, stick=1.0 if follow else None)
-        if SEARCH_OPTIONS["typos"] and self.rng.random() < 0.08:
+        endpoint = pick_search_endpoint(self.rng, home_for=ident, stick=1.0 if follow else None, mix=self.mix)
+        if not endpoint:
+            return None
+        if self.mix.typos and self.rng.random() < 0.08:
             query = add_typo(self.rng, query)
-        if ident is not None and not follow and sum(1 for w in _current_weights() if w > 0) > 1 \
+        if ident is not None and not follow and len(self.mix.weights) > 1 \
                 and self.rng.random() < RECHECK_CHANCE:
             self._recheck[ident] = (query, endpoint)
             while len(self._recheck) > 200:
                 self._recheck.pop(next(iter(self._recheck)))
         return Target(url=self._url(endpoint, query), note=origin, role="search")
 
-    def for_query(self, query: str, note: str | None = None, identity=None) -> Target:
+    def for_query(self, query: str, note: str | None = None, identity=None) -> Target | None:
         """A search for exactly this query, on the identity's home engine (or a weighted-random one without one)."""
-        endpoint = pick_search_endpoint(self.rng, home_for=getattr(identity, "id", None))
+        endpoint = pick_search_endpoint(self.rng, home_for=getattr(identity, "id", None), mix=self.mix)
+        if not endpoint:
+            return None
         return Target(url=self._url(endpoint, query), note=note, role="search")
 
     def result_target(self, html: str, search_url: str, prefer_host: str | None = None) -> Target | None:

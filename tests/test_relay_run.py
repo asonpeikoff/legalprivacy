@@ -128,6 +128,21 @@ def free_port():
         return s.getsockname()[1]
 
 
+@pytest.mark.parametrize("endpoint", ["", " 192.0.2.1:9001", " [2001:db8::1]:9001"])
+def test_only_the_relay_self_test_confirms_reachability_with_or_without_an_address(ctl, endpoint, monkeypatch):
+    from unittest.mock import Mock
+    relay = ctl.relay
+    proc = Mock()
+    monkeypatch.setattr(relay, "_proc", proc)
+    relay._line(proc, f"[notice] Checking whether your ORPort{endpoint} is reachable from the outside.")
+    assert relay.reachable is None
+    relay._line(proc, f"[notice] Self-testing indicates your ORPort{endpoint} is reachable from the outside. "
+                      "Excellent. Publishing server descriptor.")
+    assert relay.reachable is True
+    relay._line(proc, f"[warn] Your ORPort{endpoint} is not reachable.")
+    assert relay.reachable is False
+
+
 def test_state_machine(ctl, home):
     assert ctl.relay_state()["status"]["state"] == "stopped"
     port = free_port()
@@ -236,6 +251,34 @@ def test_injection_through_the_controller(ctl):
     assert ctl.relay_state()["status"]["state"] == "stopped"
 
 
+@pytest.mark.parametrize("rate", ["5Mbit", "500KBytes", "25 Mbps", "1.23456789 MiB/s", "1 GB"])
+def test_restart_with_no_new_speed_keeps_the_preview_and_the_saved_limit(ctl, home, rate):
+    ctl.apply_config({"contribute": {"relay": {"bandwidth_rate": rate}}})
+    state = ctl.relay_state()
+    assert state["settings"]["bandwidth_rate"] == rate
+    preview = ctl.relay_preview({"bandwidth_rate": rate})
+    assert preview["estimate_text"] == state["estimate_text"]
+    assert preview["torrc"] == state["torrc"]
+    ctl.relay_start({"checklist": ALL_TICKED, "or_port": free_port()})
+    assert ctl.profile.relay.bandwidth_rate == rate
+    actual = (home / "relay" / "torrc").read_text()
+    for line in preview["torrc"].splitlines():
+        if line.startswith("RelayBandwidth"):
+            assert line in actual.splitlines()
+
+
+def test_bad_saved_rate_neither_resets_other_settings_nor_starts_a_relay(home):
+    from legalprivacy.controller import Controller
+
+    path = home / "config.yaml"
+    source = "profile: {name: mine, contribute: {relay: {bandwidth_rate: 2oops, autostart: true}}}"
+    path.write_text(source, encoding="utf-8")
+    ctl = Controller(str(path))
+    assert ctl.profile.name == "mine" and not ctl.profile.relay.autostart
+    assert next(home.glob("config.unreadable-*.yaml")).read_text() == source
+    assert any("Invalid relay speed" in entry["message"] for entry in ctl.log.since(min_level="warn"))
+
+
 def test_bandwidth_bounds(ctl):
     for bad in (0, -1, 5000):
         with pytest.raises(ConfigError):
@@ -244,13 +287,67 @@ def test_bandwidth_bounds(ctl):
 
 def test_state_has_estimate_and_torrc_preview(ctl):
     st = ctl.relay_state()
-    assert st["estimate"]["max_gb_per_direction"] == pytest.approx(1 * 86400 * 30 / 1000, abs=0.1)
+    assert st["settings"]["bandwidth_rate"] == "5Mbit"
+    assert st["settings"]["bandwidth_mb"] == 5 / 8
+    assert st["estimate"]["max_gb_per_direction"] == pytest.approx(655360 * 86400 * 30 / 1e9, abs=0.1)
     assert "ExitPolicy reject *:*" in st["torrc"] and "ExitRelay 0" in st["torrc"]
     assert "ORPort 127.0.0.1:" not in st["torrc"]                # public by default, not practice mode
     assert st["settings"]["autostart"] is True
 
 
-# ── never automatic, never remembered as "on" ───────────────────────────────
+# ── relay startup preferences ───────────────────────────────────────────────
+@pytest.mark.parametrize("acknowledged", [True, False])
+def test_disabled_relay_stays_off_when_loading_settings_even_before_the_old_upgrade(home, acknowledged):
+    from legalprivacy.controller import Controller
+    path = home / "config.yaml"
+    path.write_text("contribute:\n  relay:\n    enabled: false\n    autostart: true\n"
+                    f"    acknowledged: {str(acknowledged).lower()}\n")
+    c = Controller(str(path))
+    assert c.relay_state()["settings"]["enabled"] is False
+    assert "disabled" in c.relay_state()["status"]["hint"]
+    assert c.profile.relay.autostart is True
+    assert c.profile.relay.acknowledged is acknowledged
+    c.relay._find_binary = lambda: pytest.fail("a disabled relay must not try to start")
+    c.relay_autostart()
+    assert c.relay_state()["status"]["state"] == "stopped"
+
+
+def test_manual_start_enables_a_disabled_relay_only_after_launch_and_keeps_autostart_off(ctl, home):
+    from legalprivacy.controller import Controller
+    ctl.apply_config({"contribute": {"relay": {"enabled": False, "autostart": False}}})
+    port = free_port()
+    with pytest.raises(ConfigError, match="checklist"):
+        ctl.relay_start({"or_port": port})
+    assert not ctl.profile.relay.enabled
+    state = ctl.relay_start({"checklist": ALL_TICKED, "or_port": port})
+    assert state["settings"]["enabled"] is True
+    ctl.relay_stop()
+    saved = Controller(str(home / "config.yaml")).profile.relay
+    assert saved.enabled and not saved.autostart
+
+
+def test_failed_manual_start_does_not_enable_the_relay_for_next_time(ctl):
+    ctl.apply_config({"contribute": {"relay": {"enabled": False}}})
+    ctl.relay._find_binary = lambda: None
+    with pytest.raises(RuntimeError, match="not installed"):
+        ctl.relay_start({"checklist": ALL_TICKED})
+    assert not ctl.profile.relay.enabled
+
+
+
+def test_a_save_error_does_not_leave_the_new_relay_running(ctl, monkeypatch):
+    ctl.apply_config({"contribute": {"relay": {"enabled": False}}})
+
+    def cannot_save():
+        raise OSError("read only")
+
+    monkeypatch.setattr(ctl, "_save", cannot_save)
+    with pytest.raises(OSError, match="read only"):
+        ctl.relay_start({"checklist": ALL_TICKED, "or_port": free_port()})
+    assert not ctl.profile.relay.enabled
+    assert not ctl.relay.running
+
+
 def test_starts_with_the_app_by_default_as_a_public_non_exit_relay(home, tmp_path):
     from legalprivacy.controller import Controller
     c = Controller(str(home / "config.yaml"))
@@ -263,6 +360,29 @@ def test_starts_with_the_app_by_default_as_a_public_non_exit_relay(home, tmp_pat
         assert c.relay.spec.mode == "middle"
     finally:
         c.relay.stop()
+
+
+@pytest.mark.parametrize("value", ["0", " false ", "OFF", "no", "", "typo"])
+def test_environment_can_prevent_automatic_starts_without_changing_settings(ctl, monkeypatch, value):
+    monkeypatch.setenv("LEGALPRIVACY_RELAY_AUTOSTART", value)
+    monkeypatch.setattr(ctl.relay, "_find_binary", lambda: pytest.fail("unexpected Tor lookup"))
+    ctl.relay_autostart()
+    assert ctl.relay_state()["startup_blocked"]
+    assert ctl.profile.relay.autostart is True
+
+
+def test_startup_override_does_not_block_manual_start(ctl, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_RELAY_AUTOSTART", "0")
+    st = ctl.relay_start({"checklist": ALL_TICKED, "or_port": free_port()})
+    assert st["status"]["state"] in ("starting", "running")
+
+
+def test_environment_cannot_turn_on_autostart(ctl, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_RELAY_AUTOSTART", "1")
+    ctl.profile.relay.autostart = False
+    assert not ctl.relay_startup_blocked()
+    monkeypatch.setattr(ctl.relay, "_find_binary", lambda: pytest.fail("unexpected Tor lookup"))
+    ctl.relay_autostart()
 
 
 def test_default_autostart_is_quiet_when_tor_is_not_installed(home):

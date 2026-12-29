@@ -35,8 +35,9 @@ person has several things going on at once.
   and the fetches reuse a connection per worker thread instead of opening a fresh one per file. On the
   no-browser lane the whole visit — page and burst together — now shares one connection, so concurrent
   subresource fetches multiplex on it the way a browser's do on HTTP/2 instead of each opening its own
-  connection; that lane runs its burst as concurrent tasks on one async session, falling back to the
-  per-thread sessions if it is ever driven from code that already runs an event loop. Same-site only: no third party the page mentioned is ever fetched.
+  connection. That lane normally runs its burst as concurrent tasks on one async session. If the caller
+  already runs an event loop, it uses the synchronous visit directly. Same-site only: no third party
+  the page mentioned is ever fetched.
   A failed subresource never changes the visit's result, and a non-HTML answer loads nothing extra. Measured against
   real Chromium on a local test page: burst and browser both make 6 requests moving 75,009 bytes, spanning 0.068s
   and 0.066s.
@@ -183,6 +184,8 @@ visits (section 3b) are part of the same extension.
 - **Cookies** are kept about a day (each jar 60 to 140% of that), so sites see returning visitors.
 - **Typos** in searches (off), **interest personas** (off), **a virtual household** (off).
 - **Rotating interests** work when interests are on and the persona is blank. A fixed persona takes priority.
+  When more themes are allowed than active, Settings shows the next selection in the viewer's local time.
+  The schedule uses fixed intervals, not the time you saved the settings. A theme can be picked again.
   An empty `interest_list` allows all themes. If you keep your settings on update, the app keeps your list unchanged.
 - **Themes** (`interests.CATEGORIES`) are the kinds of browsing personas and interests draw from. Besides data
   science, Objectivism, news, shopping, travel and the others, there are **Cryptocurrency** (coin price trackers, block
@@ -212,6 +215,49 @@ visits (section 3b) are part of the same extension.
   searches that share a word with the topic (from the bundled datasets), the topic written the way people write it, or
   one step on from it; they start runs of follow-ups like any search. Topics that trip the safety rules are skipped and
   the log says so. Kept only in the settings file. Both UIs: Settings -> Persona.
+
+### Check a profile offline
+
+Run `legalprivacy check-config --profile config.yaml` with the path to the file you edited.
+The command checks YAML and applies the normal profile rules in memory. It accepts a dashboard
+file with a `profile` section or a standalone profile. Invalid themes fail the check instead of
+being skipped. It does not check individual dashboard preferences in `app` or flag every unknown
+key. It does not start services, test connections, migrate settings or save changes.
+The exit code is 0 on success and 2 on a configuration error. Use `doctor` for connection tests.
+
+### Custom search engines
+
+Stop legalPrivacy before you edit `config.yaml` (in Docker, `/data/config.yaml` in the settings volume).
+Keep a backup. Add the settings below to the existing `profile.extras` section. Do not repeat a key.
+Replace the example address with a public search page that you trust and that permits automated searches.
+
+```yaml
+profile:
+  extras:
+    custom_search_engines:
+      Example: "https://search.example.org/results?q={query}&lang=en"
+```
+
+- Give each engine a different name and host. Do not reuse a built-in name or host.
+- Use HTTPS. Put `{query}` in the address once, as the full value of a search parameter. The app encodes the
+  search words, so a word such as `A&B` cannot add a parameter. Other parameters, such as `lang=en`, stay fixed.
+- Do not include a login, access key, port or fragment. The address is part of the saved profile.
+  The engine receives the search words, which can include cover topics. Before a search, the app checks the
+  host with the system resolver. It skips the search if the lookup fails or returns a private or blocked address.
+
+Restart legalPrivacy. In either dashboard, use **Settings → Search engines** to set the share.
+A new engine starts at **0%**. To set the mix in the file instead, use relative weights. For example,
+`search_engines: {DuckDuckGo: 3, Example: 1}` selects only those two engines. An empty mix (`{}`) uses
+the built-in defaults for the persona. Resetting the mix keeps the custom addresses.
+
+The app uses the mix for browser and plain HTTPS searches. Each custom host has a limit of 20 searches per hour
+per running app. If the mix includes an active custom engine and all selected engines need a rest, the app skips
+that search. The separate browser extension can make its own searches only with built-in engines. If it has no
+selected built-in engine, it uses its defaults.
+
+At startup, the dashboard keeps a copy of the file and logs a warning for invalid definitions or weights.
+It keeps the valid entries. If no selected engine has a valid positive weight, it turns off searches.
+Correct the mix before you turn searches back on. The command line and settings editor reject invalid entries.
 
 ### Custom rotating interests
 
@@ -324,6 +370,8 @@ entries from the copy. Select the themes you want before you turn rotation back 
 
 - The app runs its own private Tor (installs the official bundle by itself), with **obfs4 bridges** by default and an
   automatic fallback to bridges. Bridges switched on automatically last for that run; your saved choice never changes.
+- **Country exclusions**: Docker includes Tor's IPv4 and IPv6 country databases. With Debian's Tor package,
+  the app uses `/usr/share/tor` for these files. The Tor bundle uses its own files.
 - **Dead bridges are dropped and replaced.** Where bridges come from: the built-in ones ship in the official Tor bundle
   (kept current by its daily update); "Get bridges that work here" asks bridges.torproject.org. Every bridge the
   service offers is **tested before it is saved** (obfs4 and plain bridges must accept a connection; a webtunnel
@@ -341,6 +389,25 @@ entries from the copy. Select the themes you want before you turn rotation back 
 - **Use a real Tor browser** (off): onion visits run in the real Tor Browser through the app's Tor (scrolling and
   reading like a person; opens a window). Off: onion pages are fetched over Tor with Tor Browser's headers.
 - **Relay** (on): a public middle relay that starts with the app; never an exit.
+  Set `contribute.relay.enabled` to `false` to prevent startup even if `autostart` is on.
+  To enable it again, complete the checklist and start the relay. This keeps your separate startup preference.
+  A reset after an update keeps the relay's enabled setting, startup preference and checklist decision.
+  The supplied Docker Compose file does not publish the relay port. See [Tor relay in Docker](DOCKER.md#public-tor-relay).
+  Set `LEGALPRIVACY_RELAY_AUTOSTART=0` to prevent automatic starts without changing the saved
+  preference. Only an unset variable or `1`, `true`, `yes` or `on` permits the usual startup checks.
+  Other values, including an empty value, prevent automatic starts. Manual starts are not affected.
+- **Relay speed limit** applies in each direction. Use the same units in the Tor tab, the profile
+  (`contribute.relay.bandwidth_rate`) and `legalprivacy relay gen --bandwidth`. Check the preview
+  before restarting. It shows the limit in bytes per second and decimal megabits per second.
+  - For an internet plan, use `25 Mbps` or `25 Mb/s`. A small **b** means bits and a capital **B**
+    means bytes with `ps` or `/s`. For example, `3 MB/s` means 3,000,000 bytes per second.
+  - Use `KiB`, `MiB` or `GiB` for binary bytes and `Kib`, `Mib` or `Gib` for binary bits.
+    An optional `/s` does not change these units.
+  - Without a time suffix, Tor's existing units keep their meaning. For example, `5Mbit` means
+    655,360 bytes per second. Bare `mb` and `MB` both mean 1,048,576 bytes, as in Tor.
+    A number alone means bytes per second. The app rounds down to a whole byte per second.
+  - The range is 75 KiB/s to 2,147,483,647 bytes/s. If a saved speed is invalid, the app keeps a
+    backup and switches off automatic relay startup. Set the speed before turning startup back on.
 - **Onion list**: 58 built-in sites (`onion.BUILTIN_ONION_SEEDS`) plus your own; the walk never follows links to
   sites that are not on the list.
 - **Test Tor is onion-only; the exit check is opt-in.** "Test Tor" loads an onion site through Tor — that alone
@@ -415,6 +482,8 @@ entries from the copy. Select the themes you want before you turn rotation back 
 - **Keep-alive**: the noise never stops while the app is open; a watchdog restarts a stopped or stuck run. A restart
   of the noise (keep-alive, settings applied, Max traffic) keeps today's counts ("Hits today", data), this hour's
   spending, "Running for" and Tor's health, so it is never a way round the daily limits.
+- **Relay reachability**: the dashboard waits for Tor's own port test. It reads the result with or without
+  the relay's IPv4 or IPv6 address. A running relay alone does not prove that other relays can reach it.
 - **Relay keeps going**: a relay that stops by itself is started again after a random 20–90 s (at most 3 times an
   hour); the log says in plain words why it stopped (exit code 0 means it was told to stop) and quotes its last line.
 - **Alarm**: while the noise is down when it should run (15 s or more), the page flashes red and whines. "Silence

@@ -11,6 +11,7 @@ services:
       - legalprivacy-data:/data   # settings and Tor state
     shm_size: "1gb"               # Chromium needs more shared memory than Docker's default
     environment:
+      # LEGALPRIVACY_RELAY_AUTOSTART: "0"  # uncomment to prevent automatic public relay starts
       TZ: "Etc/UTC"               # set yours (e.g. America/New_York): noise follows local hours
 
 volumes:

@@ -26,6 +26,10 @@ from .relay import RelaySpec, generate_torrc
 from .tormanager import _IS_WIN, find_tor_binary
 
 TAIL_LINES = 200
+# Tor can include the tested IPv4 or IPv6 endpoint between "ORPort" and the result.
+ORPORT_RE = r"\bORPort(?: \S+:\d+)?"
+REACHABLE_RE = re.compile(r"Self-testing indicates your " + ORPORT_RE + r" is reachable\b")
+UNREACHABLE_RE = re.compile(ORPORT_RE + r" is not reachable\b")
 BOOTSTRAP_RE = re.compile(r"Bootstrapped (\d+)%")
 FINGERPRINT_RE = re.compile(r"identity key fingerprint is '([A-Za-z0-9]{1,19}) ([0-9A-F]{40})'")
 
@@ -34,6 +38,13 @@ def monthly_estimate(megabytes_per_second: float) -> dict:
     """The most a bandwidth cap lets through, per month, in each direction (a relay rarely fills it)."""
     gb = megabytes_per_second * 86400 * 30 / 1000
     return {"max_gb_per_direction": round(gb, 1), "max_gb_total": round(gb * 2, 1)}
+
+
+def relay_estimate_text(speed: int) -> str:
+    estimate = monthly_estimate(speed / 1_000_000)
+    return (f"{speed:,} bytes/s ({speed * 8 / 1_000_000:g} Mbps) each way. At full speed, up to about "
+            f"{estimate['max_gb_per_direction']:,.0f} GB a month each way ({estimate['max_gb_total']:,.0f} GB in total). "
+            "A relay usually uses much less.")
 
 
 def _port_free(host: str, port: int) -> bool:
@@ -277,9 +288,9 @@ class RelayManager:
             if self.state == "starting" and (f or "You are running a new relay" in line or self.bootstrap_pct >= 100):
                 self.state = "running"
                 self.log.info("relay", "The relay is running.")
-            if "Self-testing indicates your ORPort is reachable" in line:
+            if REACHABLE_RE.search(line):
                 self.reachable = True
-            elif "not managed to confirm reachability" in line or "ORPort is not reachable" in line:
+            elif "not managed to confirm reachability" in line or UNREACHABLE_RE.search(line):
                 self.reachable = False
             if "[err]" in line and self.state != "error":
                 self.error = line.split("] ", 1)[-1][:300]

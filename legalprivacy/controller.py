@@ -195,8 +195,8 @@ def move_old_defaults_v4(profile) -> list[str]:
     settings file holds every value, so an old default looks like a choice; these were not)."""
     moved = []
     rc = profile.relay
-    if not rc.acknowledged:                          # a saved practice-mode relay (practice mode is gone)
-        rc.acknowledged, rc.enabled = True, True
+    if rc.enabled and not rc.acknowledged:           # never enable a disabled relay during the old practice-mode upgrade
+        rc.acknowledged = True
         moved.append("relay: public non-exit relay (practice mode is gone)")
     tc = getattr(profile, "traffic", None)
     if tc is not None and abs(float(tc.onion) - 40.0) < 1e-9:
@@ -404,12 +404,28 @@ class Controller:
             return
         try:
             raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+            relay_warning = None
+            # Older profiles accepted arbitrary unit names. Do not let one reset the whole
+            # profile or start the public relay at a guessed speed.
+            relay = (raw.get("profile", raw).get("contribute") or {}).get("relay")
+            if isinstance(relay, dict) and "bandwidth_rate" in relay:
+                from .relay import RelayConfigError, bandwidth_bytes
+                try:
+                    bandwidth_bytes(str(relay["bandwidth_rate"]))
+                except RelayConfigError as exc:
+                    relay.pop("bandwidth_rate")
+                    relay["autostart"] = False
+                    relay_warning = f"Invalid relay speed. Automatic relay startup is off. {exc}"
             interest_warnings: list[str] = []
-            self.profile = apply_overrides(Profile(name="default"), raw, interest_warnings=interest_warnings)
-            if interest_warnings:
+            search_warnings: list[str] = []
+            self.profile = apply_overrides(Profile(name="default"), raw, interest_warnings=interest_warnings,
+                                           search_warnings=search_warnings)
+            if relay_warning or interest_warnings or search_warnings:
                 # A migration can save immediately. Keep even the rejected entries available for repair.
                 self._keep_unreadable_config(p)
-                for warning in interest_warnings:
+                if relay_warning:
+                    self.log.warn("relay", relay_warning)
+                for warning in interest_warnings + search_warnings:
                     self.log.warn("app", warning)
             self.app |= {k: v for k, v in (raw.get("app") or {}).items() if k in APP_DEFAULTS}
             saved = ((raw.get("profile") or raw).get("extras") or {}).get("persona")
@@ -542,10 +558,15 @@ class Controller:
     def _carry_user_data(self, old: Profile, new: Profile) -> None:
         new.mylist.sites, new.mylist.weights = list(old.mylist.sites), dict(old.mylist.weights)
         new.extras.custom_interests = copy.deepcopy(old.extras.custom_interests)
+        new.extras.custom_search_engines = dict(old.extras.custom_search_engines)
         new.extras.interest_salt = old.extras.interest_salt        # keeps your interest themes yours
         new.extras.persona, new.extras.persona_share = old.extras.persona, old.extras.persona_share   # who the noise is: it must
         # not turn into somebody else overnight because the app was updated
         new.relay.nickname = old.relay.nickname                     # the relay keeps its public name
+        # An unattended update can reset settings just before startup. Never undo a relay opt-out.
+        new.relay.enabled = old.relay.enabled
+        new.relay.autostart = old.relay.autostart
+        new.relay.acknowledged = old.relay.acknowledged
         new.transports["tor"].bridges = list(old.transports["tor"].bridges)   # private bridge lines are hard to get again
 
     def _apply_pending_v9(self, keep: bool, upgrade: bool) -> None:
@@ -689,7 +710,8 @@ class Controller:
         for k in self._KEEP_ON_RESET:
             if k in cur["profile"]:
                 fresh["profile"][k] = cur["profile"][k]
-        fresh["profile"]["extras"]["custom_interests"] = cur["profile"]["extras"]["custom_interests"]
+        for key in ("custom_interests", "custom_search_engines"):
+            fresh["profile"]["extras"][key] = cur["profile"]["extras"][key]
         fresh["profile"].get("identity", {})["own_ua"] = self.profile.identity.own_ua
         tor_now = (cur["profile"].get("transports") or {}).get("tor")
         if tor_now:
@@ -1124,8 +1146,12 @@ class Controller:
             from .useragents import sample_entry
             hh = Household(ex.household_size, ex.interest_salt, sample_entry=sample_entry,
                            mobile_share=self.profile.traffic.mobile_share, device=self.profile.traffic.device).describe()
-        from .interests import PERSONAS
-        return {"themes": ex.interest_themes, "active": it.active() if it else [], "household": hh,
+        from .interests import PERSONAS, Interests
+        if isinstance(it, Interests):
+            active, next_pick = it.selection()
+        else:
+            active, next_pick = (it.active() if it else []), None
+        return {"themes": ex.interest_themes, "active": active, "next_rotation": next_pick, "household": hh,
                 "personas": {k: v for k, v in PERSONAS.items()}, "persona": ex.persona, "default": ExtrasConfig().persona}
 
     def estimate(self) -> dict:
@@ -1819,27 +1845,37 @@ class Controller:
     # ── Relay (a separate Tor process; starts with the app as a public middle relay by default) ──
     RELAY_CHECKLIST = ("address", "always_on", "bandwidth", "not_exit", "public_ip")
 
-    @staticmethod
-    def _mb_from_rate(rate: str) -> float | None:
-        m = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?) ?MBytes", rate or "")
-        return float(m.group(1)) if m else None
+    def _relay_rate(self, body: dict) -> str:
+        """Old API clients send numeric Tor MBytes. New clients send the complete rate."""
+        from .relay import RelayConfigError, bandwidth_bytes
+        rate = body.get("bandwidth_rate", self.profile.relay.bandwidth_rate)
+        if "bandwidth_mb" in body and "bandwidth_rate" not in body:
+            mb = body["bandwidth_mb"]
+            if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?|\.[0-9]+", str(mb)) or not 0.1 <= float(mb) <= 1000:
+                raise ConfigError("bandwidth cap must be between 0.1 and 1000 MBytes per second")
+            rate = f"{mb} MBytes"
+        try:
+            bandwidth_bytes(rate)
+        except RelayConfigError as exc:
+            raise ConfigError(str(exc)) from exc
+        return rate
 
     def relay_preview(self, body: dict) -> dict:
         """The torrc these (unsaved) settings would produce, or the plain reason they are not valid. Saves nothing."""
         from .config import RelayConfig
-        from .relay import generate_torrc
+        from .relay import bandwidth_bytes, generate_torrc
+        from .relayrun import relay_estimate_text
         cur = self.profile.relay
         try:
-            mb = float(body.get("bandwidth_mb", self._mb_from_rate(cur.bandwidth_rate) or 1.0))
-            if not (0.1 <= mb <= 1000):
-                raise ConfigError("bandwidth cap must be between 0.1 and 1000 MBytes per second")
+            rate = self._relay_rate(body)
             rc = RelayConfig(mode=str(body.get("mode", cur.mode)), nickname=str(body.get("nickname", cur.nickname)),
                              contact=None,
-                             bandwidth_rate=f"{mb:g} MBytes", or_port=int(body.get("or_port", cur.or_port)),
+                             bandwidth_rate=rate, or_port=int(body.get("or_port", cur.or_port)),
                              dir_port=0,
                              private=body.get("private", cur.private) is True)
             rc.validate()
-            return {"torrc": generate_torrc(rc.spec(), data_dir="(the relay's own data folder)"), "error": None}
+            return {"torrc": generate_torrc(rc.spec(), data_dir="(the relay's own data folder)"),
+                    "estimate_text": relay_estimate_text(bandwidth_bytes(rate)), "error": None}
         except (ConfigError, TypeError, ValueError) as exc:
             return {"torrc": "", "error": str(exc)}
 
@@ -1852,21 +1888,25 @@ class Controller:
         return f"{{YOUR-SERVER-IP}}:{st['or_port']} {st['fingerprint']}"
 
     def relay_state(self) -> dict:
-        from .relayrun import monthly_estimate
+        from .relay import bandwidth_bytes, generate_torrc
+        from .relayrun import monthly_estimate, relay_estimate_text
         rc = self.profile.relay
-        mb = self._mb_from_rate(rc.bandwidth_rate)
-        if mb is None:                               # a rate saved by an older version, e.g. 5Mbit
-            mb = 1.0
+        speed = bandwidth_bytes(rc.bandwidth_rate)
         spec = rc.spec()
         spec.dir_port = 0
-        from .relay import generate_torrc
         torrc = self.relay.torrc if self.relay.running else generate_torrc(spec, data_dir="(the relay's own data folder)")
+        status = self.relay.snapshot()
+        if not rc.enabled and status["state"] == "stopped":
+            status["hint"] = "Relay disabled. To enable it, complete the checklist and start the relay."
         return {
             "settings": {"mode": rc.mode, "nickname": rc.nickname, "contact": rc.contact or "",
-                         "bandwidth_mb": mb, "or_port": rc.or_port,
-                         "autostart": rc.autostart, "acknowledged": rc.acknowledged, "private": rc.private},
-            "status": self.relay.snapshot(), "torrc": torrc, "bridge_line": self._bridge_line(),
-            "tor_found": bool(find_tor_binary()), "estimate": monthly_estimate(mb),
+                         "bandwidth_rate": rc.bandwidth_rate, "bandwidth_mb": speed / 1024**2, "or_port": rc.or_port,
+                         "enabled": rc.enabled, "autostart": rc.autostart,
+                         "acknowledged": rc.acknowledged, "private": rc.private},
+            "startup_blocked": self.relay_startup_blocked(),
+            "status": status, "torrc": torrc, "bridge_line": self._bridge_line(),
+            "tor_found": bool(find_tor_binary()), "estimate": monthly_estimate(speed / 1_000_000),
+            "estimate_text": relay_estimate_text(speed),
             "checklist": list(self.RELAY_CHECKLIST), "platform": sys.platform,
         }
 
@@ -1878,29 +1918,38 @@ class Controller:
             raise ConfigError(f"A relay can't run on {aos['name']}: all its traffic goes through Tor, so other relays could "
                               "never reach it. Run the relay on an ordinary computer.")
         cur = self.profile.relay
+        rate = self._relay_rate(body)
         try:
-            mb = float(body.get("bandwidth_mb", self._mb_from_rate(cur.bandwidth_rate) or 1.0))
             or_port = int(body.get("or_port", cur.or_port))
         except (TypeError, ValueError):
-            raise ConfigError("bandwidth and port must be numbers") from None
-        if not (0.1 <= mb <= 1000):
-            raise ConfigError("bandwidth cap must be between 0.1 and 1000 MBytes per second")
+            raise ConfigError("The relay port must be a whole number.") from None
         ticked = {str(k) for k, v in (body.get("checklist") or {}).items() if v is True} \
             if isinstance(body.get("checklist"), dict) else set()
         if not set(self.RELAY_CHECKLIST) <= ticked:
             raise ConfigError("Tick every item on the checklist before starting the relay.")
         raw = {"mode": str(body.get("mode", cur.mode)), "nickname": str(body.get("nickname", cur.nickname)),
                "contact": None,
-               "bandwidth_rate": f"{mb:g} MBytes", "or_port": or_port, "dir_port": 0,
+               "bandwidth_rate": rate, "or_port": or_port, "dir_port": 0,
                "private": body.get("private", cur.private) is True,
                "acknowledged": True}
         if "autostart" in body:
             raw["autostart"] = body["autostart"] is True
-        self.apply_config({"contribute": {"relay": raw}})      # validates with relay.RelaySpec; saved on success
-        try:
-            self.relay.start(self.profile.relay.spec())
-        except RelayConfigError as exc:
-            raise ConfigError(str(exc)) from exc
+        # A failed manual start must not enable the relay for the next launch.
+        raw["enabled"] = True
+        with self._save_lock:
+            previous = self.profile
+            new = apply_overrides(copy.deepcopy(previous), {"contribute": {"relay": raw}})
+            try:
+                self.relay.start(new.relay.spec())
+            except RelayConfigError as exc:
+                raise ConfigError(str(exc)) from exc
+            self.profile = new
+            try:
+                self._save()
+            except Exception:
+                self.profile = previous
+                self.relay.stop()    # never leave a public relay running after reporting a failed start
+                raise
         return self.relay_state()
 
     def relay_stop(self) -> dict:
@@ -1962,11 +2011,21 @@ class Controller:
         return self.remote.remove(str(body.get("id") or ""), bool(body.get("wipe", True)),
                                   body.get("password") or None, body.get("passphrase") or None)
 
+    @staticmethod
+    def relay_startup_blocked() -> bool:
+        """The environment can veto automatic starts but cannot grant consent."""
+        value = os.environ.get("LEGALPRIVACY_RELAY_AUTOSTART", "1")
+        return value.strip().lower() not in {"1", "true", "yes", "on"}
+
     def relay_autostart(self) -> None:
         """Called once when the app opens. Starts the relay if 'start with the app' is on (the default): a public
         NON-exit relay (it carries other people's Tor traffic, never exits anything). Switch it off on the Tor tab."""
+        if self.relay_startup_blocked():
+            self.log.info("relay", "Relay not started: LEGALPRIVACY_RELAY_AUTOSTART prevents automatic starts. "
+                                   "Remove it or set it to 1 to use your saved setting.")
+            return
         rc = self.profile.relay
-        if rc.autostart and rc.acknowledged:
+        if rc.enabled and rc.autostart and rc.acknowledged:
             aos = self.anon_os()
             if aos:
                 self.log.info("relay", f"Relay not started: this is {aos['name']}, whose traffic all goes through Tor, so it "
@@ -3209,7 +3268,8 @@ class Controller:
             "lanes": stats["lanes"], "app": self.app,
             "bytes_today": stats.get("bytes_today", 0) if self.running else 0,
             "data_cap_mb": self.profile.extras.daily_data_mb,
-            "engine_names": ENGINE_NAMES, "engine_defaults": dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS)),
+            "engine_names": self.profile.extras.engine_names,
+            "engine_defaults": dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS)),
             "engine_persona_defaults": dict(PERSONA_SEARCH),
             "profile": profile_to_dict(self.profile)["profile"],
             "tor": self.tor_state(), "log_last_id": self.log.last_id(),

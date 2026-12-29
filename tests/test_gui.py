@@ -450,6 +450,17 @@ def test_nudge_buttons_move_the_mix_and_save_it(tk_app):
     assert tab.nudge_rows["phones"][1].cget("text") == "65%"
 
 
+def test_relay_speed_preview_and_invalid_input_survive_a_poll(tk_app):
+    tab = _tab(tk_app, "Tor")
+    tab._update_relay()
+    assert tab.r_bw.get() == "5Mbit"
+    tab.r_bw.set("25 Mbps")
+    assert "25 Mbps" in tab.r_est.cget("text")
+    tab.r_bw.set("25 nonsense")
+    tab._update_relay()
+    assert "disabled" in tab.r_start.state() and "speed" in tab.r_msg.cget("text")
+
+
 def test_tor_tab_has_the_tor_browser_card_like_the_web_dashboard(tk_app, monkeypatch):
     app = tk_app
     tab = next(t for t in app.tabs if type(t).__name__ == "TorTab")

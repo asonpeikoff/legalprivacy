@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **Show the relay's port test result when Tor includes the address.** The dashboard could keep waiting
+  after Tor confirmed that other relays could reach the port.
+- **Include Tor's country databases in Docker.** The image now installs both address lists, so Tor can
+  check country exclusions and the app can filter IPv4 bridges before it starts Tor.
+- **Avoid a warning when a browserless visit runs inside an event loop.** The app now uses the
+  synchronous visit directly instead of creating a task that cannot run.
+- **Check a profile offline before starting the app.** Run `legalprivacy check-config --profile config.yaml`
+  to find YAML and profile errors without starting services, contacting sites or rewriting the file.
+- **See when the app will pick interests again.** Both Settings screens show the next selection
+  in local time when the active set can change. A theme can be picked again.
+- **Add your own search engines.** Define public HTTPS search pages in `config.yaml`, then set their shares in
+  either dashboard. New engines start at 0%. A mistake in one entry does not erase the rest of your settings.
+  See [Custom search engines](docs/FEATURES.md#custom-search-engines).
+- **A disabled Tor relay stays off when the app opens.** The app now checks the relay's enabled setting
+  as well as the startup preference and checklist. An update reset keeps these choices. If the app
+  cannot launch the relay, it does not enable it for the next start.
+- **Explain how to run a public Tor relay in Docker.** The guide shows which port to publish,
+  how to check reachability and how to stop the relay. Both help pages now describe the current default.
+- **Keep the relay from starting automatically in Docker.** Set `LEGALPRIVACY_RELAY_AUTOSTART=0`
+  before the first launch or with an existing volume. This does not change saved settings or manual starts.
+- **Keep the relay speed limit when restarting from either dashboard.** The speed field now accepts
+  rates such as `25 Mbps`, `3 MB/s`, `2 MiB/s` and Tor's `5Mbit`. Check the speed and monthly estimate
+  before starting. An invalid rate no longer turns into a different limit.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes

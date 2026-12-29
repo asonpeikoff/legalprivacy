@@ -425,10 +425,17 @@ class Interests:
         self.active_n = max(1, min(int(active), len(self.allowed)))
         self.rotate_days = max(1.0, float(rotate_days))
 
-    def active(self) -> list[str]:
-        period = int(self.clock() // (self.rotate_days * 86400))
+    def selection(self) -> tuple[list[str], float | None]:
+        """Read the clock once so the active list and next selection agree at a boundary."""
+        interval = self.rotate_days * 86400
+        period = int(self.clock() // interval)
         seed = hashlib.sha256(f"{self.salt}:{period}".encode()).hexdigest()
-        return random.Random(seed).sample(sorted(self.allowed), self.active_n)
+        active = random.Random(seed).sample(sorted(self.allowed), self.active_n)
+        next_pick = (period + 1) * interval if self.active_n < len(self.allowed) else None
+        return active, next_pick
+
+    def active(self) -> list[str]:
+        return self.selection()[0]
 
     def site(self) -> str:
         return _pick_site(self.rng, self.categories[self.rng.choice(self.active())]["sites"])

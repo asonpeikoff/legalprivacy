@@ -1013,11 +1013,13 @@ class TorTab(Tab):
         tip(e1, 'The name your relay goes by in Tor\'s public relay list (1 to 19 letters or digits). It is not tied to you. It starts as "legalPrivacy" plus four random characters so it cannot clash with another relay; change it if you like.')
         l2 = rc.lbl(r, "Speed limit ⓘ")
         l2.pack(side="left")
-        tip(l2, 'The most traffic your relay may carry for other people each second, in each direction. 1 MByte per second is about 8 megabits per second. Start low; you can raise it later. Tor needs at least about 0.08 MBytes per second.')
-        e2 = ttk.Spinbox(r, from_=0.1, to=1000, increment=0.5, width=7, textvariable=self.r_bw, command=self._relay_changed)
+        speed_help = ("Limit each direction. Use Mbps for megabits, MB/s for megabytes or MiB/s for binary "
+                      "megabytes. Tor reads both mb and MB as binary megabytes. A number alone means bytes per second.")
+        tip(l2, speed_help)
+        e2 = ttk.Entry(r, width=14, textvariable=self.r_bw)
         e2.pack(side="left", padx=6)
-        tip(e2, 'The most traffic your relay may carry for other people each second, in each direction. 1 MByte per second is about 8 megabits per second. Start low; you can raise it later. Tor needs at least about 0.08 MBytes per second.')
-        rc.lbl(r, "MBytes per second", True).pack(side="left", padx=(0, 14))
+        tip(e2, speed_help)
+        rc.lbl(r, "e.g. 25 Mbps", True).pack(side="left", padx=(0, 14))
         l3 = rc.lbl(r, "Port (ORPort) ⓘ")
         l3.pack(side="left")
         e3 = ttk.Spinbox(r, from_=1024, to=65535, width=7, textvariable=self.r_port, command=self._relay_changed)
@@ -1050,8 +1052,12 @@ class TorTab(Tab):
         self.r_msg = rc.note("", muted=False, pady=(4, 2))
         self.r_auto = tk.BooleanVar(value=True)
         self._r_loading = True
-        rc.check(self.r_auto, "Start the relay when this app opens",
-                 "On by default: a public middle relay (it never exits anything).", command=self.relay_autostart)
+        blocked = self.app.ctl.relay_startup_blocked()
+        hint = ("Automatic starts are off. Remove LEGALPRIVACY_RELAY_AUTOSTART to use the saved setting."
+                if blocked else "On by default. If the relay is disabled, start it with the checklist first.")
+        auto = rc.check(self.r_auto, "Start the relay when this app opens", hint, command=self.relay_autostart)
+        if blocked:
+            auto.state(["disabled"])
         self.r_note = rc.note("", pady=(2, 2))
         rc.note("Relay log — ↑ Newest first", pady=(0, 2))
         self.r_log = tk.Text(rc.body, height=7, wrap="none", state="disabled", relief="flat", borderwidth=0,
@@ -1072,29 +1078,27 @@ class TorTab(Tab):
         link.pack(anchor="w")
         link.bind("<Button-1>", lambda _e: __import__("webbrowser").open("https://community.torproject.org/relay/"))
         self._r_filled = False
+        self._r_error = None
         self._r_up = False
         self._r_prev = None
 
     def _relay_body(self) -> dict:
         try:
-            bw = float(self.r_bw.get())
-        except ValueError:
-            bw = 0.0
-        try:
             port = int(self.r_port.get())
         except ValueError:
             port = 0
-        return {"mode": self.r_mode.get(), "nickname": self.r_nick.get(), "bandwidth_mb": bw, "or_port": port,
+        return {"mode": self.r_mode.get(), "nickname": self.r_nick.get(), "bandwidth_rate": self.r_bw.get(),
+                "or_port": port,
                 "checklist": {k: v.get() for k, v in self.r_checks.items()}}
 
     def _relay_changed(self) -> None:
         if not getattr(self, "_r_filled", False):
             return
-        b = self._relay_body()
-        self.r_est.configure(text=L.relay_estimate_text(b["bandwidth_mb"]))
-        prev = self.app.ctl.relay_preview(b)
+        prev = self.app.ctl.relay_preview(self._relay_body())
+        self.r_est.configure(text=prev.get("estimate_text", ""))
         self._set_torrc(prev["torrc"])
-        self._relay_gate(prev["error"])
+        self._r_error = prev["error"]
+        self._relay_gate()
 
     def _set_torrc(self, text: str) -> None:
         self.r_torrc.configure(state="normal")
@@ -1102,9 +1106,9 @@ class TorTab(Tab):
         self.r_torrc.insert("1.0", text)
         self.r_torrc.configure(state="disabled")
 
-    def _relay_gate(self, error: str | None = None) -> None:
+    def _relay_gate(self) -> None:
         b = self._relay_body()
-        why = error or ""
+        why = self._r_error or ""
         if not why and not getattr(self, "_r_tor_found", True):
             why = ("Tor is not installed yet. Press Start Tor above once (it installs the official bundle), "
                    "then come back.")
@@ -1136,8 +1140,8 @@ class TorTab(Tab):
         on = bool(self.r_auto.get())
         self.app.work(lambda: self.app.ctl.apply_config({"contribute": {"relay": {"autostart": on}}}),
                       error=lambda e: (self.r_auto.set(False), self.app.error("Relay", e)))
-        self.app.flash("The relay will start when the app opens (a public relay only after you have started it once with "
-                       "the checklist)." if on else "The relay will not start by itself.", 6000)
+        self.app.flash("Only an enabled relay can start with the app. To enable it, complete the checklist and start it."
+                       if on else "The relay will not start by itself.", 6000)
 
     def _update_relay(self) -> None:
         st = self.app.ctl.relay_state()
@@ -1148,11 +1152,12 @@ class TorTab(Tab):
             self._r_filled = False                   # load saved settings without triggering the change handler
             self.r_mode.set(s["mode"])
             self.r_nick.set(s["nickname"])
-            self.r_bw.set(f"{s['bandwidth_mb']:g}")
+            self.r_bw.set(s["bandwidth_rate"])
             self.r_port.set(str(s["or_port"]))
-            self.r_auto.set(bool(s["autostart"]))
+            self.r_auto.set(bool(s["autostart"]) and not st.get("startup_blocked"))
             self._r_filled = True
-            self.r_est.configure(text=L.relay_estimate_text(s["bandwidth_mb"]))
+            self._r_error = None
+            self.r_est.configure(text=st["estimate_text"])
             self._set_torrc(st["torrc"])
         self._r_up = up
         tone = {"running": "ok", "starting": "warn", "error": "bad"}.get(status["state"], "off")
@@ -1162,8 +1167,6 @@ class TorTab(Tab):
         set_pill(self.r_pill, label, tone)
         self.r_note.configure(text=status.get("error") or status.get("hint") or (
             f"Relay fingerprint: {status['fingerprint']}" if status["state"] == "running" and status.get("fingerprint") else ""))
-        if up:
-            self._set_torrc(st["torrc"])
         sig = (tuple(status["log"][-80:]),)
         if sig != self._r_prev:
             self._r_prev = sig

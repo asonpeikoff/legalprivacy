@@ -372,7 +372,7 @@ def demo_person(since: float, until: float, tail_sites: list[str] | None = None,
 # ── noise: simulate from settings ───────────────────────────────────────────
 def simulate_noise(profile, pool, since: float, until: float, seed: int = 7) -> list[tuple[float, str]]:
     """What the noise would have done over [since, until] with these settings (no network)."""
-    from .engines import SEARCH_ENDPOINTS, _current_weights
+    from .engines import SearchMix
     from .pacing import SessionPacer
     from .rate import RatePlanner
     import urllib.parse as up
@@ -382,7 +382,8 @@ def simulate_noise(profile, pool, since: float, until: float, seed: int = 7) -> 
     tot = sum(eng.values()) or 1
     names, weights = list(eng), [eng[n] / tot for n in eng]
     ex = getattr(profile, "extras", None)
-    sw = [w if w > 0 else 0.0 for w in _current_weights()] or [1.0] * len(SEARCH_ENDPOINTS)
+    mix = SearchMix.from_extras(ex)
+    endpoints, sw = list(mix.weights), list(mix.weights.values())
     events, t = [], since
     last_site = None
     while t < until:
@@ -399,7 +400,7 @@ def simulate_noise(profile, pool, since: float, until: float, seed: int = 7) -> 
         while left > 0 and t < end:
             kind = rng.choices(names, weights=weights)[0] if names else "dns"
             if kind == "search":
-                site = up.urlparse(rng.choices(SEARCH_ENDPOINTS, weights=sw)[0]).hostname
+                site = up.urlparse(rng.choices(endpoints, weights=sw)[0]).hostname
             elif kind == "crawl" and last_site and rng.random() < 0.6:
                 site = last_site
             elif kind == "dns":
