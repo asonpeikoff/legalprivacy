@@ -195,8 +195,8 @@ def move_old_defaults_v4(profile) -> list[str]:
     settings file holds every value, so an old default looks like a choice; these were not)."""
     moved = []
     rc = profile.relay
-    if not rc.acknowledged:                          # a saved practice-mode relay (practice mode is gone)
-        rc.acknowledged, rc.enabled = True, True
+    if rc.enabled and not rc.acknowledged:           # never enable a disabled relay during the old practice-mode upgrade
+        rc.acknowledged = True
         moved.append("relay: public non-exit relay (practice mode is gone)")
     tc = getattr(profile, "traffic", None)
     if tc is not None and abs(float(tc.onion) - 40.0) < 1e-9:
@@ -549,6 +549,10 @@ class Controller:
         new.extras.persona, new.extras.persona_share = old.extras.persona, old.extras.persona_share   # who the noise is: it must
         # not turn into somebody else overnight because the app was updated
         new.relay.nickname = old.relay.nickname                     # the relay keeps its public name
+        # An unattended update can reset settings just before startup. Never undo a relay opt-out.
+        new.relay.enabled = old.relay.enabled
+        new.relay.autostart = old.relay.autostart
+        new.relay.acknowledged = old.relay.acknowledged
         new.transports["tor"].bridges = list(old.transports["tor"].bridges)   # private bridge lines are hard to get again
 
     def _apply_pending_v9(self, keep: bool, upgrade: bool) -> None:
@@ -1869,11 +1873,15 @@ class Controller:
         spec.dir_port = 0
         from .relay import generate_torrc
         torrc = self.relay.torrc if self.relay.running else generate_torrc(spec, data_dir="(the relay's own data folder)")
+        status = self.relay.snapshot()
+        if not rc.enabled and status["state"] == "stopped":
+            status["hint"] = "Relay disabled. To enable it, complete the checklist and start the relay."
         return {
             "settings": {"mode": rc.mode, "nickname": rc.nickname, "contact": rc.contact or "",
                          "bandwidth_mb": mb, "or_port": rc.or_port,
-                         "autostart": rc.autostart, "acknowledged": rc.acknowledged, "private": rc.private},
-            "status": self.relay.snapshot(), "torrc": torrc, "bridge_line": self._bridge_line(),
+                         "enabled": rc.enabled, "autostart": rc.autostart,
+                         "acknowledged": rc.acknowledged, "private": rc.private},
+            "status": status, "torrc": torrc, "bridge_line": self._bridge_line(),
             "tor_found": bool(find_tor_binary()), "estimate": monthly_estimate(mb),
             "checklist": list(self.RELAY_CHECKLIST), "platform": sys.platform,
         }
@@ -1904,11 +1912,22 @@ class Controller:
                "acknowledged": True}
         if "autostart" in body:
             raw["autostart"] = body["autostart"] is True
-        self.apply_config({"contribute": {"relay": raw}})      # validates with relay.RelaySpec; saved on success
-        try:
-            self.relay.start(self.profile.relay.spec())
-        except RelayConfigError as exc:
-            raise ConfigError(str(exc)) from exc
+        # A failed manual start must not enable the relay for the next launch.
+        raw["enabled"] = True
+        with self._save_lock:
+            previous = self.profile
+            new = apply_overrides(copy.deepcopy(previous), {"contribute": {"relay": raw}})
+            try:
+                self.relay.start(new.relay.spec())
+            except RelayConfigError as exc:
+                raise ConfigError(str(exc)) from exc
+            self.profile = new
+            try:
+                self._save()
+            except Exception:
+                self.profile = previous
+                self.relay.stop()    # never leave a public relay running after reporting a failed start
+                raise
         return self.relay_state()
 
     def relay_stop(self) -> dict:
@@ -1974,7 +1993,7 @@ class Controller:
         """Called once when the app opens. Starts the relay if 'start with the app' is on (the default): a public
         NON-exit relay (it carries other people's Tor traffic, never exits anything). Switch it off on the Tor tab."""
         rc = self.profile.relay
-        if rc.autostart and rc.acknowledged:
+        if rc.enabled and rc.autostart and rc.acknowledged:
             aos = self.anon_os()
             if aos:
                 self.log.info("relay", f"Relay not started: this is {aos['name']}, whose traffic all goes through Tor, so it "

@@ -265,7 +265,59 @@ def test_state_has_estimate_and_torrc_preview(ctl):
     assert st["settings"]["autostart"] is True
 
 
-# ── never automatic, never remembered as "on" ───────────────────────────────
+# ── relay startup preferences ───────────────────────────────────────────────
+@pytest.mark.parametrize("acknowledged", [True, False])
+def test_disabled_relay_stays_off_when_loading_settings_even_before_the_old_upgrade(home, acknowledged):
+    from legalprivacy.controller import Controller
+    path = home / "config.yaml"
+    path.write_text("contribute:\n  relay:\n    enabled: false\n    autostart: true\n"
+                    f"    acknowledged: {str(acknowledged).lower()}\n")
+    c = Controller(str(path))
+    assert c.relay_state()["settings"]["enabled"] is False
+    assert "disabled" in c.relay_state()["status"]["hint"]
+    assert c.profile.relay.autostart is True
+    assert c.profile.relay.acknowledged is acknowledged
+    c.relay._find_binary = lambda: pytest.fail("a disabled relay must not try to start")
+    c.relay_autostart()
+    assert c.relay_state()["status"]["state"] == "stopped"
+
+
+def test_manual_start_enables_a_disabled_relay_only_after_launch_and_keeps_autostart_off(ctl, home):
+    from legalprivacy.controller import Controller
+    ctl.apply_config({"contribute": {"relay": {"enabled": False, "autostart": False}}})
+    port = free_port()
+    with pytest.raises(ConfigError, match="checklist"):
+        ctl.relay_start({"or_port": port})
+    assert not ctl.profile.relay.enabled
+    state = ctl.relay_start({"checklist": ALL_TICKED, "or_port": port})
+    assert state["settings"]["enabled"] is True
+    ctl.relay_stop()
+    saved = Controller(str(home / "config.yaml")).profile.relay
+    assert saved.enabled and not saved.autostart
+
+
+def test_failed_manual_start_does_not_enable_the_relay_for_next_time(ctl):
+    ctl.apply_config({"contribute": {"relay": {"enabled": False}}})
+    ctl.relay._find_binary = lambda: None
+    with pytest.raises(RuntimeError, match="not installed"):
+        ctl.relay_start({"checklist": ALL_TICKED})
+    assert not ctl.profile.relay.enabled
+
+
+
+def test_a_save_error_does_not_leave_the_new_relay_running(ctl, monkeypatch):
+    ctl.apply_config({"contribute": {"relay": {"enabled": False}}})
+
+    def cannot_save():
+        raise OSError("read only")
+
+    monkeypatch.setattr(ctl, "_save", cannot_save)
+    with pytest.raises(OSError, match="read only"):
+        ctl.relay_start({"checklist": ALL_TICKED, "or_port": free_port()})
+    assert not ctl.profile.relay.enabled
+    assert not ctl.relay.running
+
+
 def test_starts_with_the_app_by_default_as_a_public_non_exit_relay(home, tmp_path):
     from legalprivacy.controller import Controller
     c = Controller(str(home / "config.yaml"))

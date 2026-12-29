@@ -15,6 +15,9 @@
 - **Add your own search engines.** Define public HTTPS search pages in `config.yaml`, then set their shares in
   either dashboard. New engines start at 0%. A mistake in one entry does not erase the rest of your settings.
   See [Custom search engines](docs/FEATURES.md#custom-search-engines).
+- **A disabled Tor relay stays off when the app opens.** The app now checks the relay's enabled setting
+  as well as the startup preference and checklist. An update reset keeps these choices. If the app
+  cannot launch the relay, it does not enable it for the next start.
 
 ## v2.29.0
 

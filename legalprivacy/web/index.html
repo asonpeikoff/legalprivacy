@@ -627,7 +627,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="row" style="margin-top:8px"><button id="rStart" class="torb"><svg class="ic sm" aria-hidden="true"><use href="#i-play"/></svg><span id="rStartTx">Start relay</span></button>
       <button id="rStop"><svg class="ic sm" aria-hidden="true"><use href="#i-stop"/></svg>Stop relay</button>
       <span class="pill" id="rPill">Stopped</span><span class="small" id="rMsg"></span></div>
-    <label class="chk"><input type="checkbox" id="rAuto"><span>Start the relay when this app opens <span class="mute">(on by default: a public non-exit relay; untick this to keep it off)</span></span></label>
+    <label class="chk"><input type="checkbox" id="rAuto"><span>Start the relay when this app opens <span class="mute">(on by default; if the relay is disabled, start it with the checklist first)</span></span></label>
     <div class="small mute" id="rNote"></div>
     <div class="small mute" style="margin-top:6px">Relay log <span class="pill">↑ Newest first</span></div>
     <div class="scroll" style="max-height:200px;margin-top:6px"><div id="rLog" class="logbox"><span class="mute">Nothing yet. The relay's own log appears here once it starts.</span></div><div class="small mute" style="text-align:center">· oldest ·</div></div>
@@ -920,7 +920,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
   </details>
   <details class="card hp"><summary>Tor</summary>
     <p>Off by default. With Tor on, legalPrivacy can visit .onion sites through its own private Tor, which it downloads, checks and starts for you. Many .onion sites are offline at any moment; those are skipped for a while, which is normal. Ordinary web noise never goes through Tor; the Tor lane visits only .onion sites.</p>
-    <p><b>Contribute to Tor.</b> <code>legalprivacy relay gen</code> writes a middle-relay or bridge configuration; it never runs an exit. The Tor tab has two optional cards, both off by default: <b>Tor DNS</b> (Tor answers A, AAAA and PTR lookups on a local port; exit relays resolve the names, so it is slower and is a deliberate, narrow use of exits for DNS only) and <b>Contribute to Tor: run a relay</b> (a middle relay or bridge as a separate Tor program; start with Practice mode, which publishes nothing). A relay is not an exit and does not provide DNS.</p>
+    <p><b>Contribute to Tor.</b> <code>legalprivacy relay gen</code> writes a middle-relay or bridge configuration; it never runs an exit. On the Tor tab, <b>Tor DNS</b> is off by default. It uses exit relays to answer A, AAAA and PTR lookups on a local port. The <b>public middle relay</b> starts with the app by default. A disabled relay stays off. To enable it, complete the checklist and start it. A relay is not an exit and does not provide DNS.</p>
   </details>
   <details class="card hp"><summary>Antivirus</summary>
     <p>The <b>Antivirus</b> tab manages the ClamAV you installed yourself, offline-first. Only <code>freshclam</code>, the signature updater, ever contacts the internet, and only when you press Update and confirm. Scans use <code>clamscan</code> with this app's own signature folder, with the network removed where the system allows it (Linux) and the scanner watched for any connection everywhere; a connection marks the scan NOT OFFLINE and stops it. Nothing is ever deleted or moved except by your explicit Quarantine click.</p>
@@ -1998,7 +1998,7 @@ $('#rStart').onclick=async()=>{rBusy=true;rGate();
   finally{rBusy=false;rGate()}};
 $('#rStop').onclick=async()=>{try{R=await api('/api/relay/stop',{});renderRelay();toast('Relay stopped')}catch(e){toast(e.message,1)}};
 $('#rAuto').onchange=async()=>{try{await api('/api/config',{contribute:{relay:{autostart:$('#rAuto').checked}}});
-  toast($('#rAuto').checked?'The relay will start when the app opens (a public relay only after you have started it once with the checklist).':'The relay will not start by itself.')}
+  toast($('#rAuto').checked?'Only an enabled relay can start with the app. To enable it, complete the checklist and start it.':'The relay will not start by itself.')}
   catch(e){toast(e.message,1);$('#rAuto').checked=false}};
 // my list
 let ML=null, mFound=[];

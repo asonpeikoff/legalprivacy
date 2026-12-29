@@ -1051,7 +1051,8 @@ class TorTab(Tab):
         self.r_auto = tk.BooleanVar(value=True)
         self._r_loading = True
         rc.check(self.r_auto, "Start the relay when this app opens",
-                 "On by default: a public middle relay (it never exits anything).", command=self.relay_autostart)
+                 "On by default. If the relay is disabled, start it with the checklist first.",
+                 command=self.relay_autostart)
         self.r_note = rc.note("", pady=(2, 2))
         rc.note("Relay log — ↑ Newest first", pady=(0, 2))
         self.r_log = tk.Text(rc.body, height=7, wrap="none", state="disabled", relief="flat", borderwidth=0,
@@ -1136,8 +1137,8 @@ class TorTab(Tab):
         on = bool(self.r_auto.get())
         self.app.work(lambda: self.app.ctl.apply_config({"contribute": {"relay": {"autostart": on}}}),
                       error=lambda e: (self.r_auto.set(False), self.app.error("Relay", e)))
-        self.app.flash("The relay will start when the app opens (a public relay only after you have started it once with "
-                       "the checklist)." if on else "The relay will not start by itself.", 6000)
+        self.app.flash("Only an enabled relay can start with the app. To enable it, complete the checklist and start it."
+                       if on else "The relay will not start by itself.", 6000)
 
     def _update_relay(self) -> None:
         st = self.app.ctl.relay_state()
