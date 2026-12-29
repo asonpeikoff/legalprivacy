@@ -143,6 +143,31 @@ def test_interest_personas_are_stable_within_a_period_and_change_after():
     assert set(only.active()) == {"Cooking", "Books"}
 
 
+def test_the_next_selection_moves_forward_at_the_exact_boundary():
+    from legalprivacy.interests import Interests
+    interval = 10 * 86400
+    ticks = iter([interval - 1, interval])
+    it = Interests(random.Random(), ["Books", "Cooking"], 1, 10, clock=lambda: next(ticks))
+    assert it.selection()[1] == interval
+    assert it.selection()[1] == 2 * interval
+
+
+def test_the_next_selection_only_appears_when_the_active_set_can_change():
+    from legalprivacy.config import Profile
+    from legalprivacy.controller import Controller
+    ctl = Controller.__new__(Controller)
+    ctl.profile = Profile(name="test")
+    ex = ctl.profile.extras
+    ex.persona, ex.interests = "", False
+    assert ctl.interests_state()["next_rotation"] is None
+    ex.interests, ex.interest_list, ex.interest_active = True, ["Books", "Cooking"], 2
+    assert ctl.interests_state()["next_rotation"] is None
+    ex.interest_active = 1
+    assert ctl.interests_state()["next_rotation"] > 0
+    ex.persona = "Default"
+    assert ctl.interests_state()["next_rotation"] is None
+
+
 def test_interest_share_steers_sites_and_searches():
     from legalprivacy.domains import DomainPool
     from legalprivacy.interests import CATEGORIES, Interests

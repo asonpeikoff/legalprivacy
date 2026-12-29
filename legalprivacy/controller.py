@@ -1124,8 +1124,12 @@ class Controller:
             from .useragents import sample_entry
             hh = Household(ex.household_size, ex.interest_salt, sample_entry=sample_entry,
                            mobile_share=self.profile.traffic.mobile_share, device=self.profile.traffic.device).describe()
-        from .interests import PERSONAS
-        return {"themes": ex.interest_themes, "active": it.active() if it else [], "household": hh,
+        from .interests import PERSONAS, Interests
+        if isinstance(it, Interests):
+            active, next_pick = it.selection()
+        else:
+            active, next_pick = (it.active() if it else []), None
+        return {"themes": ex.interest_themes, "active": active, "next_rotation": next_pick, "household": hh,
                 "personas": {k: v for k, v in PERSONAS.items()}, "persona": ex.persona, "default": ExtrasConfig().persona}
 
     def estimate(self) -> dict:

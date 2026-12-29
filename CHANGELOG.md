@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **See when the app will pick interests again.** Both Settings screens show the next selection
+  in local time when the active set can change. A theme can be picked again.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes

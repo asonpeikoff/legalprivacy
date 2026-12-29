@@ -183,6 +183,8 @@ visits (section 3b) are part of the same extension.
 - **Cookies** are kept about a day (each jar 60 to 140% of that), so sites see returning visitors.
 - **Typos** in searches (off), **interest personas** (off), **a virtual household** (off).
 - **Rotating interests** work when interests are on and the persona is blank. A fixed persona takes priority.
+  When more themes are allowed than active, Settings shows the next selection in the viewer's local time.
+  The schedule uses fixed intervals, not the time you saved the settings. A theme can be picked again.
   An empty `interest_list` allows all themes. If you keep your settings on update, the app keeps your list unchanged.
 - **Themes** (`interests.CATEGORIES`) are the kinds of browsing personas and interests draw from. Besides data
   science, Objectivism, news, shopping, travel and the others, there are **Cryptocurrency** (coin price trackers, block
