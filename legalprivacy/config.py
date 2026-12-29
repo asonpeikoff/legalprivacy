@@ -355,6 +355,7 @@ class ExtrasConfig:
     geoban: bool = True           # always on: avoid government address ranges everywhere, and Virginia Tor relays (kept so old settings load)
     multi_tab: bool = True        # now and then open a link in a second tab, read the first, then glance at it
     long_sessions: bool = True    # now and then stay on one page a long time, or leave it open for hours and come back
+    adult: bool = False           # now and then a sitting on well-known adult sites (adult.py); the user says they are 18+
     interest_salt: str = ""       # random, set on first use: keeps your themes yours
     activity: str = "balance"     # your own activity: balance (keep your total traffic steady) | off (ignore it)
     busy_kbps: int = 400          # unused (the old "Pause while I'm busy"); kept so old settings load
@@ -717,7 +718,7 @@ def apply_overrides(profile: Profile, raw: dict[str, Any], *, interest_warnings:
         _cov = m.get("cover_topics") or []
         profile.extras.cover_topics = [str(x) for x in (_cov.splitlines() if isinstance(_cov, str) else _cov)]
         profile.extras.cover_share = float(m.get("cover_share", 0.15))
-        for _k, _d in (("long_sessions", True), ("multi_tab", True), ("duck_chat", True), ("duck_images", True), ("file_transfers", True), ("keep_alive", True), ("spray", False)):    # fields the call above does not take
+        for _k, _d in (("long_sessions", True), ("multi_tab", True), ("duck_chat", True), ("duck_images", True), ("file_transfers", True), ("keep_alive", True), ("spray", False), ("adult", False)):    # fields the call above does not take
             setattr(profile.extras, _k, bool(m.get(_k, _d)))
         if (profile.extras.interests or profile.extras.household) and not profile.extras.interest_salt:
             import secrets as _s

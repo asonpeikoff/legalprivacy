@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **A checkbox for adult sites.** Off by default, for adults only (Settings, Extras, "Adult"). With it on, the noise spends
+  15 to 75 minutes about once a day, mostly in the evening, on one of 20 well-known adult sites: it searches, stays on a video
+  for a while and searches again, or reads page after page on the older kind of site. No account, no payment, no sound, nothing
+  saved, never through Tor and never in your own Firefox through the plugin. With it off, the noise keeps away from such sites,
+  as before.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes

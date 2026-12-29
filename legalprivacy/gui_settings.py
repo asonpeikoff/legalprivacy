@@ -381,6 +381,14 @@ class SettingsTab(Tab):
                      "On by default. In some chats a made-up picture (a gradient with shapes and grain, built in memory) is "
                      "attached through the page's own file button and asked about. Nothing of yours is read or sent; if the page "
                      "has no file button, no picture is sent.")
+        self.f_check(c, "adult", "Adult",
+                     "Off by default; for adults only. By ticking it you say you are 18 or older. About once a day, mostly "
+                     "in the evening, the noise spends 15 to 75 minutes on one of 20 well-known adult sites: it searches "
+                     "there, stays on a video for a while, searches again; on older-style sites it reads page after page. "
+                     "These visits show in your internet provider's records and in this app's activity list like any "
+                     "other, so leave it off on a shared, work or school connection, or where such sites are against the "
+                     "law. No account, no payment, nothing saved, no sound, never in your own Firefox through the plugin. "
+                     "With it off, the noise keeps away from such sites.")
         self.f_check(c, "typos", "More typos in searches", "Off by default. A few searches always have a small slip; this "
                                                             "makes it about 1 in 9.")
         self.f_check(c, "polite", "Polite mode", "Off by default. Never the same site twice within a minute.")

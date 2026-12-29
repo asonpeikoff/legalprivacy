@@ -216,7 +216,8 @@ refresh them (Settings → Realism).
 **Safety filter.** Searches and sites are screened so the noise never visits anything
 embarrassing or risky to have on your connection: adult, gambling, weapons, drugs, violence,
 self-harm, hacking and government sites are blocked by word, by known-bad host lists and by
-name patterns.
+name patterns. The one exception is yours to make: the **Adult** checkbox (off by default) adds
+sittings on well-known adult sites.
 
 ## My List
 
@@ -469,6 +470,8 @@ All optional:
   legalPrivacy's own separate environment, removed again afterwards. On automatically for the Data scientist and
   Developer personas
 - **Interests:** a few steady themes at a time, changing every so often
+- **Adult:** off by default, for adults only. About once a day, a sitting on one of 20 well-known adult sites: searching,
+  staying on a video, searching again
 - **Household:** noise from 2–5 virtual people with their own devices, browsers and hours
 - **Search engines:** how often each is used
 - **More typos** in searches, **polite mode** (no site twice within a minute), **low-data mode**,

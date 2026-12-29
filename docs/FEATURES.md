@@ -173,6 +173,15 @@ visits (section 3b) are part of the same extension.
   ~15 minutes to 2 hours alongside everything else; rarely a page is left open for 0.5 to 2 hours and returned to.
   For the default persona, many are duck.ai chats. On Tor, about one onion visit in seven becomes a 20 to 30 minute
   session (searching on DuckDuckGo's onion, or reading page after page).
+- **Adult** (`extras.adult`, **off**; `adult.py`, `scheduler._adult_due`): only when ticked. The first sitting comes 0.5 to 3
+  hours after the noise starts, then one every 12 to 36 hours; one that falls between 6:00 and 19:00 is usually put off. A
+  sitting is 15 to 75 minutes on one of 20 sites (13 video sites, 4 live, 3 older-style link lists, galleries and stories),
+  popular ones more often; about 40% begin with a web search for the site's name. Video sites: 2 to 5 searches from a short
+  list of ordinary words, 1 to 3 videos from each, a third left within 90 seconds and the rest watched for 1.5 to 15 minutes.
+  The browser answers a plain "I am 18 or older" button; a page that wants an account ends the sitting. Links are followed on
+  the same site only, and never when the address or title hints at minors, force, relatives or hidden filming. No sound, no
+  saved files, web lanes only (never Tor, never your own Firefox through the plugin). The safety filter (`safety.py`) for
+  everything else is unchanged.
 - **Identities** last 35 minutes to 2 hours, then a new browser fingerprint (and on Tor a new circuit). Each
   identity has its own fingerprint — canvas, WebGL, fonts, window size and screen — so two identities
   never present as the same person. The browser's client hints, WebGL card, screen size and canvas all agree with

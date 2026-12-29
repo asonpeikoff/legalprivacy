@@ -92,6 +92,7 @@ class Lane:
     pending_visit: Target | None = None       # a site we are searching for; the search's click goes to it
     visit_s: float | None = None              # how long a visit on this lane takes, a running average
     parent: "Lane | None" = None              # a helper's main lane: its visits are counted there (see _helper_loop)
+    adult: object | None = None               # an adult.Session this lane is in the middle of (only when the user ticked Adult)
     linger: dict | None = None                # a long session on one page: {mode, url, engine, until, next_at}
 
     def note_result(self, ok: bool, error: str | None = None) -> None:
@@ -838,7 +839,8 @@ class Runner:
         aged = lane.identity is not None and lane.ident_expires and now >= lane.ident_expires
         if aged:
             lane.linger = None            # a session ends with its identity: nothing goes on for more than two hours
-        if lane.identity is None or lane.hits_by_identity >= limit or aged:
+            lane.adult = None
+        if lane.identity is None or (lane.hits_by_identity >= limit and lane.adult is None) or aged:
             # A new identity after a random number of visits, usually a handful and now and then more (log-normal, median
             # about 40% of the configured number), instead of every Nth visit exactly: a fixed count is itself a pattern.
             lane.ident_limit = max(1, round(base * self.rng.lognormvariate(-0.9, 0.7)))
@@ -889,7 +891,7 @@ class Runner:
             and not self._lane_away(lane) and not self._staying_on_page(lane, eng_name)
             and not (eng_name == "search" and self._searching_elsewhere())
         ]
-        forced = self._follow_due(options) or self._linger_due(options) or self._habit_due(options)
+        forced = self._follow_due(options) or self._adult_due() or self._linger_due(options) or self._habit_due(options)
         if not options and forced is None:
             return False
         if forced is not None:
@@ -917,7 +919,7 @@ class Runner:
             and not self._lane_away(lane) and not self._staying_on_page(lane, eng_name)
             and not (eng_name == "search" and self._searching_elsewhere())
         ]
-        forced = self._follow_due(options, lane) or self._linger_due(options, lane) or self._habit_due(options)
+        forced = self._follow_due(options, lane) or self._adult_due(lane) or self._linger_due(options, lane) or self._habit_due(options)
         if not options and forced is None:
             return False
         if forced is not None:
@@ -1052,7 +1054,7 @@ class Runner:
                 if not _gb.shared().host_reason(host):
                     break
                 target = self._make_target(lane, eng_name, identity)
-        if ex is not None and ex.polite and target.kind == "html" and target.role != "search":
+        if ex is not None and ex.polite and target.kind == "html" and target.role not in ("search", "adult"):
             import urllib.parse as _up
             for _ in range(3):                            # polite: no site twice within a minute
                 host = _up.urlparse(target.url).hostname or ""
@@ -1083,6 +1085,8 @@ class Runner:
                 host = self._guard_host(target)
                 if host is not None and self.guard.blocks(host):
                     return False                    # five other tries were blocked too: this round is skipped
+        if lane.adult is not None and target.role != "adult":
+            lane.adult = None                       # one of the checks above sent the visit elsewhere: the sitting is over
         if target.role == "search" and eng_name != "search":           # a visit that starts with a search
             eng_name = "search"
         if lane.linger and lane.linger["mode"] == "work" and lane.linger["engine"] == eng_name \
@@ -1173,6 +1177,8 @@ class Runner:
         else:
             budget.record_failure(self.clock())
             self.turns.failed(lane.name)
+            if target.role == "adult":
+                lane.adult = None                       # the site does not answer: another day
             tally.failures_total += 1
             tally.last_error = result.error or f"HTTP {result.status}"
             tally.note_result(False, tally.last_error)
@@ -1283,7 +1289,7 @@ class Runner:
             self.onion_streak, self.nodesc_streak = prev.onion_streak, prev.nodesc_streak
             self._nodesc_fix_at, self._tor_fix_at = prev._nodesc_fix_at, list(prev._tor_fix_at)
             self.door_faults = list(getattr(prev, "door_faults", []))
-            for k in ("_onion_dead", "_tor_recover_at", "_tor_state"):
+            for k in ("_onion_dead", "_tor_recover_at", "_tor_state", "_adult_next"):
                 if k in prev.__dict__:
                     self.__dict__[k] = prev.__dict__[k]
             if prev.day != self.day:
@@ -1355,6 +1361,12 @@ class Runner:
 
     def _settle(self, lane: Lane, eng_name: str, target: Target, result: HitResult) -> None:
         """Post-hit bookkeeping: advance the crawl random-walk from fetched HTML."""
+        if target.role == "adult":
+            if getattr(result, "login_wall", False):       # wants an account: leave it there
+                lane.adult = None
+            elif lane.adult is not None:
+                lane.adult.seen(target, result)
+            return
         if eng_name == "onion":
             if result.html and target.kind == "html":
                 self._harvest_onion_files(result.html, target.url)
@@ -1555,6 +1567,52 @@ class Runner:
                 return lane, "search", nxt
         return None
 
+    # ── adult sites: only when the user ticked "Adult" (adult.py) ─────────────────────────────────
+    def _adult_due(self, only: Lane | None = None) -> tuple | None:
+        """The next page of a sitting on an adult site, or the start of one when it is time: (lane, "crawl", target).
+        About one sitting a day, mostly in the evening or at night; one lane at a time, never the Tor lane."""
+        ex = getattr(self.profile, "extras", None)
+        if self.rate is None or ex is None or not getattr(ex, "adult", False):
+            return None
+        now, scale = self.clock(), self.profile.realtime_scale
+        due = self.__dict__.setdefault("_adult_next", now + self.rng.uniform(0.5, 3) * 3600 * scale)
+        web = [ln for ln in self.lanes if ln.name.startswith("clearnet") and "crawl" in ln.engines]
+        web = [ln for ln in web if getattr(ln.transport, "is_browser", False)] or web       # a real browser if there is one
+        for lane in web:
+            if (only is not None and lane is not only) or not lane.open or lane.budgets["crawl"].exhausted:
+                continue
+            if lane.adult is None:
+                if now < due or lane.linger or any(ln.adult is not None for ln in web):
+                    continue
+                if 6 <= (self._local_hour() or 0.0) < 19 and self.rng.random() < 0.8:
+                    self._adult_next = now + self.rng.uniform(0.5, 2) * 3600 * scale        # daytime: usually later
+                    return None
+                self._adult_next = now + self.rng.uniform(12, 36) * 3600 * scale
+                lane.adult = self._new_adult_session(lane, now, scale)
+                if lane.adult is None:
+                    continue
+                lane.crawl_next, lane.crawl_depth = None, 0
+            target = lane.adult.next_step(now)
+            if target is not None:
+                return lane, "crawl", target
+            lane.adult = None
+        return None
+
+    def _new_adult_session(self, lane: Lane, now: float, scale: float):
+        from .adult import Session
+        s = Session.draw(self.rng, now, scale, blocked=lambda h: self._host_rested(f"https://{h}/")
+                         or bool(self.guard is not None and self.guard.blocks(h)))
+        if s is None:
+            return None
+        if self.rng.random() < 0.4 and not self._searching_elsewhere():     # often found through a search engine
+            from .engines import SearchTargetFactory
+            name = s.host.removeprefix("www.").split(".")[0]
+            s.lookup = SearchTargetFactory(rng=self.rng, words=self.wordlist, queries=self.queries,
+                                           html_mode=not getattr(lane.transport, "is_browser", False)
+                                           ).for_query(name, identity=lane.identity).url
+        self._emit("info", lane.name, f"Adult: a sitting on {s.host.removeprefix('www.')} (you switched this on in Settings).")
+        return s
+
     # ── browsing habits (clearnet): going back to sites, switching between a few, or staying on one ─────────
     # People don't visit a site once and never again. Each clearnet lane takes on a habit for a stretch of 5 to 25
     # minutes, then picks again: "wander" (mostly new sites, now and then back to one from earlier), "multitask" (2 or 3
@@ -1571,7 +1629,7 @@ class Runner:
 
     def _remember_site(self, lane: Lane, target: Target, result) -> None:
         """Pages the clearnet lanes really read (not searches, not files), so a later visit can go back to them."""
-        if not lane.name.startswith("clearnet") or target.kind != "html" or target.role in ("search", "linger"):
+        if not lane.name.startswith("clearnet") or target.kind != "html" or target.role in ("search", "linger", "adult"):
             return
         import urllib.parse as _up
         url = getattr(result, "final_url", "") or target.url
@@ -1726,7 +1784,7 @@ class Runner:
         """Now and then a page becomes something you work on for a long time, or leave open for hours."""
         ex = getattr(self.profile, "extras", None)
         if (self.rate is None or ex is None or not getattr(ex, "long_sessions", False) or lane.linger or getattr(lane, "parent", None)
-                or target.kind != "html" or target.role in ("search", "linger") or eng_name not in ("crawl", "onion")):
+                or target.kind != "html" or target.role in ("search", "linger", "adult") or eng_name not in ("crawl", "onion")):
             return
         r, now, scale = self.rng.random(), self.clock(), self.profile.realtime_scale
         chat = False
