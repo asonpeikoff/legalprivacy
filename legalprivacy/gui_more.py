@@ -901,11 +901,14 @@ class HelpTab(Tab):
                                      "the machine. Needs paramiko here and Python 3 there; no root and no display. The first time, "
                                      "you must confirm the machine's host key fingerprint; a changed key is refused. Passwords are "
                                      "kept in memory only."),
-                ("Contribute to Tor.", "“legalprivacy relay gen” writes a middle-relay or bridge configuration; it never runs "
-                                       "an exit. On the Tor tab, Tor DNS is off by default. It uses exit relays to answer "
-                                       "A, AAAA and PTR lookups on a local port. The public middle relay starts with the app "
-                                       "by default. A disabled relay stays off. To enable it, complete the checklist and "
-                                       "start it. A relay is not an exit and does not provide DNS."),
+                ("Contribute to Tor.", "The Tor tab starts a public middle relay by default. It carries encrypted traffic "
+                                       "for others and lists your address publicly. It is never an exit. Clear “Start the "
+                                       "relay when this app opens” to prevent automatic starts and press “Stop relay” to "
+                                       "stop a running relay. A disabled relay stays off: to "
+                                       "enable it, complete the checklist and start it. In Docker, publish only the relay port to the internet, not "
+                                       "the dashboard. “legalprivacy relay gen” writes a middle relay or bridge "
+                                       "configuration. Tor DNS is separate and off by default. If you turn it on, exit "
+                                       "relays resolve the requested names."),
                 ("Antivirus.", "The Antivirus tab manages the ClamAV you installed yourself, offline-first. Only "
                                           "freshclam, the signature updater, ever contacts the internet, and only when you press "
                                           "Update and confirm. Scans use clamscan with this app's own signature folder, with "

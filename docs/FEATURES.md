@@ -392,6 +392,7 @@ entries from the copy. Select the themes you want before you turn rotation back 
   Set `contribute.relay.enabled` to `false` to prevent startup even if `autostart` is on.
   To enable it again, complete the checklist and start the relay. This keeps your separate startup preference.
   A reset after an update keeps the relay's enabled setting, startup preference and checklist decision.
+  The supplied Docker Compose file does not publish the relay port. See [Tor relay in Docker](DOCKER.md#public-tor-relay).
 - **Onion list**: 58 built-in sites (`onion.BUILTIN_ONION_SEEDS`) plus your own; the walk never follows links to
   sites that are not on the list.
 - **Test Tor is onion-only; the exit check is opt-in.** "Test Tor" loads an onion site through Tor — that alone

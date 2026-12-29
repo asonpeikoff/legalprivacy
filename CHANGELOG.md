@@ -18,6 +18,8 @@
 - **A disabled Tor relay stays off when the app opens.** The app now checks the relay's enabled setting
   as well as the startup preference and checklist. An update reset keeps these choices. If the app
   cannot launch the relay, it does not enable it for the next start.
+- **Explain how to run a public Tor relay in Docker.** The guide shows which port to publish,
+  how to check reachability and how to stop the relay. Both help pages now describe the current default.
 
 ## v2.29.0
 
