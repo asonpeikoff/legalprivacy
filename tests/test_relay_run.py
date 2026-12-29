@@ -265,6 +265,29 @@ def test_starts_with_the_app_by_default_as_a_public_non_exit_relay(home, tmp_pat
         c.relay.stop()
 
 
+@pytest.mark.parametrize("value", ["0", " false ", "OFF", "no", "", "typo"])
+def test_environment_can_prevent_automatic_starts_without_changing_settings(ctl, monkeypatch, value):
+    monkeypatch.setenv("LEGALPRIVACY_RELAY_AUTOSTART", value)
+    monkeypatch.setattr(ctl.relay, "_find_binary", lambda: pytest.fail("unexpected Tor lookup"))
+    ctl.relay_autostart()
+    assert ctl.relay_state()["startup_blocked"]
+    assert ctl.profile.relay.autostart is True
+
+
+def test_startup_override_does_not_block_manual_start(ctl, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_RELAY_AUTOSTART", "0")
+    st = ctl.relay_start({"checklist": ALL_TICKED, "or_port": free_port()})
+    assert st["status"]["state"] in ("starting", "running")
+
+
+def test_environment_cannot_turn_on_autostart(ctl, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_RELAY_AUTOSTART", "1")
+    ctl.profile.relay.autostart = False
+    assert not ctl.relay_startup_blocked()
+    monkeypatch.setattr(ctl.relay, "_find_binary", lambda: pytest.fail("unexpected Tor lookup"))
+    ctl.relay_autostart()
+
+
 def test_default_autostart_is_quiet_when_tor_is_not_installed(home):
     from legalprivacy.controller import Controller
     c = Controller(str(home / "config.yaml"))

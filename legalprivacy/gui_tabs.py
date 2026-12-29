@@ -1050,8 +1050,12 @@ class TorTab(Tab):
         self.r_msg = rc.note("", muted=False, pady=(4, 2))
         self.r_auto = tk.BooleanVar(value=True)
         self._r_loading = True
-        rc.check(self.r_auto, "Start the relay when this app opens",
-                 "On by default: a public middle relay (it never exits anything).", command=self.relay_autostart)
+        blocked = self.app.ctl.relay_startup_blocked()
+        hint = ("Automatic starts are off. Remove LEGALPRIVACY_RELAY_AUTOSTART to use the saved setting."
+                if blocked else "On by default: a public middle relay (it never exits anything).")
+        auto = rc.check(self.r_auto, "Start the relay when this app opens", hint, command=self.relay_autostart)
+        if blocked:
+            auto.state(["disabled"])
         self.r_note = rc.note("", pady=(2, 2))
         rc.note("Relay log — ↑ Newest first", pady=(0, 2))
         self.r_log = tk.Text(rc.body, height=7, wrap="none", state="disabled", relief="flat", borderwidth=0,
@@ -1150,7 +1154,7 @@ class TorTab(Tab):
             self.r_nick.set(s["nickname"])
             self.r_bw.set(f"{s['bandwidth_mb']:g}")
             self.r_port.set(str(s["or_port"]))
-            self.r_auto.set(bool(s["autostart"]))
+            self.r_auto.set(bool(s["autostart"]) and not st.get("startup_blocked"))
             self._r_filled = True
             self.r_est.configure(text=L.relay_estimate_text(s["bandwidth_mb"]))
             self._set_torrc(st["torrc"])

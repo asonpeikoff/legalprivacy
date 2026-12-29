@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Keep the relay from starting automatically in Docker.** Set `LEGALPRIVACY_RELAY_AUTOSTART=0`
+  before the first launch or with an existing volume. This does not change saved settings or manual starts.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes

@@ -627,7 +627,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="row" style="margin-top:8px"><button id="rStart" class="torb"><svg class="ic sm" aria-hidden="true"><use href="#i-play"/></svg><span id="rStartTx">Start relay</span></button>
       <button id="rStop"><svg class="ic sm" aria-hidden="true"><use href="#i-stop"/></svg>Stop relay</button>
       <span class="pill" id="rPill">Stopped</span><span class="small" id="rMsg"></span></div>
-    <label class="chk"><input type="checkbox" id="rAuto"><span>Start the relay when this app opens <span class="mute">(on by default: a public non-exit relay; untick this to keep it off)</span></span></label>
+    <label class="chk"><input type="checkbox" id="rAuto"><span>Start the relay when this app opens <span class="mute" id="rAutoHint">(on by default: a public non-exit relay; untick this to keep it off)</span></span></label>
     <div class="small mute" id="rNote"></div>
     <div class="small mute" style="margin-top:6px">Relay log <span class="pill">↑ Newest first</span></div>
     <div class="scroll" style="max-height:200px;margin-top:6px"><div id="rLog" class="logbox"><span class="mute">Nothing yet. The relay's own log appears here once it starts.</span></div><div class="small mute" style="text-align:center">· oldest ·</div></div>
@@ -1927,7 +1927,10 @@ function renderRelay(){
     if(!rFilled||!$('#relayCard').contains(document.activeElement)){
       (document.querySelector(`input[name=rmode][value=${s.mode}]`)||{}).checked=true;$('#rNick').value=s.nickname;$('#rBw').value=s.bandwidth_mb;
       $('#rPort').value=s.or_port;$('#rPrivate').checked=!!s.private;{const bl=R.bridge_line;$('#rBridgeLineRow').style.display=bl?'':'none';$('#rBridgeLine').value=bl||''}$('#rTorrc').value=R.torrc;rEstimate()}
-    $('#rAuto').checked=s.autostart;rFilled=true}
+    $('#rAuto').disabled=!!R.startup_blocked;
+    $('#rAuto').checked=!R.startup_blocked&&s.autostart;
+    if(R.startup_blocked)$('#rAutoHint').textContent='Automatic starts are off. Remove LEGALPRIVACY_RELAY_AUTOSTART to use the saved setting.';
+    rFilled=true}
   const pill=$('#rPill');
   const label={stopped:'Stopped',starting:'Starting…',running:st.reachable?'Running, reachable':'Running',error:'Error'}[st.state]||st.state;
   pill.textContent=label;pill.className='pill '+({running:'ok',starting:'warn',error:'bad'}[st.state]||'');

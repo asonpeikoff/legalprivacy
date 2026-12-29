@@ -24,6 +24,10 @@ Open the printed link (`http://127.0.0.1:8765/?t=…`) on the same machine.
   if you use it.
 - **Chromium's own sandbox is off** inside the container (`LEGALPRIVACY_NO_SANDBOX=1`): the container
   is the sandbox. It runs as an unprivileged user.
+- **Public relay.** To prevent automatic starts, uncomment `LEGALPRIVACY_RELAY_AUTOSTART: "0"`
+  under `environment` before you run `docker compose up -d`. This works with a new or existing
+  settings volume. It does not block a manual start or turn off Tor browsing. Remove the variable
+  and run the same command to use the saved preference again.
 - **Memory.** Chromium needs `shm_size: 1gb` (set in the compose file) and about 500 MB of RAM.
 
 ## Raspberry Pi
