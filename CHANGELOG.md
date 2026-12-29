@@ -22,6 +22,9 @@
   how to check reachability and how to stop the relay. Both help pages now describe the current default.
 - **Keep the relay from starting automatically in Docker.** Set `LEGALPRIVACY_RELAY_AUTOSTART=0`
   before the first launch or with an existing volume. This does not change saved settings or manual starts.
+- **Keep the relay speed limit when restarting from either dashboard.** The speed field now accepts
+  rates such as `25 Mbps`, `3 MB/s`, `2 MiB/s` and Tor's `5Mbit`. Check the speed and monthly estimate
+  before starting. An invalid rate no longer turns into a different limit.
 
 ## v2.29.0
 

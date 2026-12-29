@@ -611,7 +611,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="row"><label class="opt t" style="flex:1;min-width:210px"><input type="radio" name="rmode" value="middle"> <b>Middle relay</b> <span class="mute">— listed publicly; carries traffic between other relays</span></label>
       <label class="opt t" style="flex:1;min-width:210px"><input type="radio" name="rmode" value="bridge"> <b>Bridge</b> <span class="mute">— not listed publicly; helps people whose network blocks Tor</span></label></div>
     <div class="row">Nickname <details class="why"><summary>ⓘ</summary><div>The name your relay goes by in Tor's public relay list (1 to 19 letters or digits). It is not tied to you. It starts as &ldquo;legalPrivacy&rdquo; plus four random characters so it cannot clash with another relay; change it if you like.</div></details> <input type="text" id="rNick" size="14" maxlength="19" title="1 to 19 letters or digits">
-      Speed limit <details class="why"><summary>ⓘ</summary><div>The most traffic your relay may carry for other people each second, in each direction. 1 MByte per second is about 8 megabits per second. Start low; you can raise it later. Tor needs at least about 0.08 MBytes per second.</div></details> <input type="number" id="rBw" min="0.1" max="1000" step="0.1" style="width:90px"> MBytes per second &nbsp;&middot;&nbsp;
+      Speed limit <details class="why"><summary>ⓘ</summary><div>Limit each direction. Use Mbps for megabits, MB/s for megabytes or MiB/s for binary megabytes. Tor reads both mb and MB as binary megabytes. A number alone means bytes per second.</div></details> <input type="text" id="rBw" placeholder="25 Mbps" style="width:130px"> e.g. 25 Mbps &nbsp;&middot;&nbsp;
       Port (ORPort) <details class="why"><summary>ⓘ</summary><div>The port other Tor relays and Tor programs connect to on this computer (OR stands for onion router). 9001 is the usual choice. For a public relay it must be reachable from the internet, so forward it on your router and allow it in your firewall.</div></details> <input type="number" id="rPort" min="1024" max="65535" style="width:90px"></div>
     <div class="small mute" id="rEst"></div>
     <label class="chk"><input type="checkbox" id="rPrivate"><span><b>Private bridge (only for me)</b> <span class="mute">— for a bridge on a server you own. It is not handed out to anyone else. Once it is running and reachable, copy the line below into <b>Bridges</b> on the computer that should use it, replacing {YOUR-SERVER-IP} with the server's address, and choose "My own bridges".</span></span></label>
@@ -1910,27 +1910,35 @@ $$('#relayCard input').forEach(x=>x.oninput=null);
 let R=null,rFilled=false,rBusy=false,rPrevT=null;
 const rCk=()=>$$('#rCheck [data-ck]');
 function rBody(){const ck={};rCk().forEach(x=>ck[x.dataset.ck]=x.checked);
-  return {mode:(document.querySelector('input[name=rmode]:checked')||{}).value||'middle',nickname:$('#rNick').value,bandwidth_mb:parseFloat($('#rBw').value),
+  return {mode:(document.querySelector('input[name=rmode]:checked')||{}).value||'middle',nickname:$('#rNick').value,bandwidth_rate:$('#rBw').value,
     or_port:parseInt($('#rPort').value,10),private:$('#rPrivate').checked,checklist:ck}}
-function rEstimate(){const mb=parseFloat($('#rBw').value);
-  $('#rEst').textContent=mb>0?`At full speed that is up to about ${Math.round(mb*86400*30/1000).toLocaleString()} GB a month each way (${Math.round(mb*86400*30/500).toLocaleString()} GB in total). A relay usually uses much less. Tor needs at least about 0.08 MBytes per second.`:''}
+let rEdit=0,rError='',rDirty=false;
 function rGate(){
   const st=R?R.status.state:'stopped',up=st==='starting'||st==='running',b=rBody(),all=rCk().every(x=>x.checked);
-  let why='';
-  if(R&&!R.tor_found)why='Tor is not installed yet. Press Start Tor above once (it installs the official bundle), then come back.';
-  else if(!all)why='Tick every item on the checklist to start the relay.';
+  let why=rError;
+  if(!why&&R&&!R.tor_found)why='Tor is not installed yet. Press Start Tor above once (it installs the official bundle), then come back.';
+  else if(!why&&!all)why='Tick every item on the checklist to start the relay.';
   $('#rStart').disabled=!!why||rBusy;$('#rStop').disabled=!up;
   $('#rStartTx').textContent=up?'Restart with these settings':'Start relay';
   $('#rMsg').textContent=up&&!why?'Running now. Change anything above, then press Restart to apply it.':why}
-function rPreview(){clearTimeout(rPrevT);rPrevT=setTimeout(async()=>{
-  try{const r=await api('/api/relay/preview',rBody());if(r.error){$('#rTorrc').value='';$('#rMsg').textContent=r.error}else $('#rTorrc').value=r.torrc;rGate()}catch(e){}},350)}
-$$('#relayCard input').forEach(x=>{if(x.id==='rAuto')return;const h=()=>{rEstimate();rGate();rPreview()};x.addEventListener('input',h);x.addEventListener('change',h)});
+function rPreview(){
+  const edit=++rEdit;
+  rDirty=true;rError='Checking settings…';$('#rEst').textContent='';$('#rTorrc').value='';rGate();
+  clearTimeout(rPrevT);rPrevT=setTimeout(async()=>{
+    try{
+      const r=await api('/api/relay/preview',rBody());
+      if(edit!==rEdit)return;
+      rError=r.error||'';$('#rTorrc').value=r.torrc;$('#rEst').textContent=r.estimate_text||'';
+    }catch(e){if(edit!==rEdit)return;rError='Could not check settings. Edit a field to retry.'}
+    rGate();
+  },350)}
+$$('#relayCard input').forEach(x=>{if(x.id==='rAuto')return;x.addEventListener('input',rPreview);x.addEventListener('change',rPreview)});
 function renderRelay(){
   if(!R)return;const st=R.status,s=R.settings,up=st.state==='starting'||st.state==='running';
   if(!rFilled||up){
-    if(!rFilled||!$('#relayCard').contains(document.activeElement)){
-      (document.querySelector(`input[name=rmode][value=${s.mode}]`)||{}).checked=true;$('#rNick').value=s.nickname;$('#rBw').value=s.bandwidth_mb;
-      $('#rPort').value=s.or_port;$('#rPrivate').checked=!!s.private;{const bl=R.bridge_line;$('#rBridgeLineRow').style.display=bl?'':'none';$('#rBridgeLine').value=bl||''}$('#rTorrc').value=R.torrc;rEstimate()}
+    if(!rDirty&&(!rFilled||!$('#relayCard').contains(document.activeElement))){
+      (document.querySelector(`input[name=rmode][value=${s.mode}]`)||{}).checked=true;$('#rNick').value=s.nickname;$('#rBw').value=s.bandwidth_rate;
+      $('#rPort').value=s.or_port;$('#rPrivate').checked=!!s.private;{const bl=R.bridge_line;$('#rBridgeLineRow').style.display=bl?'':'none';$('#rBridgeLine').value=bl||''}$('#rTorrc').value=R.torrc;$('#rEst').textContent=R.estimate_text}
     $('#rAuto').disabled=!!R.startup_blocked;
     $('#rAuto').checked=!R.startup_blocked&&s.autostart;
     if(R.startup_blocked)$('#rAutoHint').textContent='Automatic starts are off. Remove LEGALPRIVACY_RELAY_AUTOSTART to use the saved setting.';
@@ -1995,9 +2003,9 @@ $('#tbShare').onchange=async()=>{try{await api('/api/config',{transports:{tor:{s
 $('#tbCheck').onclick=async()=>{try{await api('/api/torbrowser/check',{})}catch(e){}tbRefresh()};
 $$('#nav button').forEach(b=>{if(b.dataset.t==='tor')b.addEventListener('click',()=>tbRefresh())});
 $('#rBridgeCopy').onclick=()=>{const e=$('#rBridgeLine');e.select();try{navigator.clipboard.writeText(e.value)}catch(x){document.execCommand('copy')}toast('Copied')};
-$('#rStart').onclick=async()=>{rBusy=true;rGate();
+$('#rStart').onclick=async()=>{const body=rBody(),edit=rEdit;rBusy=true;rGate();
   try{if(R&&(R.status.state==='starting'||R.status.state==='running'))await api('/api/relay/stop',{});
-    R=await api('/api/relay/start',rBody());toast('Relay starting…');renderRelay()}catch(e){toast(e.message,1);$('#rMsg').textContent=e.message}
+    R=await api('/api/relay/start',body);if(edit===rEdit)rDirty=false;toast('Relay starting…');renderRelay()}catch(e){toast(e.message,1);$('#rMsg').textContent=e.message}
   finally{rBusy=false;rGate()}};
 $('#rStop').onclick=async()=>{try{R=await api('/api/relay/stop',{});renderRelay();toast('Relay stopped')}catch(e){toast(e.message,1)}};
 $('#rAuto').onchange=async()=>{try{await api('/api/config',{contribute:{relay:{autostart:$('#rAuto').checked}}});

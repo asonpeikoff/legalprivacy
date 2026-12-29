@@ -251,6 +251,34 @@ def test_injection_through_the_controller(ctl):
     assert ctl.relay_state()["status"]["state"] == "stopped"
 
 
+@pytest.mark.parametrize("rate", ["5Mbit", "500KBytes", "25 Mbps", "1.23456789 MiB/s", "1 GB"])
+def test_restart_with_no_new_speed_keeps_the_preview_and_the_saved_limit(ctl, home, rate):
+    ctl.apply_config({"contribute": {"relay": {"bandwidth_rate": rate}}})
+    state = ctl.relay_state()
+    assert state["settings"]["bandwidth_rate"] == rate
+    preview = ctl.relay_preview({"bandwidth_rate": rate})
+    assert preview["estimate_text"] == state["estimate_text"]
+    assert preview["torrc"] == state["torrc"]
+    ctl.relay_start({"checklist": ALL_TICKED, "or_port": free_port()})
+    assert ctl.profile.relay.bandwidth_rate == rate
+    actual = (home / "relay" / "torrc").read_text()
+    for line in preview["torrc"].splitlines():
+        if line.startswith("RelayBandwidth"):
+            assert line in actual.splitlines()
+
+
+def test_bad_saved_rate_neither_resets_other_settings_nor_starts_a_relay(home):
+    from legalprivacy.controller import Controller
+
+    path = home / "config.yaml"
+    source = "profile: {name: mine, contribute: {relay: {bandwidth_rate: 2oops, autostart: true}}}"
+    path.write_text(source, encoding="utf-8")
+    ctl = Controller(str(path))
+    assert ctl.profile.name == "mine" and not ctl.profile.relay.autostart
+    assert next(home.glob("config.unreadable-*.yaml")).read_text() == source
+    assert any("Invalid relay speed" in entry["message"] for entry in ctl.log.since(min_level="warn"))
+
+
 def test_bandwidth_bounds(ctl):
     for bad in (0, -1, 5000):
         with pytest.raises(ConfigError):
@@ -259,7 +287,9 @@ def test_bandwidth_bounds(ctl):
 
 def test_state_has_estimate_and_torrc_preview(ctl):
     st = ctl.relay_state()
-    assert st["estimate"]["max_gb_per_direction"] == pytest.approx(1 * 86400 * 30 / 1000, abs=0.1)
+    assert st["settings"]["bandwidth_rate"] == "5Mbit"
+    assert st["settings"]["bandwidth_mb"] == 5 / 8
+    assert st["estimate"]["max_gb_per_direction"] == pytest.approx(655360 * 86400 * 30 / 1e9, abs=0.1)
     assert "ExitPolicy reject *:*" in st["torrc"] and "ExitRelay 0" in st["torrc"]
     assert "ORPort 127.0.0.1:" not in st["torrc"]                # public by default, not practice mode
     assert st["settings"]["autostart"] is True
