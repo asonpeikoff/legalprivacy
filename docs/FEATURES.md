@@ -324,6 +324,8 @@ entries from the copy. Select the themes you want before you turn rotation back 
 
 - The app runs its own private Tor (installs the official bundle by itself), with **obfs4 bridges** by default and an
   automatic fallback to bridges. Bridges switched on automatically last for that run; your saved choice never changes.
+- **Country exclusions**: Docker includes Tor's IPv4 and IPv6 country databases. With Debian's Tor package,
+  the app uses `/usr/share/tor` for these files. The Tor bundle uses its own files.
 - **Dead bridges are dropped and replaced.** Where bridges come from: the built-in ones ship in the official Tor bundle
   (kept current by its daily update); "Get bridges that work here" asks bridges.torproject.org. Every bridge the
   service offers is **tested before it is saved** (obfs4 and plain bridges must accept a connection; a webtunnel

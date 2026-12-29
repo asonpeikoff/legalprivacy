@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Include Tor's country databases in Docker.** The image now installs both address lists, so Tor can
+  check country exclusions and the app can filter IPv4 bridges before it starts Tor.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes

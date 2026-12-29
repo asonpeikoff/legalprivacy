@@ -680,8 +680,16 @@ class TorManager:
         return {k: list(v) for k, v in (self.pt_config().get("bridges") or {}).items()}
 
     def _bundle_data(self) -> Path:
-        binary = self.binary or find_tor_binary() or ""
-        return Path(binary).resolve().parent.parent / "data" if binary else Path("/nonexistent")
+        """Use the Tor bundle's data directory or the system package's share/tor (Debian, including Docker)."""
+        binary = self.binary or find_tor_binary()
+        if not binary:
+            return Path("/nonexistent")
+        prefix = Path(binary).resolve().parent.parent
+        bundle = prefix / "data"
+        system = prefix / "share" / "tor"
+        if not (bundle / "geoip").is_file() and (system / "geoip").is_file():
+            return system
+        return bundle
 
     def avoid_list(self) -> tuple[list[str], set[str], list, set[str]]:
         """(ExcludeNodes entries, avoided countries, avoided address ranges, avoided fingerprints). Never loosened by the app."""

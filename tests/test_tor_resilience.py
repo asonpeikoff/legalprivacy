@@ -91,6 +91,28 @@ def test_relays_with_no_known_country_are_excluded_one_by_one(bundle, monkeypatc
     assert "$" + "D" * 40 in tm._write_torrc(bundle / "data").read_text().split("ExcludeNodes ", 1)[1].splitlines()[0]
 
 
+def test_system_tor_uses_both_country_files_and_filters_bridges_before_launch(bundle):
+    tm = _tm(bundle, bridge_mode="custom", bridges=[OBFS_US, OBFS_DE])
+    prefix = bundle / "usr"
+    (prefix / "bin").mkdir(parents=True)
+    tm.binary = str(prefix / "bin" / "tor")
+    data = prefix / "share" / "tor"
+    data.mkdir(parents=True)
+    (data / "geoip").write_bytes(_geo(bundle).read_bytes())
+    (data / "geoip6").write_text("# IPv6 test data\n")
+    text = tm._write_torrc(bundle / "data").read_text()
+    assert f'GeoIPFile "{data.resolve().as_posix()}/geoip"' in text
+    assert f'GeoIPv6File "{data.resolve().as_posix()}/geoip6"' in text
+    assert "Bridge " + OBFS_DE in text and US_IP not in text
+
+
+def test_bundle_keeps_its_own_country_files_when_both_layouts_exist(bundle):
+    system = bundle / "bundle" / "share" / "tor"
+    system.mkdir(parents=True)
+    (system / "geoip").write_text("# not the bundle\n")
+    assert _tm(bundle)._bundle_data() == _geo(bundle).resolve().parent
+
+
 def test_only_usable_obfs4_bridges_go_into_the_torrc(bundle):
     tm = _tm(bundle, bridge_mode="obfs4")
     text = tm._write_torrc(bundle / "data").read_text()
