@@ -4,7 +4,8 @@
 FROM python:3.12-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends chromium fonts-liberation ca-certificates tor \
+ && apt-get install -y --no-install-recommends chromium fonts-liberation ca-certificates tor tor-geoipdb \
+ && test -s /usr/share/tor/geoip && test -s /usr/share/tor/geoip6 \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

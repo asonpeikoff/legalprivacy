@@ -4,6 +4,8 @@
 
 - **Show the relay's port test result when Tor includes the address.** The dashboard could keep waiting
   after Tor confirmed that other relays could reach the port.
+- **Include Tor's country databases in Docker.** The image now installs both address lists, so Tor can
+  check country exclusions and the app can filter IPv4 bridges before it starts Tor.
 
 ## v2.29.0
 

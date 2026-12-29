@@ -1,7 +1,8 @@
 # Running legalPrivacy in Docker (home server, NAS, Raspberry Pi)
 
 The image includes Chromium (real-browser noise) and Tor (optional .onion noise).
-Settings live in a Docker volume, so they survive updates.
+It also includes Tor's IPv4 and IPv6 country databases for country exclusions.
+Rebuild the image to update these files. Settings live in a Docker volume, so they survive updates.
 
 ```sh
 docker compose up -d                      # build and start
