@@ -47,6 +47,17 @@ def test_upgrading_keeps_rotating_interests_and_only_the_selected_themes(tmp_pat
     assert rotation.allowed == themes
 
 
+def test_an_update_reset_cannot_turn_the_relay_back_on(tmp_path, monkeypatch):
+    path = _old_install(tmp_path, monkeypatch)
+    saved = yaml.safe_load(path.read_text())
+    saved["profile"]["contribute"]["relay"].update(enabled=False, autostart=False, acknowledged=False)
+    path.write_text(yaml.safe_dump(saved))
+    c = Controller(str(path))
+    assert c.resolve_upgrade(False)["ok"]
+    relay = Controller(str(path)).profile.relay
+    assert not relay.enabled and not relay.autostart and not relay.acknowledged
+
+
 def test_a_fresh_install_asks_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
     c = Controller(str(tmp_path / "config.yaml"))

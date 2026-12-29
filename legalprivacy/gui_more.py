@@ -897,11 +897,10 @@ class HelpTab(Tab):
                                      "you must confirm the machine's host key fingerprint; a changed key is refused. Passwords are "
                                      "kept in memory only."),
                 ("Contribute to Tor.", "“legalprivacy relay gen” writes a middle-relay or bridge configuration; it never runs "
-                                       "an exit. The Tor tab has two optional cards, both off by default: Tor DNS (Tor answers "
-                                       "A, AAAA and PTR lookups on a local port; exit relays resolve the names, so it is slower "
-                                       "and is a deliberate, narrow use of exits for DNS only) and Contribute to Tor: run a "
-                                       "relay (a middle relay or bridge as a separate Tor program; start with Practice mode, "
-                                       "which publishes nothing). A relay is not an exit and does not provide DNS."),
+                                       "an exit. On the Tor tab, Tor DNS is off by default. It uses exit relays to answer "
+                                       "A, AAAA and PTR lookups on a local port. The public middle relay starts with the app "
+                                       "by default. A disabled relay stays off. To enable it, complete the checklist and "
+                                       "start it. A relay is not an exit and does not provide DNS."),
                 ("Antivirus.", "The Antivirus tab manages the ClamAV you installed yourself, offline-first. Only "
                                           "freshclam, the signature updater, ever contacts the internet, and only when you press "
                                           "Update and confirm. Scans use clamscan with this app's own signature folder, with "

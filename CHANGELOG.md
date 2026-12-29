@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A disabled Tor relay stays off when the app opens.** The app now checks the relay's enabled setting
+  as well as the startup preference and checklist. An update reset keeps these choices. If the app
+  cannot launch the relay, it does not enable it for the next start.
+
 ## v2.29.0
 
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes

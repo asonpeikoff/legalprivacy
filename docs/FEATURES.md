@@ -341,6 +341,9 @@ entries from the copy. Select the themes you want before you turn rotation back 
 - **Use a real Tor browser** (off): onion visits run in the real Tor Browser through the app's Tor (scrolling and
   reading like a person; opens a window). Off: onion pages are fetched over Tor with Tor Browser's headers.
 - **Relay** (on): a public middle relay that starts with the app; never an exit.
+  Set `contribute.relay.enabled` to `false` to prevent startup even if `autostart` is on.
+  To enable it again, complete the checklist and start the relay. This keeps your separate startup preference.
+  A reset after an update keeps the relay's enabled setting, startup preference and checklist decision.
 - **Onion list**: 58 built-in sites (`onion.BUILTIN_ONION_SEEDS`) plus your own; the walk never follows links to
   sites that are not on the list.
 - **Test Tor is onion-only; the exit check is opt-in.** "Test Tor" loads an onion site through Tor — that alone
