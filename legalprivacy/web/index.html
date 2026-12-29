@@ -772,7 +772,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="row">📦 Package installs <select id="ePkg"><option value="auto">Automatic: on for Renaissance Man, Data scientist and Developer (recommended, default)</option><option value="on">On</option><option value="off">Off</option></select></div>
     <div class="small mute">Real <code>pip install</code>, <code>pip download</code> and <code>pip uninstall</code> of popular packages (and <code>npm</code>, if you have it), the way someone who codes talks to PyPI and npm. Everything happens in legalPrivacy's own separate environment, never in yours: only ready-built packages, nothing is ever run, and what's installed is removed again. The environment is wiped and rebuilt daily.</div>
     <div style="margin-top:10px"><b>Interests</b> <span class="small mute">— a person has a few steady interests, not random everything. Only used when Persona is “Nobody in particular”: a persona already sets its own themes, and Allowed themes don't change it. “My own corners” are sites and searches from your own life (your sites and repos, Royal Road, PBS NewsHour, Udemy and the like).</span></div>
-    <label class="chk"><input type="checkbox" id="iOn"><span><b>Follow a few themes at a time</b> <span class="mute">(off by default) — a share of visits and searches stays on the active themes, which change every so often</span></span></label>
+    <label class="chk"><input type="checkbox" id="iOn"><span><b>Follow a few themes at a time</b> <span class="mute">(off by default) — a share of visits and searches stays on the active themes. The next selection is in local time. Themes can repeat.</span></span></label>
     <div class="row">Themes at once <select id="iN"></select> · change every <input type="number" id="iDays" min="1" max="365" style="width:70px"> days <span class="small mute">(3 themes, every 10 days recommended)</span></div>
     <div class="row">Share that follows the themes <input type="range" id="iShare" min="0" max="100" step="10" style="flex:1;max-width:220px"> <b class="small" id="iShareP"></b> <span class="small mute">(30% recommended)</span></div>
     <div class="small" id="iThemes"></div>
@@ -2155,7 +2155,8 @@ function fillSettings(force){
     const allowed=(ex.interest_list&&ex.interest_list.length)?ex.interest_list:d.themes;
     $('#iN').innerHTML=d.themes.map((_,i)=>`<option value="${i+1}">${i+1}</option>`).join('');$('#iN').value=ex.interest_active||3;
     $('#iThemes').innerHTML='Allowed themes: '+d.themes.map(t=>`<label style="margin-right:10px;white-space:nowrap"><input type="checkbox" data-th="${esc(t)}" ${allowed.includes(t)?'checked':''}> ${esc(t)}</label>`).join('');
-    $('#iNow').textContent=d.active.length&&!d.persona?('Active right now: '+d.active.join(', ')):'';
+    const next=d.next_rotation?' · Next selection: '+new Date(d.next_rotation*1000).toLocaleString():'';
+    $('#iNow').textContent=d.active.length&&!d.persona?('Active right now: '+d.active.join(', ')+next):'';
     $('#pers').innerHTML='<option value="">Nobody in particular (neutral)</option>'+Object.keys(d.personas).map(n=>`<option value="${esc(n)}">${esc(n)}${n==='Default'?' (an ordinary person)':n===d.default?' (used now unless you choose)':''}</option>`).join('');
     $('#pers').value=ex.persona??d.default;$('#pers').dataset.ready='1';
     const mixTxt=()=>{const m=d.personas[$('#pers').value];$('#persMix').textContent=m?('Mostly: '+Object.entries(m).map(([k,v])=>`${k} ${Math.round(v*100)}%`).join(' · ')+'. A persona takes the place of rotating Interests.'):''};

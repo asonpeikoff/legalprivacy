@@ -10,6 +10,8 @@
   synchronous visit directly instead of creating a task that cannot run.
 - **Check a profile offline before starting the app.** Run `legalprivacy check-config --profile config.yaml`
   to find YAML and profile errors without starting services, contacting sites or rewriting the file.
+- **See when the app will pick interests again.** Both Settings screens show the next selection
+  in local time when the active set can change. A theme can be picked again.
 
 ## v2.29.0
 

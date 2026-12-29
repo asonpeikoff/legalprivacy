@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ipaddress
 import tkinter as tk
+from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
@@ -475,7 +476,7 @@ class SettingsTab(Tab):
                "ready-built packages, nothing is ever run, and what is installed is removed again.")
         c.heading("Interests", "a person has a few steady interests, not random everything")
         self.f_check(c, "interests", "Follow a few themes at a time", "Off by default. A share of visits and searches stays on "
-                                                                      "the active themes, which change every so often.")
+                                                                      "the active themes. The next selection is in local time. Themes can repeat.")
         r = c.row()
         c.lbl(r, "Themes at once").pack(side="left")
         theme_count = len(self.app.ctl.profile.extras.interest_themes)
@@ -890,7 +891,13 @@ class SettingsTab(Tab):
             var.trace_add("write", self._var_changed)
             self.theme_vars[t] = var
             ttk.Checkbutton(self.theme_frame, text=t, variable=var, style="Card.TCheckbutton").grid(row=1 + i // 4, column=i % 4, sticky="w", padx=(0, 14))
-        self.interest_now.configure(text=("Active right now: " + ", ".join(d["active"])) if d.get("active") and not d.get("persona") else "")
+        text = ""
+        if d.get("active") and not d.get("persona"):
+            text = "Active right now: " + ", ".join(d["active"])
+            if d.get("next_rotation"):
+                when = datetime.fromtimestamp(d["next_rotation"]).astimezone()
+                text += f" · Next selection: {when:%Y-%m-%d %H:%M %Z}"
+        self.interest_now.configure(text=text)
         self.household_now.configure(text=("Your household right now: " + " · ".join(d["household"])) if d.get("household") else "")
 
     def _got_ua(self, d: dict) -> None:
