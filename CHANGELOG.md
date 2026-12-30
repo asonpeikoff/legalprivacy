@@ -25,6 +25,8 @@
 - **Keep the relay speed limit when restarting from either dashboard.** The speed field now accepts
   rates such as `25 Mbps`, `3 MB/s`, `2 MiB/s` and Tor's `5Mbit`. Check the speed and monthly estimate
   before starting. An invalid rate no longer turns into a different limit.
+- **Use custom search phrases before a site visit.** The app can now search for a phrase from an active
+  custom theme before it visits a site in that theme. Previously, only built-in themes worked for these searches.
 
 ## v2.29.0
 

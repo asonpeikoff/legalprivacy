@@ -292,6 +292,10 @@ at a time**. A fixed persona takes priority over rotating interests. Both dashbo
 custom ones. By default the app picks up to three allowed themes every 10 days and uses them for a 30% share of
 visits and searches. A theme can be picked again. Remove a name from `interest_list` if you delete its definition.
 
+When a visit starts with a search, the app can use a phrase from an active custom theme that lists the site.
+For example, it can search for “spring bird migration” before opening `ebird.org`. The site name must match
+exactly, with or without `www.`. If you set the interest share to zero, these searches do not use custom phrases.
+
 At startup, the dashboard skips a theme with an invalid site or search phrase. It also skips unknown names
 in `interest_list`. The other themes and settings still load. If no selected names remain, rotation stops
 instead of allowing all themes. Check the app log for the error and the path to the original settings

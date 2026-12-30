@@ -38,6 +38,56 @@ def test_custom_theme_survives_partial_settings_and_steers_visits_and_searches(t
     assert "Bird watching" not in ctl.interests_state()["active"]
 
 
+def test_a_custom_site_can_start_with_its_own_search_and_follow_the_result(monkeypatch):
+    from legalprivacy import engines
+    from legalprivacy.rate import RatePlanner
+    from legalprivacy.scheduler import Runner, build_lanes
+    from legalprivacy.transports import HitResult, Target
+
+    monkeypatch.setattr(engines, "_ENGINE_HITS", {})
+    monkeypatch.setattr(engines, "_ENGINE_COOLDOWN", {})
+    ctl = Controller.__new__(Controller)
+    ctl.feeds = None
+    ctl.profile = p = apply_overrides(Profile(name="birds"), {"extras": {
+        "persona": "", "interests": True, "interest_share": 1, "interest_list": ["Bird watching"],
+        "custom_interests": {"Bird watching": {"sites": ["ebird.org"], "queries": ["birds & migration"]}},
+        "custom_search_engines": {"Find": "https://find.example.org/?q={query}"}, "search_engines": {"Find": 1},
+    }})
+    runner = Runner(p, build_lanes(p, ["w"]), ["w"], domains=ctl._domain_pool(random),
+                    rate=RatePlanner(random.Random(1), p.rate))
+    lane = next(lane for lane in runner.lanes if "crawl" in lane.engines and "search" in lane.engines)
+    monkeypatch.setattr(runner.rng, "random", lambda: 0.0)  # Draw from the domain pool and take the search path.
+    search = runner._make_target(lane, "crawl", None)
+    assert search.role == "search" and search.url == "https://find.example.org/?q=birds+%26+migration"
+    assert lane.pending_visit.host.removeprefix("www.") == "ebird.org"
+    page = '<a href="https://ebird.org/explore">Explore bird sightings</a>'
+    runner._settle(lane, "search", search, HitResult(200, page))
+    assert lane.follow_next.url == "https://ebird.org/explore" and lane.follow_next.referer == search.url
+
+    # The same host can come from a seed or My List even when custom themes are not in use.
+    visit = Target(url="https://ebird.org/")
+    for changes in ({"interest_share": 0}, {"interest_share": 1, "persona": "Default"},
+                    {"persona": "", "interests": False}):
+        apply_overrides(p, {"extras": changes})
+        runner.domains = ctl._domain_pool(random)
+        assert runner._search_led(lane, visit) is None
+
+
+def test_only_active_custom_themes_supply_phrases_for_matching_sites():
+    from legalprivacy.interests import Interests, query_for_site
+
+    rng = random.Random(2)
+    custom = {"Birds": {"sites": ["ebird.org"], "queries": ["spring migration"]},
+              "Optics": {"sites": ["www.ebird.org"], "queries": ["small binoculars"]}}
+    interests = Interests(rng, list(custom), active=1, clock=lambda: 0, custom=custom)
+    active = interests.active()[0]
+    assert query_for_site(rng, "WWW.EBIRD.ORG/", interests=interests) == custom[active]["queries"][0]
+    assert query_for_site(rng, "ebird.org.example", interests=interests) is None
+    assert query_for_site(rng, "ebird.org") is None  # Another profile has no such definition.
+    books = Interests(rng, ["Books"], custom=custom)
+    assert query_for_site(rng, "ebird.org", interests=books) is None
+
+
 def test_resetting_settings_keeps_definitions_but_resets_theme_choices(tmp_path, monkeypatch):
     monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
     path = str(tmp_path / "config.yaml")
