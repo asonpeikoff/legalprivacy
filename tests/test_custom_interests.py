@@ -85,6 +85,30 @@ def test_invalid_custom_themes_report_the_setting(custom):
         apply_overrides(Profile(name="test"), {"extras": {"custom_interests": custom}})
 
 
+def test_duplicate_interests_warn_once_per_name_and_keep_the_first_occurrence(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    path = tmp_path / "config.yaml"
+    extras = {"persona": "", "interests": True, "interest_active": 4,
+              "custom_interests": {"Birds": {"sites": ["ebird.org"], "queries": ["bird migration"]}},
+              "interest_list": ["Cooking", "Birds", "Cooking", "Books", "Birds", "Birds", "Gaming"]}
+    path.write_text(yaml.safe_dump({"profile": {"extras": extras}}), encoding="utf-8")
+    ctl = Controller(str(path))
+    expected = ["Cooking", "Birds", "Books", "Gaming"]
+    assert ctl.profile.extras.interest_list == expected
+    assert sorted(ctl._interests().active()) == sorted(expected)
+    assert ctl.interests_state()["next_rotation"] is None
+    messages = [e["message"] for e in ctl.log.since(min_level="warn") if "interest_list" in e["message"]]
+    assert len(messages) == 2
+    assert all(any(name in msg for msg in messages) for name in ("Birds", "Cooking"))
+    assert not list(tmp_path.glob("config.unreadable-*.yaml"))
+
+    ctl.apply_config({"extras": {"interest_list": ["Books", "Cooking", "Books"]}})
+    assert load_profile(str(path)).extras.interest_list == ["Books", "Cooking"]
+    assert any("Books" in e["message"] and "interest_list" in e["message"] for e in ctl.log.since(min_level="warn"))
+    with pytest.raises(ConfigError, match="unknown theme"):
+        ctl.apply_config({"extras": {"interest_list": ["Books", "Books", "Deleted"]}})
+
+
 def test_startup_keeps_good_themes_and_other_settings_and_backs_up_bad_entries(tmp_path, monkeypatch):
     monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
     path = tmp_path / "config.yaml"

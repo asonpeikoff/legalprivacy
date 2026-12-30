@@ -72,6 +72,16 @@ def test_check_config_reports_errors_instead_of_recovering(tmp_path, source, mes
     assert list(tmp_path.iterdir()) == [path] and path.read_bytes() == source.encode()
 
 
+def test_check_config_warns_about_a_repeated_theme_without_rewriting_the_file(tmp_path):
+    path = tmp_path / "config.yaml"
+    source = "extras: {interest_list: [Books, Gaming, Books, Books]}"
+    path.write_text(source, encoding="utf-8")
+    code, out, err = _run(["check-config", "--profile", str(path)])
+    assert code == 0 and "passed" in out
+    assert "warning" in err and "interest_list" in err and err.count("Books") == 1
+    assert path.read_text(encoding="utf-8") == source
+
+
 def test_check_config_needs_an_existing_file(tmp_path):
     assert _run(["check-config"])[0] == 2
     assert _run(["check-config", "--profile", str(tmp_path / "missing.yaml")])[0] == 2

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Count each selected interest once.** The app and `check-config` warn about repeated names. A duplicate
+  no longer takes an extra slot in the rotation or makes a theme more likely to appear.
+
 ## v2.29.0
 
 - **A checkbox for adult sites.** Off by default, for adults only (Settings, Extras, "Adult"). With it on, the noise spends

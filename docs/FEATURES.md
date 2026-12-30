@@ -195,7 +195,9 @@ visits (section 3b) are part of the same extension.
 - **Rotating interests** work when interests are on and the persona is blank. A fixed persona takes priority.
   When more themes are allowed than active, Settings shows the next selection in the viewer's local time.
   The schedule uses fixed intervals, not the time you saved the settings. A theme can be picked again.
-  An empty `interest_list` allows all themes. If you keep your settings on update, the app keeps your list unchanged.
+  An empty `interest_list` allows all themes. If a name occurs more than once, only the first entry counts.
+  The app log and `check-config` show one warning per repeated name. A repeat does not give a theme more weight.
+  If you keep your settings on update, the app keeps your selected themes.
 - **Themes** (`interests.CATEGORIES`) are the kinds of browsing personas and interests draw from. Besides data
   science, Objectivism, news, shopping, travel and the others, there are **Cryptocurrency** (coin price trackers, block
   explorers such as mempool.space and Etherscan, exchanges' public price pages, crypto news and forums), **Banking &
