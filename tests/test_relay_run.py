@@ -5,6 +5,7 @@ import stat
 import sys
 import time
 
+import psutil
 import pytest
 
 from legalprivacy.config import ConfigError, Profile, apply_overrides
@@ -199,6 +200,63 @@ def test_a_clean_exit_is_not_called_a_crash_and_the_relay_is_started_again(monke
     while len(started) < 3 and _t.time() < deadline:
         _t.sleep(0.01)
     assert started == ["spec"] * 3                    # started again, but never more than 3 times an hour
+
+
+@pytest.fixture
+def locked_relay(home, monkeypatch):
+    """Use a real lock file, but never inspect or signal a process on the test host."""
+    from unittest.mock import Mock
+
+    from legalprivacy.events import EventLog
+    from legalprivacy.relayrun import RelayManager
+
+    manager = RelayManager(EventLog())
+    data = manager.data_dir()
+    relay = Mock(spec=psutil.Process, pid=900000001)
+    parent = Mock(spec=psutil.Process, pid=900000002)
+    relay.cmdline.return_value = ["tor", "-f", str(data.parent / "torrc")]
+    relay.ppid.return_value = parent.pid
+    parent.cmdline.return_value = ["init"]
+    processes = {relay.pid: relay, parent.pid: parent}
+    monkeypatch.setattr(psutil, "Process", processes.__getitem__)
+    (data / "lock").write_text(f"{relay.pid}\n")
+    return manager, data, relay, parent
+
+
+def test_a_relay_left_over_from_an_earlier_run_is_stopped(locked_relay):
+    manager, data, relay, _ = locked_relay
+    manager._reap_orphan(data)
+    relay.terminate.assert_called_once_with()
+    relay.wait.assert_called_once()
+    relay.kill.assert_not_called()
+
+
+def test_a_relay_owned_by_another_window_is_left_alone(locked_relay):
+    manager, data, relay, parent = locked_relay
+    parent.cmdline.return_value = ["python", "-m", "legalprivacy"]
+    with pytest.raises(RuntimeError, match="Another legalPrivacy window"):
+        manager._reap_orphan(data)
+    relay.terminate.assert_not_called()
+    relay.kill.assert_not_called()
+
+
+def test_an_unrelated_process_named_in_the_lock_is_left_alone(locked_relay):
+    manager, data, relay, _ = locked_relay
+    relay.cmdline.return_value = ["tor", "-f", "elsewhere/torrc"]
+    with pytest.raises(RuntimeError, match="Another program"):
+        manager._reap_orphan(data)
+    relay.terminate.assert_not_called()
+    relay.kill.assert_not_called()
+
+
+@pytest.mark.parametrize("error", [psutil.NoSuchProcess, psutil.AccessDenied])
+def test_a_missing_or_unreadable_lock_owner_is_left_alone(locked_relay, error):
+    manager, data, relay, _ = locked_relay
+    relay.cmdline.side_effect = error(relay.pid)
+    manager._reap_orphan(data)
+    relay.cmdline.assert_called_once_with()
+    relay.terminate.assert_not_called()
+    relay.kill.assert_not_called()
 
 
 def test_no_tor_installed_is_a_plain_error(ctl):
