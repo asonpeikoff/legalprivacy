@@ -55,7 +55,7 @@ own activity is stored after it stops. The noise's traffic history can be saved 
 | A release download (Linux for now) | `chmod +x legalprivacy-launch-linux`, then run it. Windows and macOS downloads are still under development (see below). |
 | The source (Python 3.10+) | Double-click `Start-legalPrivacy.bat` (Windows) or `start-legalprivacy.command` (macOS/Linux). The first run sets up a private environment. |
 | pip | `pip install .` then `legalprivacy-launch` (or `python -m legalprivacy`) |
-| Docker | `docker compose up -d`, then `docker compose logs legalprivacy` for the dashboard link. See [docs/DOCKER.md](docs/DOCKER.md). |
+| Docker | Use the [prebuilt image or build locally](docs/DOCKER.md). Run `docker compose up -d`, then `docker compose logs legalprivacy` for the dashboard link. |
 
 **It browses with your own Firefox.** By default the noise browser is the Firefox installed on your computer, started on a
 private *copy* of your profile: your settings, add-ons and bookmarks, so it looks like your browser. Logins, cookies and the

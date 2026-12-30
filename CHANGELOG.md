@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Run Docker without building the image yourself.** GitHub Actions tests the dashboard on Linux
+  amd64 and arm64 before tagging the release on GitHub Container Registry. The existing local
+  build and settings volume still work.
+
 - **Count each selected interest once.** The app and `check-config` warn about repeated names. A duplicate
   no longer takes an extra slot in the rotation or makes a theme more likely to appear.
 - **Check the dashboard instead of just the Docker port.** Docker now checks for a valid, authenticated
