@@ -141,7 +141,7 @@ def test_top_level_stays_gentle_and_no_engine_exceeds_its_hourly_cap():
     _ENGINE_HITS.clear()
     rng, t0 = random.Random(1), 1_000_000.0
     picks = [pick_search_endpoint(rng, now=t0 + i) for i in range(100)]
-    assert max(picks.count(p) for p in set(picks)) <= MAX_SEARCHES_PER_ENGINE_PER_HOUR
+    assert max(picks.count(p) for p in set(picks) - {None}) <= MAX_SEARCHES_PER_ENGINE_PER_HOUR
     _ENGINE_HITS.clear()
 
 

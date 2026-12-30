@@ -140,7 +140,8 @@ The dashboard listens only on `127.0.0.1` and needs the token in its link. Setti
 | 10 | 70 | ~1050 |
 
 These are averages: in random mode busy hours go well above them. No search engine gets more than
-20 searches an hour from legalPrivacy; above that the searches spread over more engines. Page visits
+20 searches an hour from legalPrivacy; with only Google and DuckDuckGo on (the default), that
+is about 40 an hour in all. Turn on more engines in Settings to fit more. Page visits
 and DNS lookups come on top of searches.
 
 Activity comes in **sittings**: a few requests close together, then a longer gap, the way people

@@ -8,7 +8,7 @@ checked against the source.
 
 | Kind of noise | Engine | Route | Default |
 |---|---|---|---|
-| Web searches on real engines, chosen by the persona (Google-led with Bing, DuckDuckGo, Brave, Ecosia...; Renaissance Man: DuckDuckGo ~70%, Google 12%) | `search` | clearnet | **on** |
+| Web searches on real engines, chosen by the persona (Google, DuckDuckGo and 1% Bing; the others are off until you turn them on) | `search` | clearnet | **on** |
 | Visits to websites, following links like a reader | `crawl` | clearnet | **on** |
 | DNS lookups, with the burst of lookups a page load makes | `dns` | clearnet (own resolvers) | **on** |
 | Package installs (pip, npm), removed again | `packages` | clearnet | **auto** (techy personas) |
@@ -245,10 +245,12 @@ visits (section 3b) are part of the same extension.
   online late, with a flatter day since markets never close), **Job seeker** (job boards, local search, banking;
   daytime), **Gamer** (games, streaming; late evenings) and **Everyday adult** (errands, local search, banking, health
   info, streaming, shopping, news, cooking).
-- **The persona picks the search engines** (`engines.PERSONA_SEARCH`): Renaissance Man is DuckDuckGo-first (about 70%,
-  Google 12%); the other personas are Google-led the way most people are (Google at most 60%, since it shows robot
-  checks soonest), with Bing strong for the Home cook and Sports fan, Ecosia for the Student, Brave and DuckDuckGo for
-  the Developer. Settings -> Search engines still wins; both UIs show the persona's mix as the default.
+- **The persona picks the search engines** (`engines.PERSONA_SEARCH`): only Google, DuckDuckGo and
+  **1% Bing** are on by default. Renaissance Man is DuckDuckGo-first (85%, Google 14%); most others are Google 60%,
+  DuckDuckGo 39% (Google at most 60%, since it shows robot checks soonest); Developer is 55/44 and Crypto 50/49.
+  Brave, Startpage, Ecosia, Mojeek, Qwant and DuckDuckGo Lite are choices at 0%. An engine under 5% also gets a small
+  hourly limit (1 for Bing at 1%), so it never takes over while the main ones rest. With every selected engine at its
+  limit of 20 an hour or cooling down, the search is skipped. Settings -> Search engines still wins; both UIs show the persona's mix as the default.
 - **Each made-up person keeps a home engine** (`engines.pick_search_endpoint`, `HOME_ENGINE_SHARE` **85%**): drawn
   once from the mix; a run of follow-up or narrowed searches always stays on it; an engine at its hourly cap or cooling
   down sends that one search elsewhere. About **5%** of searches are tried again on another engine right after
@@ -503,6 +505,10 @@ entries from the copy. Select the themes you want before you turn rotation back 
   of its own that marks the app), or one you pick from the list next to it, with Tor Browser's headers and a fresh
   login of its own; it is listed in Requests. An onion page that loads proves Tor is usable, so it ends a Tor alarm
   at once (so does the automatic check, and the exit check when it shows a Tor exit). When it works while the noise's onion visits fail, the Tor lane gets a fresh start.
+- **Tor just connected**: unless a page loaded in the last minute, one test page follows 10 to 40 seconds later, however
+  Tor came to connect. If it does not load, the ladder's fixes start at once and follow one after the other, each with its
+  own check: new identity, restart, then the next way of connecting (at least about 2 minutes after the restart). A check that
+  hangs for 4 minutes counts as failed.
 - **Tor ladder** (keep-alive): Tor up but no onion page loads → an automatic check with one random onion page (from
   about 5 min). **If it loads, Tor works and the episode ends there**: a working Tor is never given a new identity,
   restarted, wiped or switched to other bridges, and no alarm is shown, however long the noise's own onion visits

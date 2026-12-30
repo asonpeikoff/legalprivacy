@@ -67,9 +67,8 @@ FALLBACK_UAS = [
     "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0",
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
 ]
-SEARCH_ENGINES = [("https://duckduckgo.com/html/?q=", 5.0), ("https://www.bing.com/search?q=", 3.0),
-                  ("https://www.google.com/search?q=", 4.0), ("https://search.brave.com/search?q=", 1.5),
-                  ("https://www.mojeek.com/search?q=", 1.0)]
+SEARCH_ENGINES = [("https://duckduckgo.com/html/?q=", 55.0), ("https://www.google.com/search?q=", 44.0),
+                  ("https://www.bing.com/search?q=", 1.0)]
 LANGS = ["en-US,en;q=0.9", "en-GB,en;q=0.9", "en-US,en;q=0.8", "en-CA,en;q=0.9,fr;q=0.5"]
 ASSET_HOSTS = ["fonts.googleapis.com", "fonts.gstatic.com", "www.googletagmanager.com", "ajax.googleapis.com",
                "cdnjs.cloudflare.com", "cdn.jsdelivr.net", "code.jquery.com", "www.gstatic.com", "unpkg.com"]

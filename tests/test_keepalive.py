@@ -305,6 +305,65 @@ def test_the_alarm_still_fires_when_tor_really_is_unusable_and_clears_on_a_page(
     assert ka.alarm() is None
 
 
+def _fresh_connection(probe_ok):
+    """The noise and Tor have only just started, and no onion page has loaded yet."""
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=probe_ok)
+    ctl.tor.state = "bootstrapping"
+    advance(5)
+    r.started_at = r.tor_since = wall[0]
+    r.last_onion_ok = 0.0
+    ka._lad_last_ok = 0.0
+    ctl.tor.state = "ready"
+    return ka, r, ctl, steps, probes, advance, wall
+
+
+def test_a_tor_that_connects_right_after_the_app_opens_is_checked_within_a_minute():
+    """Dec 30 report: "connected · checking" for minutes, until Test Tor was pressed. No check had been scheduled."""
+    ka, r, ctl, steps, probes, advance, wall = _fresh_connection(probe_ok=True)
+    advance(20)
+    advance(40)
+    assert len(probes) == 1 and ka.proof()["state"] == "ok" and not steps
+
+
+def test_every_reconnect_is_checked_soon_not_only_the_first_connection():
+    ka, r, ctl, steps, probes, advance, wall = _ladder_setup(probe_ok=True)
+    advance(120)
+    assert not probes
+    ctl.tor.state = "bootstrapping"
+    advance(5)
+    ctl.tor.state = "ready"
+    advance(5)
+    advance(45)
+    assert len(probes) == 1
+
+
+def test_a_fresh_tor_that_loads_nothing_gets_every_fix_one_after_the_other_without_the_long_waits():
+    ka, r, ctl, steps, probes, advance, wall = _fresh_connection(probe_ok=False)
+    for _ in range(36):                                             # 6 minutes
+        advance(10)
+    assert steps[:3] == [1, 2, 3] and len(probes) >= 3              # new identity, restart, next way of connecting
+    assert ka.alarm() is None                                       # the alarm keeps its own, real time
+
+
+def test_a_check_that_hangs_counts_as_failed_and_does_not_block_the_fixes():
+    import threading
+    ka, r, ctl, steps, probes, advance, wall = _fresh_connection(probe_ok=False)
+    gate = threading.Event()
+    ctl.tor_probe = lambda: gate.wait(30)
+    try:
+        ka._start_probe()
+        ka._lad_fresh = True
+        ka._tor_was_up = True
+        wall[0] += 200
+        ka._tor_check(r, 1.0)
+        assert not steps                                            # still within its time
+        wall[0] += 60
+        ka._tor_check(r, 2.0)
+        assert steps == [1] and any("hung" in m for m in ctl.log.lines)
+    finally:
+        gate.set()
+
+
 def test_no_ladder_or_alarm_while_no_onion_pages_are_expected():
     ka, r, ctl, steps, probes, advance, wall = _ladder_setup()
     r.hour_target = 0                                               # nothing planned this hour

@@ -21,7 +21,7 @@ from .pacing import diurnal_factor
 # searches per hour at each slider level (1..10), the average. In random mode busy hours go well above it.
 # A busy person searches far more than the population average below (heavy phone users search over a hundred
 # times in a busy hour), so the upper levels are meant to cover that. engines.py caps every engine at
-# MAX_SEARCHES_PER_ENGINE_PER_HOUR, so at the top levels the searches spread over more engines.
+# MAX_SEARCHES_PER_ENGINE_PER_HOUR; with every selected engine at its cap, searches wait.
 SEARCHES_PER_HOUR = [1, 2, 4, 7, 11, 17, 25, 36, 50, 70]
 LEVEL_NAMES = ["barely there", "very light", "light", "light-moderate", "moderate",
                "moderate-busy", "busy", "very busy", "heavy", "very heavy"]

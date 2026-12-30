@@ -165,8 +165,10 @@
     opts = opts || {};
     const hour = 3600e3;
     for (const k of Object.keys(st.hits)) st.hits[k] = st.hits[k].filter((t) => now - t < hour);
-    const positive = engineMix(D, cfg).filter(([n]) => n !== opts.avoid);
-    const ok = positive.filter(([n]) => (st.hits[n] || []).length < D.maxPerEnginePerHour && now >= (st.cool[n] || 0));
+    const mix = engineMix(D, cfg), total = mix.reduce((s, [, w]) => s + w, 0);
+    const cap = (w) => (w / total >= D.traceShare ? D.maxPerEnginePerHour : Math.max(1, Math.ceil((w / total) * 2 * D.maxPerEnginePerHour)));
+    const positive = mix.filter(([n]) => n !== opts.avoid);
+    const ok = positive.filter(([n, w]) => (st.hits[n] || []).length < cap(w) && now >= (st.cool[n] || 0));
     const pool = ok.length ? ok : positive.length ? positive : [["DuckDuckGo", 1]];
     let name = null;
     if (!opts.avoid) {
