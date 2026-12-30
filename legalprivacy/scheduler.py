@@ -1554,8 +1554,9 @@ class Runner:
                 or self.rng.random() > 0.65 * self.rng.uniform(0.8, 1.15):
             return None
         from .interests import query_for_site
-        host = urllib.parse.urlparse(visit.url).netloc + urllib.parse.urlparse(visit.url).path
-        query = query_for_site(self.rng, host)
+        url = urllib.parse.urlparse(visit.url)
+        interests = self.domains.interests if getattr(self.domains, "interest_share", 0) > 0 else None
+        query = query_for_site(self.rng, url.netloc + url.path, interests=interests)
         if not query:
             return None
         from .engines import SearchTargetFactory
@@ -1563,8 +1564,7 @@ class Runner:
             lane.search_factory = SearchTargetFactory(
                 rng=self.rng, words=self.wordlist, queries=self.queries, mix=self.search_mix,
                 html_mode=not getattr(lane.transport, "is_browser", False))
-        search = lane.search_factory.for_query(query, note=f"looking for {urllib.parse.urlparse(visit.url).netloc}",
-                                               identity=lane.identity)
+        search = lane.search_factory.for_query(query, note=f"looking for {url.netloc}", identity=lane.identity)
         lane.pending_visit = visit if search else None
         return search
 

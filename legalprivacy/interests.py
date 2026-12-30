@@ -398,7 +398,7 @@ def _pick_query(rng: random.Random, theme: str, real_share: float = 0.8) -> str:
     return rng.choice(cat["queries"]).format(t=rng.choice(cat["topics"]))
 
 
-def query_for_site(rng: random.Random, site: str) -> str | None:
+def query_for_site(rng: random.Random, site: str, *, interests: Interests | Persona | None = None) -> str | None:
     """A topical search a person might make that leads to this site (never just the site's name), or None."""
     import urllib.parse as _u
     s = site.lower().removeprefix("www.").rstrip("/")
@@ -407,6 +407,16 @@ def query_for_site(rng: random.Random, site: str) -> str | None:
         if ":" in title:                                  # Special:Random and the like are not something to search for
             return None
         return rng.choice([f"{title} wikipedia", title, f"what is {title}", f"{title} history"])
+    # A site can belong to several themes. Never use phrases from one outside the current rotation.
+    if isinstance(interests, Interests) and interests.custom:
+        matches = []
+        for name in interests.active():
+            custom = interests.custom.get(name)
+            if custom and any(host.removeprefix("www.") == s for host in custom["sites"]):
+                matches.append(custom)
+        if matches:
+            theme = rng.choice(matches)
+            return rng.choice(theme["queries"])  # Validated literal phrases, not built-in templates.
     for theme, cat in CATEGORIES.items():
         if any(k.lower().removeprefix("www.").rstrip("/") == s for k in cat["sites"]):
             return _pick_query(rng, theme)

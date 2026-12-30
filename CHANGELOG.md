@@ -34,6 +34,8 @@
 - **Keep the relay speed limit when restarting from either dashboard.** The speed field now accepts
   rates such as `25 Mbps`, `3 MB/s`, `2 MiB/s` and Tor's `5Mbit`. Check the speed and monthly estimate
   before starting. An invalid rate no longer turns into a different limit.
+- **Use custom search phrases before a site visit.** The app can now search for a phrase from an active
+  custom theme before it visits a site in that theme. Previously, only built-in themes worked for these searches.
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes
   alongside the built-in ones in either dashboard. At startup, the dashboard skips invalid themes, logs
   the errors and keeps the rest of your settings. See [Custom rotating interests](docs/FEATURES.md#custom-rotating-interests).
