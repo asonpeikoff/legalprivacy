@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.30.0
+
 - **Searches go to Google and DuckDuckGo by default, with 1% Bing.** Brave, Startpage, Ecosia, Mojeek, Qwant and DuckDuckGo
   Lite are still in Settings, at 0%. The persona still decides how Google and DuckDuckGo are split, and a mix you chose
   yourself is kept. A 1% engine stays at a trace even while the main ones rest, and searches wait instead of going over an
