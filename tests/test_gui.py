@@ -393,6 +393,29 @@ def test_every_tab_opens_and_the_controls_match_the_profile(tk_app):
         assert vals[k] == want[k], k
 
 
+def test_named_household_editor_saves_a_distinct_person(tk_app):
+    from legalprivacy.gui_members import PersonEditor
+    app = tk_app
+    app.pump_for(0.5)
+    settings = _tab(app, "Settings")
+    app.nb.select(app.tabs.index(settings))
+    settings.members.add.invoke()
+    app.pump_for(0.6)
+    dialog = next(w for w in app.root.winfo_children() if isinstance(w, PersonEditor))
+    dialog.fields["name"][0].set("Extra person")
+    dialog.fields["rate.level"][0].set("3")
+    dialog.fields["extras.persona"][0].set("")
+    dialog.themes["News"].set(True)
+    dialog.weights["Bing"].set("2")
+    dialog.save_button.invoke()
+    app.pump_for(1.0)
+    person, = app.ctl.profile.members
+    assert person["name"] == "Extra person" and person["rate"]["level"] == 3
+    assert person["extras"]["search_engines"] == {"Bing": 2}
+    assert not dialog.winfo_exists()
+    assert "Extra person" in _tab(app, "Dashboard").people.cget("text")
+
+
 def test_settings_save_the_catalog_delay_and_show_the_effective_version(tk_app):
     app = tk_app
     settings = _tab(app, "Settings")

@@ -196,7 +196,10 @@ def hit_status(hit: dict) -> tuple[str, str]:
 def hit_row(hit: dict) -> tuple:
     """(seq, time, lane, kind, site, status, tag)  — a site name only, never a page address."""
     text, tag = hit_status(hit)
-    return (hit.get("seq"), fmt_clock(hit.get("ts")), lane_label(hit.get("lane", "")), hit_kind(hit),
+    lane = lane_label(hit.get("lane", ""))
+    if hit.get("member"):
+        lane = f"{hit['member']} · {lane}"
+    return (hit.get("seq"), fmt_clock(hit.get("ts")), lane, hit_kind(hit),
             site_name(hit.get("url", "")), text, tag)
 
 

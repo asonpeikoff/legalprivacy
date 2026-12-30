@@ -259,6 +259,36 @@ visits (section 3b) are part of the same extension.
   one step on from it; they start runs of follow-ups like any search. Topics that trip the safety rules are skipped and
   the log says so. Kept only in the settings file. Both UIs: Settings -> Persona.
 
+### Named household
+
+This mode is off by default. Your usual settings control the first person. In **Settings**, find **Named
+household** in the **Household** section. Use **Add person** for a new person or **Import person** for
+an existing `config.yaml`. To change the first person instead, use **Import first person**. Review the
+name and preferences before you select **Save person**. Use nicknames: names appear in the dashboard,
+Requests and the app log. Clear **Run this person** to keep a person's settings without running them.
+You can still use the random household if all the additional people are off.
+
+- The first person and up to four additional people run at the same time. Each has a separate hourly
+  plan, activity level, active hours, search mix, browser identity, phone model and set of interests.
+  Each rotation uses its own saved seed and interval. A theme can repeat. People can share a theme.
+- The dashboard shows each person's status and hits, and combines the request list, counts and data use.
+  The usual mix controls and estimates apply to the first person. Pause and Stop affect everyone and
+  still expire after three seconds. Quit the app to stop it. The first person's daily data cap applies to
+  the household. Each additional person can also have a lower cap. Visits in progress can finish.
+- One installation controls the browser software, cookie lifetime, DNS, proxy, network protections,
+  Tor client and public relay. Search rate limits per engine still apply across the app. Additional people
+  do not use your personal Firefox, browser plugin, accounts, My List, package manager or file transfers.
+  Playwright uses separate cookie files for each person. A name change keeps these files. Removing
+  the person clears their cookie files.
+- Import reads one profile, not its other members. It copies browsing preferences, search engines and
+  custom themes. The library is shared. If two themes have the same name but different definitions,
+  rename one before import. Removing a person does not remove shared themes.
+- Use a trusted YAML file without aliases, at most 750,000 bytes. The web form sends the entire file to
+  the dashboard for preview. Remove secrets first. Preview does not save the file. Import does not copy
+  app settings, relay settings, executable paths, account settings, personal site lists, cookies or history.
+- The configuration stores additional people in `profile.members`. Use the web or desktop dashboard to
+  run them. The single-person `run` command reports an error if an additional person is on.
+
 ### Check a profile offline
 
 Run `legalprivacy check-config --profile config.yaml` with the path to the file you edited.

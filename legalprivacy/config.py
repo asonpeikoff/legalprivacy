@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import os
 import re
@@ -649,6 +650,8 @@ class Profile:
     accounts: dict[str, AccountConfig] = field(
         default_factory=lambda: {n: AccountConfig() for n in ACCOUNT_PROVIDERS})
 
+    members: list[dict] = field(default_factory=list)  # Additional named people, not the random household.
+
     def active_engines(self, transport: str) -> list[str]:
         """Engines a lane runs. Onion is Tor-only; clearnet engines never run over Tor."""
         on = [n for n, e in self.engines.items() if e.enabled and (n != "packages" or self.packages_on())
@@ -689,6 +692,7 @@ def profile_to_dict(profile: Profile) -> dict[str, Any]:
     from dataclasses import asdict
     return {"profile": {
         "name": profile.name,
+        **({"members": copy.deepcopy(profile.members)} if profile.members else {}),
         "realtime_scale": profile.realtime_scale,
         "engines": {n: asdict(e) for n, e in profile.engines.items()},
         "transports": {n: asdict(t) for n, t in profile.transports.items()},
@@ -865,6 +869,15 @@ def apply_overrides(profile: Profile, raw: dict[str, Any], *, interest_warnings:
             acc = AccountConfig(**{k: v for k, v in merged.items() if k in AccountConfig.__dataclass_fields__})
             acc.validate(name)
             profile.accounts[name] = acc
+    if "members" in p or profile.members:
+        from .members import validate_members
+        try:
+            profile.members = validate_members(profile, p.get("members", profile.members))
+        except ConfigError as exc:
+            if interest_warnings is None:
+                raise
+            interest_warnings.append(f"Custom household not started: {exc}. See the backup before saving.")
+            profile.members = []
     if "daily_max_failures" in p:
         profile.daily_max_failures = int(p["daily_max_failures"])
     for name, eng in profile.engines.items():

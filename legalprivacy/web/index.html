@@ -416,6 +416,16 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
 #nudgeRows .row{flex-wrap:nowrap;gap:6px!important;margin-top:4px!important}#nudgeRows .row>span:first-child{min-width:0!important;font-size:12.5px;line-height:1.25}#nudgeRows .bar{min-width:48px!important}#nudgeRows b{min-width:3em!important}
 #quick{padding:8px 12px}#quick h3{display:none}#quick .row{margin:4px 0}
 #quick button{padding:4px 10px;font-size:12.5px}
+#memberDialog{width:min(610px,92vw);border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink)}
+#memberDialog::backdrop{background:#0008}
+#memberForm{display:flex;flex-direction:column;max-height:85vh;gap:10px}
+#memberForm h2{margin:0}
+#memberFields{overflow:auto;min-height:0}
+#memberFields summary{cursor:pointer;font-weight:600;padding:10px 0;border-top:1px solid var(--line)}
+#memberFields label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 4px;overflow-wrap:anywhere}
+#memberFields :is(select,input:not([type=checkbox])){width:44%;min-width:7em}
+#memberError{color:var(--bad);overflow-wrap:anywhere}
+#memberList,#memberSummary,#memberNote{overflow-wrap:anywhere}
 </style>
 </head>
 <body class="loading">
@@ -477,6 +487,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="card" title="How long ago the most recent request worked."><h3>Last hit</h3><div class="big" id="kLast">—</div><div class="small mute" id="kLastSub"></div></div>
     <div class="card" title="About how much internet data noise has used today."><h3>Data today</h3><div class="big" id="kData">—</div><div class="small mute" id="kDataSub">approximate</div></div>
   </div>
+  <div class="card" id="memberSummary" hidden></div>
   <div class="card" id="quick">
     <h3>Quick controls</h3>
     <div class="row">
@@ -792,6 +803,14 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div style="margin-top:10px"><b>Household</b> <span class="small mute">— so the noise doesn't tell how many people live with you, or when the home is empty</span></div>
     <label class="chk"><input type="checkbox" id="hOn"><span><b>Noise from a virtual household of</b> <select id="hSize"><option>2</option><option selected>3</option><option>4</option><option>5</option></select> people <span class="mute">(off by default) — each has their own phone or computer, browser and usual hours; you're one of them. Redrawn every 30–90 days.</span></span></label>
     <div class="small mute" id="hNow"></div>
+    <h3>Named household</h3>
+    <p class="small mute">Set up to five people, including the first person in your usual settings. Each runs
+      independently, so adding people can use more data and memory. Turn off the random household to run them.</p>
+    <div id="memberList"></div>
+    <div class="row"><button id="addMember">Add person</button><button id="importMember">Import person</button>
+      <button id="importPrimary">Import first person</button></div>
+    <p class="small mute">Import sends the selected YAML file to this dashboard for preview.
+      Use a trusted connection and remove secrets first. No accounts, site history or cookies are imported.</p>
     <div style="margin-top:10px"><b>Your own activity</b> <span class="small mute">— reads only your computer's total traffic counters, never what's in it</span></div>
     <label class="opt"><input type="radio" name="iact" value="balance"> <b>Keep my total traffic steady</b> <span class="mute">(default) — the more you use the connection, the less noise, and the reverse, so your traffic plus the noise stays about the same. Timing stays random.</span></label>
     <label class="opt"><input type="radio" name="iact" value="off"> <b>Ignore me</b> <span class="mute">— the noise keeps its own schedule whatever you do</span></label>
@@ -920,6 +939,11 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
   </details>
   <details class="card hp"><summary>Getting started</summary>
     <p>Everything already has the recommended setting. Press <b>Start</b>; the first action comes within seconds. Settings save themselves. The <b>Health</b> tab lists anything that would make the noise easier to spot, with one-click fixes.</p>
+  </details>
+  <details class="card hp"><summary>Named household</summary>
+    <p>In Settings, under Household, edit the first person or import their config.yaml. Import person adds another.
+    Review the settings before saving. People share custom themes, Tor and the first person’s data cap, but not
+    hours, activity, searches or browser sessions. Pause and Stop affect everyone. Use nicknames in Requests.</p>
   </details>
   <details class="card hp"><summary>Custom search engines</summary>
     <p>Stop the app. In <code>config.yaml</code>, add a name and HTTPS address under <code>profile.extras.custom_search_engines</code>, for example <code>Example: 'https://search.example.org/?q={query}'</code>. Use only public search pages without access keys. Restart the app and set a share in <b>Settings</b>, <b>Search engines</b>.</p>
@@ -1221,6 +1245,16 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
   </div>
   <div class="row" style="justify-content:space-between;margin-top:16px"><button id="wBack">Back</button><button id="wCancel" style="display:none">Cancel</button><button id="wNext" class="pri">Next</button></div>
 </div></div>
+<input type="file" id="memberFile" accept=".yaml,.yml" hidden>
+<dialog id="memberDialog" aria-labelledby="memberTitle">
+  <form id="memberForm" autocomplete="off">
+    <h2 id="memberTitle"></h2><div id="memberNote" class="small mute"></div>
+    <div id="memberFields"></div>
+    <div id="memberError" role="alert"></div>
+    <div class="row"><button id="memberSave" class="pri" type="submit">Save person</button>
+      <button type="button" id="memberCancel">Cancel</button></div>
+  </form>
+</dialog>
 <div id="tour" role="dialog" aria-modal="false" aria-labelledby="tourQ" hidden>
   <div class="small mute"><span id="tourWhere"></span> · <span id="tourN"></span></div>
   <div id="tourQ"></div><div id="tourWhy" class="small"></div>
@@ -1631,6 +1665,7 @@ function render(){
   try{const ta=$('#torAlert'),al=S&&S.tor&&S.tor.alert;if(ta){ta.hidden=!al;ta.innerHTML=al?'<b>Tor problem.</b> '+esc(al)+' <span aria-hidden="true" style="float:right">⚠</span>':''}}catch(e){}
   try{const sp=(S&&S.spray)||{};const el=$('#sprayStat');if(el)el.textContent=sp.on?(sp.sent?`${sp.sent.toLocaleString()} lookups sent so far (${sp.per_second}/s on average, ${sp.answered.toLocaleString()} answered, ${sp.domains.toLocaleString()} domains${sp.slowed<1?', slowed to '+Math.round(sp.slowed*100)+'%':''})`:'waiting for the noise to run…'):''}catch(e){}
   const s=S; if(!s)return;
+  renderHousehold(s);
   try{renderAlarm(s)}catch(e){}
   renderNudge();
   $('#dnsWarn').hidden=!((s.profile.transports.tor.dns_port||0)>0);
@@ -1778,7 +1813,7 @@ function renderAct(){
   $('#aCount').textContent=rows.length+' shown / '+hits.length;
   const lane=l=>l==='tor'?'🧅 tor':l==='clearnet-plain'?'no browser':'clearnet';
   const onP=s=>!s?'':s<60?Math.round(s)+' s':s<3600?Math.floor(s/60)+' m '+Math.round(s%60)+' s':'1 h+';
-  $('#aBody').innerHTML=rows.map(h=>`<tr data-seq="${h.seq}"${openHits.has(h.seq)?' class="open"':''}><td>${fmtT(h.ts)}</td><td class="acol">${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${urlCell(h.url)}</td>${(b=>`<td class="small beh" title="${esc(b)}">${esc(b)}</td>`)([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}<td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error'))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
+  $('#aBody').innerHTML=rows.map(h=>`<tr data-seq="${h.seq}"${openHits.has(h.seq)?' class="open"':''}><td>${fmtT(h.ts)}</td><td class="acol">${h.member?esc(h.member)+' · ':''}${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${urlCell(h.url)}</td>${(b=>`<td class="small beh" title="${esc(b)}">${esc(b)}</td>`)([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}<td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error'))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
   // remembered by request number, because every new request redraws the table
   $$('#aBody tr').forEach(tr=>tr.onclick=()=>{const n=+tr.dataset.seq;tr.classList.toggle('open')?openHits.add(n):openHits.delete(n)});
 }
@@ -2161,6 +2196,127 @@ $('#uSearch').oninput=renderUABody;
 $('#uDetect').onclick=async()=>{$('#uNote').textContent='Starting your browser briefly…';try{const d=await api('/api/useragents/detect',{});if(d.error){$('#uNote').textContent=d.error}else{$('#uOwn').value=d.ua;saveUA(null,true)}}catch(e){$('#uNote').textContent=e.message}};
 
 // settings
+// A draft never changes the household until Save. All imported labels and values are text, not markup.
+const memberDialog=$('#memberDialog'), memberFile=$('#memberFile');
+let householdSignature='';
+function renderHousehold(s){
+  const people=s.household||[], rows=$('#memberList'), summary=$('#memberSummary');
+  const sig=JSON.stringify([people,s.profile.name]);
+  if(sig===householdSignature)return;
+  householdSignature=sig;
+  rows.replaceChildren();
+  summary.hidden=!people.length;
+  summary.textContent=people.map(p=>p.name+' · '+p.state+' · '+p.hits+' hits').join('   /   ');
+  const list=people.length?people:[{id:'',name:s.profile.name}];
+  for(const p of list){
+    const line=document.createElement('div'), label=document.createElement('span');
+    line.className='row';
+    label.textContent=p.name+(!p.id?' (first person)':'')+(p.state?' · '+p.state+' · '+p.hits+' hits':'')
+      +(p.active?.length?' · '+p.active.join(', '):'');
+    label.style.flex='1';
+    const edit=document.createElement('button');
+    edit.textContent='Edit';edit.onclick=()=>editMember(p.id||'primary');
+    line.append(label,edit);
+    if(p.id){
+      const remove=document.createElement('button');
+      remove.textContent='Remove';
+      remove.onclick=async()=>{
+        if(!confirm('Remove '+p.name+'? Shared themes will stay.'))return;
+        try{await saveMember({action:'remove',id:p.id})}catch(e){toast(e.message,true)}
+      };
+      line.append(remove);
+    }
+    rows.append(line);
+  }
+  $('#addMember').disabled=$('#importMember').disabled=list.length>=5;
+}
+async function saveMember(body){
+  const result=await api('/api/household',body);
+  if(result.running)needApply();else toast('Household saved.');
+  await poll();
+  if(body.id==='primary'||Object.keys(body.library||{}).length)fillSettings();
+}
+async function editMember(id,file){
+  let draft;
+  try{
+    const request={action:'preview',id};
+    if(file){
+      if(file.size>750000)throw new Error('Choose a config.yaml file of at most 750,000 bytes.');
+      request.yaml=await file.text();
+    }
+    draft=await api('/api/household',request);
+  }catch(e){toast(e.message,true);return}
+  const {member,library,sections,themes,engines}=draft, fields=$('#memberFields'), error=$('#memberError');
+  const first=id==='primary', store=[];
+  $('#memberTitle').textContent=first?'First person':id?'Edit person':'Add person';
+  const additions=Object.keys(library);
+  $('#memberNote').textContent=(first?'This updates the first person’s browsing preferences. ':'')
+    +(file?'Only browsing preferences and themes are imported. ':'')
+    +(additions.length?'Adds to the shared library: '+additions.join(', ')+'. ':'')
+    +'Connections, browser software, cookie lifetime and the relay stay with this installation.';
+  fields.replaceChildren();error.textContent='';
+  function control(parent,label,value,choices,path){
+    const row=document.createElement('label');
+    row.textContent=label;
+    const el=document.createElement(choices?'select':'input');
+    if(path)el.dataset.field=path;
+    if(choices){
+      for(const v of choices)el.add(new Option(v||'No persona',v));
+      el.value=value;
+    }else if(typeof value==='boolean'){
+      el.type='checkbox';el.checked=value;
+    }else{
+      el.type=typeof value==='number'?'number':'text';
+      if(el.type==='number'){el.step='any';el.required=true}
+      el.value=value;
+    }
+    row.append(el);parent.append(row);
+    return el;
+  }
+  for(const [title,items] of sections){
+    const group=document.createElement('details'), heading=document.createElement('summary');
+    heading.textContent=title;group.open=title==='Person';group.append(heading);fields.append(group);
+    for(const [path,label,choices] of items){
+      const keys=path.split('.'), key=keys.pop(), obj=keys.reduce((o,k)=>o[k],member);
+      const el=control(group,label,obj[key],choices,path);
+      store.push(()=>{obj[key]=el.type==='checkbox'?el.checked:el.type==='number'?el.valueAsNumber:el.value});
+    }
+    if(title==='Interests'){
+      const note=document.createElement('p');note.textContent='Allowed themes. Leave all unchecked to allow all.';
+      group.append(note);
+      const picks=themes.map(t=>control(group,t,member.extras.interest_list.includes(t)));
+      store.push(()=>{member.extras.interest_list=themes.filter((t,i)=>picks[i].checked)});
+    }
+    if(title==='Searches'){
+      const note=document.createElement('p');note.textContent='Relative weights. All zero uses the persona or default mix.';
+      group.append(note);
+      const weights=engines.map(n=>control(group,n,member.extras.search_engines[n]??0));
+      store.push(()=>{member.extras.search_engines=Object.fromEntries(engines.map((n,i)=>[n,weights[i].valueAsNumber])
+          .filter(([,v])=>v!==0))});
+    }
+  }
+  const save=$('#memberSave');
+  save.disabled=false;
+  $('#memberForm').onsubmit=async ev=>{
+    ev.preventDefault();
+    if(save.disabled)return;
+    if(first&&file&&!confirm('Replace the first person’s browsing preferences with these settings?'))return;
+    store.forEach(fn=>fn());save.disabled=true;
+    try{await saveMember({action:'save',id,member,library});memberDialog.close()}
+    catch(e){error.textContent=e.message;save.disabled=false}
+  };
+  memberDialog.showModal();fields.scrollTop=0;fields.querySelector('input').focus();
+}
+$('#addMember').onclick=()=>editMember('');
+$('#importMember').onclick=()=>{memberFile.dataset.owner='';memberFile.click()};
+$('#importPrimary').onclick=()=>{memberFile.dataset.owner='primary';memberFile.click()};
+memberFile.onchange=()=>{
+  const file=memberFile.files[0];memberFile.value='';
+  if(file)editMember(memberFile.dataset.owner,file);
+};
+$('#memberCancel').onclick=()=>memberDialog.close();
+memberDialog.onclose=()=>{$('#memberFields').replaceChildren();$('#memberForm').onsubmit=null};
+
 function fillSettings(force){
   if(!S||(dirty.set&&!force))return;const p=S.profile;
   const torOn=!!(p.transports.tor&&p.transports.tor.enabled);

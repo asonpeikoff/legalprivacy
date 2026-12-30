@@ -524,6 +524,8 @@ class SettingsTab(Tab):
         self.f_combo(r, "household_size", [(n, str(n)) for n in (2, 3, 4, 5)], 4).pack(side="left", padx=8)
         c.lbl(r, "people", True).pack(side="left")
         self.household_now = c.note("", pady=(2, 0))
+        from .gui_members import Household
+        self.members = Household(self, c)
 
     def _get_persona(self) -> str:
         v = self.pers_var.get()
@@ -941,6 +943,7 @@ class SettingsTab(Tab):
         self.app.work(self.app.ctl.update_check, done=done, error=error)
 
     def update_state(self, st: dict) -> None:
+        self.members.update(st)
         self.ua_version.configure(text=st.get("ua_note", ""))
         dns = st.get("dns") or {}
         self.dns_report = dns

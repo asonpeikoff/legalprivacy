@@ -72,6 +72,24 @@ Open the printed link (`http://127.0.0.1:8765/?t=…`) on the same machine.
   and run the same command to use the saved preference again.
 - **Memory.** Chromium needs `shm_size: 1gb` (set in the compose file) and about 500 MB of RAM.
 
+## Run several people in one container
+
+Use one dashboard and one `/data` volume for a [named household](FEATURES.md#named-household).
+Each person can run a browser at the same time. Check available memory and the daily data cap first.
+
+1. Back up each installation. Keep the container with the network and public relay settings you want.
+2. In that dashboard, open **Settings**. Find **Named household**. Select **Edit** to give the first person
+   a distinct name. If the random household is on, turn it off.
+3. Make a copy of the other installation's `config.yaml` without secrets. Use a trusted connection.
+   **Import person** sends the file to the dashboard for preview. It does not transfer accounts,
+   cookies, browsing history, Tor keys or relay settings.
+4. Check the name, hours, interests and search engines. Select **Save person**.
+5. Check both people on the dashboard during their active hours. Check the relay separately in **Tor**.
+   Only then retire the other container. Keep its volume for rollback.
+
+Do not share a writable volume between containers. To undo the change, disable the additional
+person before you restart the other container.
+
 ## Container health
 
 Every five minutes, Docker checks the dashboard over HTTP inside the container. The check reads the
