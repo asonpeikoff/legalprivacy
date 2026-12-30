@@ -504,6 +504,9 @@ entries from the copy. Select the themes you want before you turn rotation back 
   or `./start-legalprivacy.sh --url`). The update script prints a link only after the server answers it with
   that link's token, and re-reads the link on every attempt, so a restart handover cannot leave a stale link
   printed as the dashboard.
+- **Docker images**: use `ghcr.io/asonpeikoff/legalprivacy:latest` for the latest published stable image or
+  replace `latest` with a release tag such as `v2.29.0`. Docker selects Linux amd64 or arm64. You can still
+  build from source. See [Running in Docker](DOCKER.md).
 - **Docker health check**: the token-protected `GET /api/health` returns only the service name and status,
   for example `{"legalprivacy": "idle"}`. The status is `running` or `idle` (HTTP 200), or `degraded` (HTTP 503).
   The check reads existing app state. It does not send test traffic or confirm relay port reachability.
