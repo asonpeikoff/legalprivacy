@@ -46,9 +46,10 @@ SPRAY_URLS = {   # big public lists of domains (checked to exist): OpenDNS top a
     "opendns_random": "https://raw.githubusercontent.com/opendns/public-domain-lists/master/opendns-random-domains.txt",
     "top_million": "https://raw.githubusercontent.com/zer0h/top-1000000-domains/master/top-1000000-domains",
 }
-# Hosts currently spreading malware (abuse.ch URLhaus, public domain). Used only to refuse those hosts inside the noise
+# Hosts currently spreading malware (abuse.ch URLhaus data, from the malware-filter project's copy, updated every 12 hours:
+# abuse.ch itself closed its open download on Oct 21, 2026 and answers "410 Gone"). Used only to refuse those hosts inside the noise
 # browser; ordinary ad and tracker hosts are deliberately NOT on it, so the noise still looks like a person to them.
-MALWARE_URL = "https://urlhaus.abuse.ch/downloads/hostfile/"
+MALWARE_URL = "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts-online.txt"
 OPENNIC_URL = "https://servers.opennic.org/"     # the public server table (features + Pass/Fail)
 DS_ROWS = "https://datasets-server.huggingface.co/rows"
 DATASETS = [  # (dataset, config, split, field, conservative max row index)

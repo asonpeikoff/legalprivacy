@@ -102,7 +102,7 @@ Order of choice (`controller._clearnet_transport`):
 
 With user agent **Mix**, identities that don't use your own browser's user agent, and phones, browse in the app's own
 browsers, so the noise also looks like other machines. The window is **hidden (headless)**; it is never maximised and
-never your real screen size. **Hosts spreading malware are refused inside the noise browser** (`feeds.malware_hosts`, abuse.ch URLhaus, refreshed
+never your real screen size. **Hosts spreading malware are refused inside the noise browser** (`feeds.malware_hosts`, abuse.ch URLhaus data from malware-filter, refreshed
 weekly with the other sources; `BrowserTransport._guard_tab`): a page, frame or script from one never loads, which is how
 malicious ads usually arrive (Chromium engine). Ordinary ad and tracker hosts are left alone on purpose, so the noise is
 still seen by the trackers it is meant for. The app's Firefox keeps Firefox's own cryptominer, fingerprinter and pop-up

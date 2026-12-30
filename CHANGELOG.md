@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The malware list updates again.** The noise browser refuses hosts that are spreading malware, but the list's source
+  (abuse.ch) closed its open download on October 21, 2026, so the list went stale, or stayed empty on a new install. It now comes
+  from malware-filter, which publishes the same data every 12 hours.
 - **Ready for Debian's and Fedora's own repositories.** The app can now be built from source with only the libraries those
   systems have, which is what they ask for before `apt install legalprivacy` or `dnf install legalprivacy` can work with
   nothing added first. It is not in them yet: that needs their review. See `docs/REPOS.md`.

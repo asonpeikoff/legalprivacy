@@ -65,7 +65,7 @@ def test_a_block_list_that_does_not_work_is_said(monkeypatch):
     t = _transport([], deny_hosts={"bad.example"}, on_event=lambda lvl, msg: said.append((lvl, msg)))
     t._ensure()
     t.close()
-    assert any(lvl == "warn" and "malware hosts" in msg for lvl, msg in said)
+    assert t._by_name and any(lvl == "warn" and "malware hosts" in msg for lvl, msg in said)
 
 
 def test_a_packaged_copy_leaves_installing_and_updating_to_the_system(monkeypatch, tmp_path):
@@ -86,6 +86,10 @@ def test_a_proxy_is_never_gone_around(tmp_path):
     t._copy, t.deny_hosts = tmp_path, {"bad.example"}
     args = t._arguments(None)
     assert "--proxy-server=socks5://127.0.0.1:9" in args and set(B.NO_WEBRTC_AROUND_PROXY) <= set(args)
+    t._by_name = True
+    assert any("MAP *.bad.example ~NOTFOUND" in a for a in t._arguments(None))
+    t.deny_hosts = {f"host{i}.example" for i in range(20_000)}
+    assert max(map(len, t._arguments(None))) < 128 * 1024
     assert '"bad.example"' in (tmp_path / "lp-blocker" / "rules.json").read_text()
 
 
@@ -131,7 +135,8 @@ def test_the_app_uses_it_when_playwright_cannot_be(monkeypatch, tmp_path):
 
 
 @pytest.mark.skipif(not SB.usable(), reason="no Chromium with a ChromeDriver here")
-def test_a_real_visit(monkeypatch):
+@pytest.mark.parametrize("by_name", [False, True])           # Chromium's way of blocking, and Google Chrome's
+def test_a_real_visit(monkeypatch, by_name):
     monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1")
     seen = []
 
@@ -152,6 +157,7 @@ def test_a_real_visit(monkeypatch):
     said = []
     t = SB.SystemBrowserTransport(SB.support()[1], scale=lambda: 0.05, rng=random.Random(1),
                                   deny_hosts={"bad.localhost"}, on_event=lambda lvl, msg: said.append(msg))
+    t._by_name = by_name
     try:
         res = t.hit(None, Target(url=f"http://127.0.0.1:{srv.server_port}/page", dwell=2.0))
         assert res.ok and res.status == 200 and "words to read" in res.html and "scrolls" in res.detail, res.error
@@ -159,8 +165,10 @@ def test_a_real_visit(monkeypatch):
         assert t._driver.execute_script("return navigator.webdriver") is False
         blocked = f"http://bad.localhost:{srv.server_port}/bad-page"
         assert "malware" in t.hit(None, Target(url=blocked, dwell=1.0)).error
-        t._driver.get(blocked)                                                              # a redirect or script there
-        assert "ERR_BLOCKED_BY_CLIENT" in t._driver.page_source
+        try:
+            t._driver.get(blocked)                                        # a redirect or script there: refused by the browser
+        except Exception as exc:
+            assert "ERR_NAME_NOT_RESOLVED" in str(exc)
         assert not any("bad" in p for p, _ in seen) and not any("malware hosts" in m for m in said), (seen, said)
     finally:
         t.close()

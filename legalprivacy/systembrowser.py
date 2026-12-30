@@ -22,9 +22,9 @@ from .transports import HitResult
 DRIVERS = ("chromedriver", "chromium.chromedriver", "/usr/lib/chromium/chromedriver", "/usr/lib/chromium-browser/chromedriver",
            "/usr/lib64/chromium-browser/chromedriver")
 
-CHECK_HOST = "legalprivacy-check.invalid"        # on the block list too: opened once to see that the list works
-
-REFUSED = "ERR_BLOCKED_BY_CLIENT"
+CHECK_HOST = "legalprivacy-check.localhost"      # on the block list too: opened once to see that the list works
+CHECK_URL = f"http://{CHECK_HOST}:47991/"        # (it is this computer, so without the list the error is another one)
+MAX_ARG = 120_000                                # Linux takes no single argument over 128 KiB
 
 
 def find_driver() -> str | None:
@@ -54,6 +54,7 @@ class SystemBrowserTransport(RealFirefoxTransport):
         super().__init__(firefox=executable, profile=Path("."), **kw)
         self.executable, self.deny_hosts, self.low_data = executable, deny_hosts, low_data
         self._extra_args: list[str] = []
+        self._by_name = False                    # block by name instead of by rule list (Google Chrome)
         from .browser import chromium_name
         self.name = chromium_name(executable)
         self.label = f"this computer's {self.name}"
@@ -72,7 +73,9 @@ class SystemBrowserTransport(RealFirefoxTransport):
             args.append("--mute-audio")
         if self.low_data:
             args.append("--blink-settings=imagesEnabled=false")
-        if self.deny_hosts:
+        if self.deny_hosts and self._by_name:
+            args.append("--host-resolver-rules=" + self._name_rules())
+        elif self.deny_hosts:
             args += [f"--load-extension={self._blocker()}", "--disable-features=DisableLoadExtensionCommandLineSwitch"]
         if self.proxy:
             args += [f"--proxy-server={self.proxy}", *NO_WEBRTC_AROUND_PROXY]
@@ -95,6 +98,27 @@ class SystemBrowserTransport(RealFirefoxTransport):
         (d / "rules.json").write_text(json.dumps([{"id": 1, "action": {"type": "block"}, "condition": {
             "requestDomains": sorted({*(self.deny_hosts or ()), CHECK_HOST}), "resourceTypes": kinds}}]))
         return d
+
+    def _name_rules(self) -> str:
+        """The same list as names that don't exist, for Google Chrome, which no longer takes a rule list from its command line."""
+        out, size = [], 0
+        for h in (CHECK_HOST, *sorted(self.deny_hosts or ())):
+            rule = f"MAP {h} ~NOTFOUND,MAP *.{h} ~NOTFOUND"
+            size += len(rule) + 1
+            if size > MAX_ARG:
+                self.on_event("info", f"Google Chrome takes only {len(out)} of the {len(self.deny_hosts)} malware hosts; "
+                                      "Chromium takes them all.")
+                break
+            out.append(rule)
+        return ",".join(out)
+
+    def _refuses(self, d) -> bool:
+        """Does it really refuse a host on the list? (Chrome shows its own "blocked" page; an unknown name is an error.)"""
+        try:
+            d.get(CHECK_URL)
+            return "ERR_BLOCKED_BY_CLIENT" in d.page_source
+        except Exception as exc:
+            return "ERR_NAME_NOT_RESOLVED" in str(exc)
 
     def _launch(self, user_agent: str | None):
         """Start it; where it can't have its sandbox (a small container), start it as the Playwright lane then does."""
@@ -126,16 +150,20 @@ class SystemBrowserTransport(RealFirefoxTransport):
     def _ensure(self) -> None:
         if self._driver is not None:
             return
+        from .browser import BrowserTransport
         self._copy = Path(tempfile.mkdtemp(prefix=f"lp-chromium-{os.getpid()}-"))
         try:
-            d = self._launch(None)
-            ua = str(d.execute_script("return navigator.userAgent"))
-            if "Headless" in ua:              # its workers would say so too, so it is started again with its normal name
-                d.quit()
-                d = self._launch(ua.replace("HeadlessChrome/", "Chrome/"))
-                ua = str(d.execute_script("return navigator.userAgent"))
-            self._driver = d
-            self._prepare(d)
+            d, ua = self._start_as_itself()
+            if self.deny_hosts and not self._refuses(d):
+                if not self._by_name and not self.proxy:         # (through a proxy, names are looked up by the proxy)
+                    d.quit()
+                    self._by_name = True
+                    d, ua = self._start_as_itself()
+                if not self._refuses(d):
+                    self.on_event("warn", "This browser would not take the list of malware hosts, so only visits that go straight "
+                                          "to one are refused.")
+            d.get("about:blank")
+            d.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": BrowserTransport._NO_POPUPS_JS})
             if "Headless" in ua or d.execute_script("return navigator.webdriver"):
                 raise RuntimeError("it can't be kept from telling sites it is automated")
         except Exception:
@@ -146,18 +174,15 @@ class SystemBrowserTransport(RealFirefoxTransport):
         self.on_event("info", f"Real browser started: {self.name} {version} ({'headless' if self.headless else 'visible'}), "
                               "through ChromeDriver")
 
-    def _prepare(self, d) -> None:
-        from .browser import BrowserTransport
-        d.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": BrowserTransport._NO_POPUPS_JS})
-        if self.deny_hosts:
-            try:
-                d.get(f"http://{CHECK_HOST}/")              # refused: the browser shows its own "blocked" page
-                why = "" if REFUSED in d.page_source else "it did not refuse the test address"
-            except Exception as exc:
-                why = " ".join(str(exc).split())[:120]
-            if why:
-                self.on_event("warn", f"This browser would not take the list of malware hosts ({why}).")
-            d.get("about:blank")
+    def _start_as_itself(self):
+        """(driver, user agent). A hidden browser is started again with its normal name, so its workers don't say "Headless"."""
+        d = self._driver = self._launch(None)
+        ua = str(d.execute_script("return navigator.userAgent"))
+        if "Headless" in ua:
+            d.quit()
+            d = self._driver = self._launch(ua.replace("HeadlessChrome/", "Chrome/"))
+            ua = str(d.execute_script("return navigator.userAgent"))
+        return d, ua
 
     def hit(self, identity, target):
         from .browser import host_listed
