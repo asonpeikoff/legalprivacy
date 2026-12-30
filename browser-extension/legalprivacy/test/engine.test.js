@@ -42,10 +42,10 @@ test("a made-up person keeps a home engine, and a run stays on it", () => {
 
 test("the persona's engines are the app's, and an engine at its cap or cooling down is skipped", () => {
   const mix = Object.fromEntries(E.engineMix(D, cfg({ persona: "Sports fan" })));
-  assert.equal(mix.Google, 60); assert.equal(mix.Bing, 26);
+  assert.deepEqual(mix, { Google: 60, DuckDuckGo: 39, Bing: 1 });
   const st = E.newState(), rng = E.makeRng(3), now = 5e12;
   E.coolDown(st, "Google", now, 3600e3); E.coolDown(st, "Bing", now, 3600e3);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 20; i++) {
     const e = E.pickEngine(D, rng, cfg({ persona: "Sports fan" }), st, now + i, {});
     assert.ok(e.name !== "Google" && e.name !== "Bing", e.name);
   }

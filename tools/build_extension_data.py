@@ -52,6 +52,7 @@ def build() -> str:
         "homeEngineShare": engines.HOME_ENGINE_SHARE,
         "recheckChance": engines.RECHECK_CHANCE,
         "maxPerEnginePerHour": engines.MAX_SEARCHES_PER_ENGINE_PER_HOUR,
+        "traceShare": engines.TRACE_SHARE,
         "builtinTopics": queries.BUILTIN_TOPICS,
         "patterns": queries.PATTERNS,
         "refiners": queries.REFINERS["builtin"],

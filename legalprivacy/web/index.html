@@ -684,7 +684,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div style="margin-top:10px"><b>How random</b> <span class="small mute">— how much each hour varies around that average</span></div>
     <div class="row"><span>Steady</span><input type="range" id="sRand" min="0" max="100" step="10" value="100" style="flex:1"><span>Random</span></div>
     <div class="small" id="sRandInfo"></div>
-    <div class="small mute" style="margin-top:6px">These are averages: in random mode busy hours go well above them. No search engine gets more than 20 of our searches in any hour; above that the searches spread over more engines. More noise makes your real activity harder to pick out, though some argue a lot of extra traffic is a pattern of its own. It's a trade-off; the middle levels are a sensible start.</div>
+    <div class="small mute" style="margin-top:6px">These are averages: in random mode busy hours go well above them. No search engine gets more than 20 of our searches in any hour; with only Google and DuckDuckGo on (the default), that is about 40 an hour in all. Turn on more under Search engines to fit more. More noise makes your real activity harder to pick out, though some argue a lot of extra traffic is a pattern of its own. It's a trade-off; the middle levels are a sensible start.</div>
     <div style="margin-top:10px"><b>Mix of activity</b> <span class="small mute">— what you "do" one thing at a time, like a person: searching, following links, .onion sites. Adds up to 100%; drag one and the others make room. 0% turns that part off</span></div>
     <div id="engines"></div>
     <div style="margin-top:10px"><b>Also running in the background</b> <span class="small mute">— these happen at the same time as the activity above and never take a share from it, just like your computer does lookups and installs while you browse.</span></div>
@@ -1687,7 +1687,7 @@ function render(){
   else if(tor.state==='ready'){const pf=tor.proof||{},ago=pf.ts?agoTxt(pf.ts):'';
     if(pf.state==='stale'){pt.className='pill warn';pt.textContent='Tor: not confirmed · '+(ago?'last worked '+ago:'no page loaded yet');
       pt.title='Tor says it is running, but no .onion page has loaded in the last 10 minutes. The app is checking and fixing it; the alarm goes off at about 15 minutes.'}
-    else if(pf.state==='checking'){pt.className='pill warn';pt.textContent='Tor: connected · checking';pt.title='Tor has just connected. It turns green when the first .onion page loads.'}
+    else if(pf.state==='checking'){pt.className='pill warn';pt.textContent='Tor: connected · checking';pt.title='Tor has just connected. A test page follows within a minute; if it does not load, the app starts fixing Tor at once. It turns green when an .onion page loads.'}
     else if(pf.state==='quiet'){pt.className='pill';pt.textContent='Tor: connected · quiet hour';pt.title='Nothing is planned this hour, so Tor is not being used or checked.'+(ago?' It last worked '+ago+'.':'')}
     else{pt.className='pill ok';pt.textContent=(inUse?'Tor: connected · in use':'Tor: connected')+(ago?' · worked '+ago:'');
       pt.title='An .onion page loaded through Tor within the last 10 minutes, for the noise or an automatic check, so Tor works.'}}

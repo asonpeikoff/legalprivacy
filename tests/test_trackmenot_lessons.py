@@ -42,18 +42,33 @@ def _fresh():
 def test_every_persona_has_its_own_engine_mix_and_your_own_choice_still_wins():
     assert set(PERSONA_SEARCH) == set(PERSONAS)
     for name, mix in PERSONA_SEARCH.items():
-        assert set(mix) <= set(ENGINE_NAMES) and sum(mix.values()) > 0, name
+        assert set(mix) == {"Google", "DuckDuckGo", "Bing"} and sum(mix.values()) == 100 and mix["Bing"] == 1, name
         assert mix.get("Google", 0) <= 60, f"{name}: Google shows robot checks sooner, keep it at 60% or less"
     assert PERSONA_SEARCH["Renaissance Man"]["DuckDuckGo"] > PERSONA_SEARCH["Renaissance Man"]["Google"]   # the author's own
-    assert PERSONA_SEARCH["Home cook and gardener"]["Bing"] > PERSONA_SEARCH["Developer"]["Bing"]
+    assert PERSONA_SEARCH["Developer"]["DuckDuckGo"] > PERSONA_SEARCH["Home cook and gardener"]["DuckDuckGo"]
     try:
         engines.configure_search({}, False, "Sports fan")
         w = dict(zip(ENGINE_NAMES, engines._current_weights()))
-        assert w["Google"] == 60 and w["Bing"] == 26
+        assert w["Google"] == 60 and w["DuckDuckGo"] == 39 and w["Bing"] == 1 and w["Brave"] == 0
         engines.configure_search({"Mojeek": 3}, False, "Sports fan")               # Settings wins over the persona
         assert dict(zip(ENGINE_NAMES, engines._current_weights()))["Mojeek"] == 3
         assert engines.engine_defaults("") == dict(zip(ENGINE_NAMES, engines.SEARCH_WEIGHTS))
     finally:
+        engines.configure_search({})
+
+
+def test_a_one_percent_engine_stays_a_trace_when_the_main_engines_are_full_or_resting():
+    _fresh()
+    engines.configure_search({}, False, "Default")
+    try:
+        rng = random.Random(4)
+        picks = [engines.pick_search_endpoint(rng, now=1e6 + i) for i in range(200)]
+        names = [_engine(p) for p in picks if p]
+        assert names.count("Google") == names.count("DuckDuckGo") == 20 and names.count("Bing") <= 1
+        assert picks[-1] is None                          # all full: the search waits, no engine is overrun
+        assert engines.pick_search_endpoint(rng, now=1e6 + 4000) is not None
+    finally:
+        _fresh()
         engines.configure_search({})
 
 
@@ -68,7 +83,7 @@ def test_a_made_up_person_keeps_a_home_engine_for_most_searches():
         assert 0.8 < share < 0.95, share                  # mostly the home engine, now and then another
         homes = {engines.pick_search_endpoint(random.Random(i), now=1e9 + i * 4000, home_for=1000 + i)
                  for i in range(60)} and {engines.home_engine(1000 + i) for i in range(60)}
-        assert len(homes) >= 3                            # different people have different home engines
+        assert len(homes) >= 2                            # different people have different home engines
     finally:
         _fresh()
         engines.configure_search({})

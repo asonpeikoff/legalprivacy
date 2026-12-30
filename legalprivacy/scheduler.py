@@ -1652,9 +1652,11 @@ class Runner:
         if self.rng.random() < 0.4 and not self._searching_elsewhere():     # often found through a search engine
             from .engines import SearchTargetFactory
             name = s.host.removeprefix("www.").split(".")[0]
-            s.lookup = SearchTargetFactory(rng=self.rng, words=self.wordlist, queries=self.queries,
-                                           html_mode=not getattr(lane.transport, "is_browser", False)
-                                           ).for_query(name, identity=lane.identity).url
+            found = SearchTargetFactory(rng=self.rng, words=self.wordlist, queries=self.queries,
+                                        html_mode=not getattr(lane.transport, "is_browser", False),
+                                        mix=self.search_mix).for_query(name, identity=lane.identity)
+            if found is not None:                        # None: every selected engine is resting
+                s.lookup = found.url
         self._emit("info", lane.name, f"Adult: a sitting on {s.host.removeprefix('www.')} (you switched this on in Settings).")
         return s
 

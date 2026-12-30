@@ -7,6 +7,7 @@ not know which transport will carry them.
 from __future__ import annotations
 
 import ipaddress
+import math
 import random
 import socket
 import struct
@@ -20,18 +21,18 @@ from .transports import Target
 if TYPE_CHECKING:
     from .config import ExtrasConfig
 
-# Search engine mix: DuckDuckGo is the main one (about 70% plus its lite page), with a little of the others, Google the most
-# of them (about 12%), then Bing, Brave and Startpage, and a trace of the rest. Settings -> Search engines changes any of it.
+# Search engine mix: DuckDuckGo and Google, with a trace (1%) of Bing. The others are there to choose, but off (0) unless
+# someone turns them on in Settings -> Search engines.
 SEARCH_ENGINE_TIERS: list[tuple[str, float]] = [
-    ("https://www.google.com/search?q=", 12.0),
-    ("https://duckduckgo.com/?q=", 70.0),
-    ("https://www.bing.com/search?q=", 4.0),
-    ("https://search.brave.com/search?q=", 4.0),
-    ("https://www.startpage.com/sp/search?query=", 3.0),
-    ("https://www.ecosia.org/search?q=", 1.5),
-    ("https://www.mojeek.com/search?q=", 1.5),
-    ("https://www.qwant.com/?q=", 1.5),
-    ("https://lite.duckduckgo.com/lite/?q=", 2.5),
+    ("https://www.google.com/search?q=", 14.0),
+    ("https://duckduckgo.com/?q=", 85.0),
+    ("https://www.bing.com/search?q=", 1.0),
+    ("https://search.brave.com/search?q=", 0.0),
+    ("https://www.startpage.com/sp/search?query=", 0.0),
+    ("https://www.ecosia.org/search?q=", 0.0),
+    ("https://www.mojeek.com/search?q=", 0.0),
+    ("https://www.qwant.com/?q=", 0.0),
+    ("https://lite.duckduckgo.com/lite/?q=", 0.0),
 ]
 SEARCH_ENDPOINTS = [url for url, _ in SEARCH_ENGINE_TIERS]
 SEARCH_WEIGHTS = [w for _, w in SEARCH_ENGINE_TIERS]
@@ -40,27 +41,25 @@ _DDG = "https://duckduckgo.com/?q="
 _DDG_HTML = "https://html.duckduckgo.com/html/?q="
 
 
-# Per-persona search mixes: the persona decides which engines its person uses, the way people really differ (most use
-# Google; privacy-minded people mostly use DuckDuckGo; Bing is common where Windows and Edge set it). Anything chosen in
-# Settings -> Search engines wins over these. "Nobody in particular" uses the tiers above. Google stays at or below about
-# 60% because it shows robot checks sooner than the others (the hourly cap and cool-downs below catch the rest).
+# Per-persona search mixes: only Google, DuckDuckGo and 1% Bing, whoever the persona is; the persona decides how the first
+# two are split (most people use Google; privacy-minded and technical people use DuckDuckGo more). Anything chosen in
+# Settings -> Search engines wins over these. "Nobody in particular" uses the tiers above. Google stays at or below 60%
+# because it shows robot checks sooner than the others (the hourly cap and cool-downs below catch the rest).
+_MOSTLY_GOOGLE = {"Google": 60.0, "DuckDuckGo": 39.0, "Bing": 1.0}
 PERSONA_SEARCH: dict[str, dict[str, float]] = {
-    "Default": {"Google": 60.0, "Bing": 22.0, "DuckDuckGo": 10.0, "Ecosia": 3.0, "Brave": 3.0, "Startpage": 2.0},
+    "Default": dict(_MOSTLY_GOOGLE),
     # privacy-minded, DuckDuckGo first (the same as the tiers above)
-    "Renaissance Man": dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS)),
-    "Data scientist": {"Google": 58.0, "DuckDuckGo": 24.0, "Bing": 6.0, "Brave": 6.0, "Startpage": 2.0, "Ecosia": 1.0,
-                       "Qwant": 1.0, "DuckDuckGo Lite": 2.0},
-    "Developer": {"Google": 48.0, "DuckDuckGo": 28.0, "Brave": 10.0, "Bing": 5.0, "Startpage": 3.0, "Mojeek": 2.0,
-                  "DuckDuckGo Lite": 4.0},
-    "Sports fan": {"Google": 60.0, "Bing": 26.0, "DuckDuckGo": 8.0, "Brave": 3.0, "Ecosia": 3.0},
-    "Student": {"Google": 60.0, "DuckDuckGo": 14.0, "Bing": 10.0, "Ecosia": 10.0, "Brave": 6.0},
-    "Home cook and gardener": {"Google": 56.0, "Bing": 26.0, "DuckDuckGo": 8.0, "Ecosia": 8.0, "Brave": 2.0},
-    "Traveller": {"Google": 60.0, "Bing": 16.0, "DuckDuckGo": 12.0, "Qwant": 5.0, "Ecosia": 4.0, "Brave": 3.0},
-    "Crypto enthusiast": {"Google": 48.0, "Brave": 20.0, "DuckDuckGo": 20.0, "Bing": 5.0, "Startpage": 4.0,
-                          "DuckDuckGo Lite": 3.0},
-    "Job seeker": {"Google": 60.0, "Bing": 24.0, "DuckDuckGo": 10.0, "Ecosia": 3.0, "Brave": 3.0},
-    "Gamer": {"Google": 58.0, "DuckDuckGo": 14.0, "Bing": 14.0, "Brave": 10.0, "Ecosia": 4.0},
-    "Everyday adult": {"Google": 60.0, "Bing": 26.0, "DuckDuckGo": 8.0, "Ecosia": 3.0, "Brave": 3.0},
+    "Renaissance Man": {n: w for n, w in zip(ENGINE_NAMES, SEARCH_WEIGHTS) if w},
+    "Data scientist": dict(_MOSTLY_GOOGLE),
+    "Developer": {"Google": 55.0, "DuckDuckGo": 44.0, "Bing": 1.0},
+    "Sports fan": dict(_MOSTLY_GOOGLE),
+    "Student": dict(_MOSTLY_GOOGLE),
+    "Home cook and gardener": dict(_MOSTLY_GOOGLE),
+    "Traveller": dict(_MOSTLY_GOOGLE),
+    "Crypto enthusiast": {"Google": 50.0, "DuckDuckGo": 49.0, "Bing": 1.0},
+    "Job seeker": dict(_MOSTLY_GOOGLE),
+    "Gamer": dict(_MOSTLY_GOOGLE),
+    "Everyday adult": dict(_MOSTLY_GOOGLE),
 }
 
 # A person mostly uses one engine. Each identity gets a home engine, drawn once from the mix, and uses it for most of its
@@ -118,6 +117,10 @@ def engine_defaults(persona: str | None) -> dict[str, float]:
     return dict(PERSONA_SEARCH.get(persona or "", dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS))))
 
 
+def _default_weights() -> dict[str, float]:
+    return {ep: w for ep, w in SEARCH_ENGINE_TIERS if w > 0}
+
+
 @dataclass
 class SearchMix:
     """One runner's engine choices and home engines. Never register user templates in the built-in lists."""
@@ -129,7 +132,7 @@ class SearchMix:
     @classmethod
     def from_extras(cls, extras: ExtrasConfig | None) -> SearchMix:
         if extras is None:
-            return cls(dict(SEARCH_ENGINE_TIERS))
+            return cls(_default_weights())
         weights = extras.search_engines or engine_defaults(extras.persona)
         endpoints = dict(zip(ENGINE_NAMES, SEARCH_ENDPOINTS)) | extras.custom_search_engines
         enabled = {ep: weights[n] for n, ep in endpoints.items() if weights.get(n, 0) > 0}
@@ -138,7 +141,7 @@ class SearchMix:
 
 
 # Standalone factories also work without a profile. A running app supplies its own mix.
-_default_mix = SearchMix(dict(SEARCH_ENGINE_TIERS), homes=_HOME)
+_default_mix = SearchMix(_default_weights(), homes=_HOME)
 
 
 def configure_search(weights: dict | None = None, typos: bool = False, persona: str | None = None) -> None:
@@ -178,6 +181,19 @@ def add_typo(rng, query: str) -> str:
 # No search engine gets more than this many searches from us in any hour, whatever the level. A busy person can
 # do this many on one engine; much more from one address starts to draw CAPTCHAs.
 MAX_SEARCHES_PER_ENGINE_PER_HOUR = 20
+# An engine with a trace share (under 5%) gets only a trace of the searches, even while the main engines rest: without
+# this, a full hour on Google and DuckDuckGo would send up to 20 searches to a Bing set to 1%.
+TRACE_SHARE = 0.05
+
+
+def hourly_cap(weight: float, total: float) -> int:
+    """How many searches an hour an engine may get, from its share of the mix."""
+    share = weight / total if total > 0 else 0.0
+    if share >= TRACE_SHARE:
+        return MAX_SEARCHES_PER_ENGINE_PER_HOUR
+    return max(1, math.ceil(share * 2 * MAX_SEARCHES_PER_ENGINE_PER_HOUR))
+
+
 _ENGINE_HITS: dict[str, list[float]] = {}
 _ENGINE_LOCK = __import__("threading").Lock()
 
@@ -228,26 +244,25 @@ def pick_search_endpoint(rng, now: float | None = None, home_for: int | None = N
 
     With `home_for` (an identity's id) the identity's home engine is used most of the time (`stick`, by default
     HOME_ENGINE_SHARE; 1.0 for a follow-up search), drawn once from the mix the first time. `avoid` leaves one engine
-    out (a re-check of a search on another engine)."""
+    out (a re-check of a search on another engine). None when every selected engine is resting: that search is skipped."""
     import time as _t
     now = _t.time() if now is None else now
     with _ENGINE_LOCK:
         for hits in _ENGINE_HITS.values():
             hits[:] = [t for t in hits if now - t < 3600]
         mix = mix or _default_mix
+        total = sum(mix.weights.values())
         positive = [(ep, w) for ep, w in mix.weights.items() if ep != avoid]
         allowed = [(ep, w) for ep, w in positive
-                   if len(_ENGINE_HITS.get(_limit_key(ep), [])) < MAX_SEARCHES_PER_ENGINE_PER_HOUR
+                   if len(_ENGINE_HITS.get(_limit_key(ep), [])) < hourly_cap(w, total)
                    and now >= _ENGINE_COOLDOWN.get(_limit_key(ep), 0)]
-        if not allowed and mix.custom_hosts:
-            return None  # wait rather than overrun a custom engine or send its query to an unselected one
-        pool = allowed or positive or list(zip(SEARCH_ENDPOINTS, SEARCH_WEIGHTS))
+        if not allowed:
+            return None  # wait rather than overrun an engine or send its query to an unselected one
         ep = None
         if home_for is not None and avoid is None:
             home = mix.homes.get(home_for)
             if home is None or home not in {p for p, _ in positive}:
-                cands = positive or pool
-                home = rng.choices([p for p, _ in cands], weights=[w for _, w in cands])[0]
+                home = rng.choices([p for p, _ in positive], weights=[w for _, w in positive])[0]
                 mix.homes[home_for] = home
                 while len(mix.homes) > 500:
                     mix.homes.pop(next(iter(mix.homes)))
@@ -255,7 +270,7 @@ def pick_search_endpoint(rng, now: float | None = None, home_for: int | None = N
             if home in {p for p, _ in allowed} and rng.random() < share:
                 ep = home                          # at its cap or cooling down: this one search goes elsewhere
         if ep is None:
-            ep = rng.choices([p for p, _ in pool], weights=[w for _, w in pool])[0]
+            ep = rng.choices([p for p, _ in allowed], weights=[w for _, w in allowed])[0]
         _ENGINE_HITS.setdefault(_limit_key(ep), []).append(now)
         return ep
 

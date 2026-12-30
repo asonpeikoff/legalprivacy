@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Searches go to Google and DuckDuckGo by default, with 1% Bing.** Brave, Startpage, Ecosia, Mojeek, Qwant and DuckDuckGo
+  Lite are still in Settings, at 0%. The persona still decides how Google and DuckDuckGo are split, and a mix you chose
+  yourself is kept. A 1% engine stays at a trace even while the main ones rest, and searches wait instead of going over an
+  engine's 20 an hour. The browser extension and remote machines follow the same mix.
+- **Tor no longer sits on "connected · checking".** When Tor connected within a minute of the app starting, or came back after
+  some restarts, the first check was skipped and nothing happened for minutes. Now a test page follows every new connection
+  within 40 seconds. If it does not load, the app starts fixing Tor right away (new identity, restart, another way of
+  connecting) instead of waiting for minutes between steps. A check that hangs no longer blocks the fixes.
 - **Run up to five named people in one dashboard or Docker container.** Import or edit each
   person's browsing preferences on the web or desktop. Each person has separate hours, activity,
   interests, searches and browser sessions. They share the theme library, network settings and
