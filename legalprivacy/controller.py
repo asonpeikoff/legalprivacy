@@ -686,9 +686,12 @@ class Controller:
             raise ConfigError("Tor DNS stays off. It sends ordinary website-name lookups through Tor exit relays. "
                               f'To turn it on anyway, type exactly: "{TOR_DNS_ACK}"')
         apply_overrides(new, raw, warn=lambda msg: self.log.warn("app", msg))
+        was_on = self.profile.transports["tor"].onion_browser
         self.profile = new
         if save:
             self._save()
+        if new.transports["tor"].onion_browser and not was_on:
+            self._install_for_onion_visits()
         self.log.info("app", "Settings saved." + (" Restart noise to apply." if self.running else ""))
         return self.state()
 
@@ -1822,7 +1825,34 @@ class Controller:
 
     # ── Tor Browser (for your own private browsing) ──────────────────────────
     def torbrowser_state(self) -> dict:
-        return self.torbrowser.snapshot()
+        return {**self.torbrowser.snapshot(), "onion_visits": self._onion_browser_status()}
+
+    def _onion_browser_status(self) -> str:
+        """In one line, what "Use the real Tor Browser for onion visits" is doing ("" when it is off)."""
+        cfg = self._tor_cfg()
+        if not cfg.onion_browser:
+            return ""
+        if not (cfg.enabled and cfg.onion):
+            return "Waiting: Tor and onion sites are switched off."
+        from . import torlane
+        ok, why = torlane.usable()
+        if ok:
+            lane = next((ln for ln in getattr(self.runner, "lanes", []) if ln.name == "tor"), None) if self.runner else None
+            failed = getattr(lane.transport, "_failed", None) if lane is not None else None
+            return (f"Not used: it could not be started ({failed}). Onion visits carry on without a browser."
+                    if failed else "Ready: Tor Browser is installed and is used for onion visits.")
+        if self.torbrowser.state == "installing":
+            return "Tor Browser is being installed. Onion visits carry on without a browser until it is ready."
+        return f"Not used: {why}. Onion visits carry on without a browser."
+
+    def _install_for_onion_visits(self) -> bool:
+        """The option needs Tor Browser: install it when it is missing and this computer allows it."""
+        cfg = self._tor_cfg()
+        from . import torlane
+        if not (cfg.enabled and cfg.onion and cfg.onion_browser and torlane.missing_only()):
+            return False
+        self.torbrowser.install_async()
+        return True
 
     def _shared_tor_env(self):
         """Settings that point Tor Browser at this app's Tor, or None when sharing is off."""
@@ -1832,6 +1862,8 @@ class Controller:
         tm = self.tor_manager()
         if tm.state != "ready":                      # sharing is on by default: bring the app's Tor up so the click just works
             self.log.info("app", "Tor Browser is set to share this app's Tor, which isn't connected yet: starting it first.")
+            self.torbrowser.note("Waiting for this app's Tor to connect, up to 45 seconds. (If it can't, Tor Browser opens "
+                                 "with its own Tor.)")
             tm.start()
             deadline = time.time() + 45
             while time.time() < deadline and tm.state in ("installing", "starting", "bootstrapping"):
@@ -2098,7 +2130,9 @@ class Controller:
             return None
         from . import torlane
         ok, why = torlane.support()
-        if not ok:
+        if not ok and self._install_for_onion_visits():
+            self.log.info("browser", "Tor Browser is being installed for onion visits. The plain lane is used until it is ready.")
+        elif not ok:
             self.log.info("browser", f"Onion sites will be visited with the plain lane: {why}.")
             return None
         import os as _os

@@ -112,11 +112,12 @@ def test_the_lane_is_only_used_when_everything_it_needs_is_there(tmp_path, monke
     from legalprivacy.controller import Controller
     monkeypatch.setenv("HOME", str(tmp_path))
     c = Controller(str(tmp_path / "p.yaml"))
+    monkeypatch.setattr(torlane, "missing_only", lambda: False)             # nothing here may start a real download
     c.apply_config({"transports": {"tor": {"enabled": True}}})
     assert c._tor_cfg().onion_browser is False                              # it opens a window: only when switched on
     assert c._tor_lane_transport(__import__("threading").Event()) is None
     c.apply_config({"transports": {"tor": {"onion_browser": True}}})
-    monkeypatch.setattr(torlane, "support", lambda: (False, "Tor Browser isn't installed yet"))
+    monkeypatch.setattr(torlane, "support", lambda: (False, "no Selenium"))
     assert c._tor_lane_transport(__import__("threading").Event()) is None   # plain lane, with the reason in the log
     monkeypatch.setattr(torlane, "support", lambda: (True, "/x/firefox"))
     assert isinstance(c._tor_lane_transport(__import__("threading").Event()), torlane.TorBrowserTransport)
@@ -170,3 +171,25 @@ def test_the_tor_browser_runs_no_scripts_and_never_says_it_is_driven(monkeypatch
     with pytest.raises(RuntimeError, match="telling sites it is automated"):
         t._make_driver({})
     assert quits                                                  # closed, not left running
+
+
+def test_switching_the_option_on_installs_a_missing_tor_browser_and_the_plain_lane_works_meanwhile(tmp_path, monkeypatch):
+    from legalprivacy.controller import Controller
+    monkeypatch.setenv("HOME", str(tmp_path))
+    c = Controller(str(tmp_path / "p.yaml"))
+    installs, there = [], [False]
+    c.torbrowser.install_async = lambda then_launch=False: installs.append(then_launch)
+    monkeypatch.setattr(torlane, "usable", lambda: (True, "/x") if there[0] else (False, torlane._NOT_INSTALLED))
+    monkeypatch.setattr(torlane.TB, "verify_install", lambda: None)
+    c.apply_config({"transports": {"tor": {"enabled": True, "onion": True, "onion_browser": True}}})
+    assert installs == [False]                                              # installed, not opened for you
+    c.torbrowser.state = "installing"
+    assert "being installed" in c.torbrowser_state()["onion_visits"]
+    t = c._tor_lane_transport(__import__("threading").Event())
+    t.fallback.hit = lambda identity, target: HitResult(200, "plain")
+    assert t.hit(None, Target(url=URL)).html == "plain" and t._failed is None
+    there[0], c.torbrowser.state = True, "idle"
+    drv = FakeDriver()
+    t._make_driver = lambda env: drv
+    assert t.hit(None, Target(url=URL, dwell=0.01, timeout=5.0)).detail == "Tor Browser"       # taken over without a restart
+    assert c.torbrowser_state()["onion_visits"].startswith("Ready")

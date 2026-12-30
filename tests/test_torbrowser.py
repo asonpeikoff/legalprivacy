@@ -1,4 +1,5 @@
 """Tor Browser: only installed after a good signature from the pinned key; never as root; safe versions."""
+import io
 import time
 
 import pytest
@@ -324,6 +325,8 @@ def test_tor_browser_is_set_to_safest_and_every_known_onion_site_is_bookmarked(t
     finally:
         tb.extra_bookmarks_fn = tb._no_extra_bookmarks
     uj = (prof / "user.js").read_text()
+    for line in ('"javascript.options.ion", false', '"svg.disabled", true', '"mathml.disabled", true'):    # or it asks for a restart
+        assert uj.count(line) == 1
     assert uj.count("security_slider") == 1 and 'security_slider", 1)' in uj and "some.other" in uj     # 1 = Safest
     pol = json.loads((dist / "policies.json").read_text())["policies"]
     assert pol["DisableTelemetry"] is True and pol["DisplayBookmarksToolbar"] == "always"
@@ -400,3 +403,98 @@ def test_when_the_apps_tor_cannot_be_shared_tor_browser_opens_with_its_own_tor()
     m.shared_fn = no_share
     m._launch_now()
     assert launched == [None]
+
+
+def _until(cond, seconds=5.0):
+    import time
+    end = time.time() + seconds
+    while not cond() and time.time() < end:
+        time.sleep(0.01)
+    assert cond()
+
+
+def test_the_status_stays_busy_until_tor_browser_is_really_open_and_an_error_after_installing_shows():
+    import threading
+    from legalprivacy import torbrowser as T
+    tor_ready, launched = threading.Event(), []
+
+    def shared():
+        tor_ready.wait(5)
+        return None
+
+    def launch(shared=None):
+        launched.append(1)
+        raise T.TorBrowserError("no screen")
+    m = T.TorBrowserManager(install_fn=lambda progress=None: (progress(0.5, "Unpacking"), "16.0.1")[1],
+                            latest_fn=lambda: "16.0.1", launch_fn=launch)
+    m.shared_fn = shared
+    m.open_async()
+    _until(lambda: any("is installed" in s["text"] for s in m.snapshot()["steps"]))
+    _until(lambda: m.state != "installing")
+    assert m.state == "launching" and not launched                 # was "idle" here: 45 seconds of nothing
+    tor_ready.set()
+    _until(lambda: m.state == "error")
+    assert m.error == "no screen" and "Unpacking" in [s["text"] for s in m.snapshot()["steps"]]
+
+
+def test_open_pressed_while_an_update_is_installing_opens_it_afterwards():
+    import threading
+    from legalprivacy import torbrowser as T
+    go, launched = threading.Event(), []
+    m = T.TorBrowserManager(install_fn=lambda progress=None: (go.wait(5), "16.0.1")[1], latest_fn=lambda: "16.0.1",
+                            launch_fn=lambda shared=None: launched.append(1))
+    m.install_async()
+    m.open_async()
+    go.set()
+    _until(lambda: launched == [1] and m.state == "idle")
+
+
+def test_an_interrupted_download_carries_on_and_a_dead_one_says_where_it_stopped(tmp_path, monkeypatch):
+    from legalprivacy import torbrowser as T
+    data, asked, told = bytes(range(256)) * 1000, [], []
+
+    class R(io.BytesIO):
+        def __init__(self, body, full, status):
+            super().__init__(body)
+            self.headers, self.status = {"Content-Length": str(full)}, status
+
+    def urlopen(req, timeout=0):
+        start = int((req.get_header("Range") or "bytes=0-")[6:-1])
+        asked.append(start)
+        return R(data[start:start + 100_000], len(data) - start, 206 if start else 200)
+    monkeypatch.setattr(T.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(T.time, "sleep", lambda s: None)
+    T._download("https://x/y", tmp_path / "f", lambda f, step="", detail="": told.append(step or detail), "Downloading")
+    assert (tmp_path / "f").read_bytes() == data and asked == [0, 100_000, 200_000]
+    assert any("MB/s" in t for t in told) and any("carrying on" in t for t in told)
+
+    def dead(req, timeout=0):
+        raise OSError("timed out")
+    monkeypatch.setattr(T.urllib.request, "urlopen", dead)
+    with pytest.raises(T.TorBrowserError, match="stopped at 0 MB.*timed out"):
+        T._download("https://x/y", tmp_path / "g", lambda *a, **k: None, "Downloading")
+
+
+def test_an_open_window_is_recognised_although_it_is_started_with_a_short_name(tmp_path, monkeypatch):
+    from legalprivacy import torbrowser as T
+    monkeypatch.setattr(T, "tb_dir", lambda: tmp_path / "tb")
+    prog = tmp_path / "tb" / "tor-browser" / "Browser"
+
+    def process(cmd, exe):
+        d = tmp_path / "proc" / "77"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "cmdline").write_bytes(b"\0".join(cmd))
+        (d / "exe").unlink(missing_ok=True)
+        (d / "exe").symlink_to(exe)
+        return T.running(proc=str(tmp_path / "proc")), T.running(True, proc=str(tmp_path / "proc"))
+    assert process([b"./firefox.real"], prog / "firefox.real") == (True, True)
+    assert process([b"./firefox.real"], "/opt/other/firefox.real") == (False, False)              # another copy
+    assert process([b"./firefox.real", b"-marionette"], prog / "firefox.real") == (True, False)   # the noise's own
+    assert process([str(prog).encode() + b"/TorBrowser/Tor/tor"], prog / "TorBrowser/Tor/tor") == (True, False)
+
+
+def test_missing_gnupg_is_reported_before_anything_is_downloaded(monkeypatch):
+    from legalprivacy import torbrowser as T
+    monkeypatch.setattr(T.shutil, "which", lambda n: None)
+    with pytest.raises(T.TorBrowserError, match="GnuPG"):
+        T.install(http=lambda *a, **k: pytest.fail("downloaded something"))

@@ -788,6 +788,7 @@ class TorTab(Tab):
         self.b_tb_open.pack(side="left", padx=(0, 6))
         self.b_tb_check.pack(side="left")
         self.tb_stat = tb.note("", muted=False, pady=(6, 0))
+        self.tb_steps = tb.note("", pady=(0, 4))
         self.tb_sig = tb.note("", pady=(0, 4))
         self.f_check(tb, "tor_share_browser", "Share this app's Tor with Tor Browser",
                      "On by default. Both use the same Tor and entry relay (separate circuits), so your own browsing blends "
@@ -844,8 +845,9 @@ class TorTab(Tab):
         ob.grid(row=8, column=0, sticky="ew", pady=(0, GAP))
         self.f_check(ob, "tor_onion_browser", "Use the real Tor Browser for onion visits",
                      "Off by default (it opens a Tor Browser window). Scrolls, reads and clicks like a person, through this app's Tor, at security level "
-                     "Safest. If it can't start (not installed yet, no display), the plain lane is used and the App log "
-                     "says why.")
+                     "Safest. If Tor Browser is missing, it is installed when you switch this on. Until it is ready, or if "
+                     "it can't start, onion pages are visited without a browser.")
+        self.ob_stat = ob.note("", muted=False, pady=(2, 0))
         self.tor: dict = {}
         self.retheme()
 
@@ -1224,11 +1226,19 @@ class TorTab(Tab):
             t += f" · newest: {s['latest']}"
         if s.get("update_available"):
             t += " · an update will be installed when you open it"
+        steps = s.get("steps") or []
+        last = steps[-1]["text"] if steps else ""
+        pct = round((s.get("progress") or 0) * 100)
         if s.get("state") == "installing":
-            t = f"Downloading and checking… {round((s.get('progress') or 0) * 100)}%"
+            t = f"Installing, {pct}%. {s.get('detail') or last}"
+        if s.get("state") == "launching":
+            t = f"Opening Tor Browser… {last}"
         if s.get("state") == "error":
             t = f"Problem: {s.get('error')}"
         self.tb_stat.configure(text=t)
+        self.tb_steps.configure(text="\n".join(f"{L.clock12(x['t'])}  {x['text']}" for x in steps[-6:]))
+        visits = s.get("onion_visits") or ""
+        self.ob_stat.configure(text=f"{visits} ({pct}%)" if visits and s.get("state") == "installing" else visits)
         sig = s.get("signature")
         self.tb_sig.configure(text=(f"Signature verified against the Tor Browser Developers key {sig['fingerprint'][-16:]} on "
                                     f"{L.clock12(sig['at'])}; files re-checked at each launch.") if sig else "")
@@ -1236,7 +1246,7 @@ class TorTab(Tab):
     def _tb_refresh(self) -> None:
         """Re-read the Tor Browser state now and then (every second while it installs, otherwise every few seconds)."""
         now = time.time()
-        busy = (self._tb_snap or {}).get("state") == "installing"
+        busy = (self._tb_snap or {}).get("state") in ("installing", "launching")
         if now - self._tb_at < (1.0 if busy else 5.0):
             return
         self._tb_at = now

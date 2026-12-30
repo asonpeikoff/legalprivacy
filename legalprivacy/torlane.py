@@ -11,7 +11,8 @@ the scheduler's and work the same on both lanes.
   - security level Safest, like the Tor Browser the app opens for you
   - a new identity (= what Tor Browser's "New Identity" does: close it and start fresh) after the same number of
     visits as the old lane; Tor Browser looks the same for everyone, so only the state changes, never the fingerprint
-  - if it cannot start (Tor Browser not installed yet, no Selenium, running as the administrator, no display...)
+  - if Tor Browser is missing it is installed in the background; the old requests lane works until it is ready
+  - if it cannot start (no Selenium, running as the administrator, no display...)
     the old requests lane carries on, and the log says why
 """
 from __future__ import annotations
@@ -32,8 +33,12 @@ def browser_path() -> Path:
     return TB.tb_dir() / "tor-browser" / "Browser" / "firefox"
 
 
-def support() -> tuple[bool, str]:
-    """(usable, reason): Selenium installed, Tor Browser installed and verified, and not the administrator."""
+_NOT_INSTALLED = "Tor Browser isn't installed yet"
+
+
+def usable() -> tuple[bool, str]:
+    """(usable, reason): Selenium installed, Tor Browser installed, and not the administrator. Quick: its files are not
+    compared here (support does that)."""
     try:
         import selenium  # noqa: F401
     except ImportError:
@@ -44,12 +49,24 @@ def support() -> tuple[bool, str]:
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         return False, "Tor Browser must not be run as the administrator (root)"
     if not browser_path().exists() or not TB.installed_version():
-        return False, "Tor Browser isn't installed yet (open it once from the Tor tab and it is installed for you)"
-    try:
-        TB.verify_install()
-    except TB.TorBrowserError as exc:
-        return False, str(exc)
+        return False, _NOT_INSTALLED
     return True, str(browser_path())
+
+
+def missing_only() -> bool:
+    """Everything else is there; only Tor Browser itself still has to be installed."""
+    return usable()[1] == _NOT_INSTALLED
+
+
+def support() -> tuple[bool, str]:
+    """usable(), and the installed programs are still the ones whose signature was verified."""
+    ok, why = usable()
+    if ok:
+        try:
+            TB.verify_install()
+        except TB.TorBrowserError as exc:
+            return False, str(exc)
+    return ok, why
 
 
 def explain_navigation_error(msg: str, timeout_s: float = 0.0) -> str:
@@ -131,8 +148,8 @@ class TorBrowserTransport:
         opts.add_argument("--no-remote")
         if self.headless:
             opts.add_argument("-headless")
-        opts.set_preference("browser.security_level.security_slider", 1)          # Safest, like the browser we open for you
-        opts.set_preference("browser.security_level.security_custom", False)      # (true would make the slider count for nothing)
+        for name, value in TB.SAFEST_PREFS.items():                               # Safest, like the browser we open for you
+            opts.set_preference(name, value)
         # At Safest it is the NoScript add-on that stops scripts, and a browser started by a program gets a new profile
         # without it: the level said Safest, and every script on an onion page ran. Off in the browser itself, then.
         opts.set_preference("javascript.enabled", False)
@@ -168,6 +185,12 @@ class TorBrowserTransport:
             pass
         return d
 
+    def _installed(self) -> bool:
+        """False while Tor Browser is still being installed: visits use the plain lane until it is there."""
+        if self._driver is not None or self._factory is not None or usable()[0]:
+            return True
+        return not missing_only()
+
     def _ensure(self) -> None:
         if self._driver is not None:
             return
@@ -198,7 +221,7 @@ class TorBrowserTransport:
         from .transports import ONION_ONLY_REFUSAL, is_onion_host
         if not is_onion_host(target.url):                  # never an ordinary website through a Tor exit
             return HitResult(None, error=ONION_ONLY_REFUSAL)
-        if target.kind != "html" or self._failed:
+        if target.kind != "html" or self._failed or not self._installed():
             return self.fallback.hit(identity, target)
         try:
             self._ensure()

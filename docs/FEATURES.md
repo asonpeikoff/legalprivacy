@@ -434,7 +434,8 @@ entries from the copy. Select the themes you want before you turn rotation back 
   7 days (at the next start, never by restarting a Tor that works) and at once when every saved bridge is dead; ones
   you typed yourself are kept. Needs "If Tor gets stuck, try other ways by itself" (on by default).
 - **Use a real Tor browser** (off): onion visits run in the real Tor Browser through the app's Tor (scrolling and
-  reading like a person; opens a window). Off: onion pages are fetched over Tor with Tor Browser's headers.
+  reading like a person; opens a window). If Tor Browser is missing, it is installed when you switch this on, and a line
+  under the option says how far it is. Off, or until it is ready: onion pages are fetched over Tor with Tor Browser's headers.
 - **Relay** (on): a public middle relay that starts with the app; never an exit.
   Set `contribute.relay.enabled` to `false` to prevent startup even if `autostart` is on.
   To enable it again, complete the checklist and start the relay. This keeps your separate startup preference.

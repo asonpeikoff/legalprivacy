@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **See what Tor Browser is doing.** The Tor tab now shows a small status log under "Install and open Tor Browser":
+  download speed and time left, signature check, unpacking, waiting for Tor, and any error. Before, it could look stuck
+  at 90% while unpacking, and say nothing for up to 45 seconds while it waited for the app's Tor.
+- **"Use the real Tor Browser for onion visits" installs Tor Browser** if it is missing, and starts using it when it is
+  ready. Before, it only left a line in the App log.
+- **Tor Browser starts at Safest straight away.** The first start asked for a restart ("Your security level settings
+  require a restart") and only applied part of Safest until then. The same goes for the one that visits onion sites.
+- **An open Tor Browser is recognised.** The app could miss its window, so an update or a new identity for the noise
+  did not take it into account.
+- **An interrupted Tor Browser download carries on** from where it stopped. If GnuPG is missing, the app says so before
+  downloading, not after.
+- **Pressing Open during an update** now opens Tor Browser when the update is finished. Before, the press was lost.
 - **Run Docker without building the image yourself.** GitHub Actions tests the dashboard on Linux
   amd64 and arm64 before tagging the release on GitHub Container Registry. The existing local
   build and settings volume still work.
