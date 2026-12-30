@@ -6,6 +6,9 @@
   no longer takes an extra slot in the rotation or makes a theme more likely to appear.
 - **Check the dashboard instead of just the Docker port.** Docker now checks for a valid, authenticated
   response. Pauses and quiet hours stay healthy. The check can report a failed service without a test visit.
+- **Check the browser version used by new identities.** Both Settings screens warn when it falls behind
+  the app's release catalog. You can keep a fixed version or follow the catalog after a delay you choose.
+  Existing settings still follow the installed browser where possible.
 
 ## v2.29.0
 

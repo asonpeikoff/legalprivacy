@@ -303,6 +303,16 @@ class SettingsTab(Tab):
         self.ua_box = ttk.Combobox(r, state="readonly", width=60, textvariable=self.ua_var, values=[])
         self.ua_box.pack(side="left", padx=8)
         self.ua_box.bind("<<ComboboxSelected>>", lambda _e: (self.ua_choice.set("lib"), self.app.edited()))
+        r = c.row((8, 2))
+        c.lbl(r, "Browser version").pack(side="left")
+        self.f_combo(r, "ua_refresh", [("installed", "Follow installed browser (default)"),
+                                       ("catalog", "Auto-update from catalog"), ("fixed", "Keep fixed")],
+                     34).pack(side="left", padx=8)
+        c.lbl(r, "Catalog delay (days)").pack(side="left")
+        self.f_spin(r, "ua_delay_days", 0, 365).pack(side="left", padx=6)
+        c.note("Only your saved user agent or a pinned entry. Zero means release day. "
+               "The catalog ships with the app, not the browser. No browser software is updated.")
+        self.ua_version = c.note("", pady=(4, 0))
         self.ua_count = c.note("", pady=(4, 0))
         self.ua_applies = c.note("", pady=(0, 0))
 
@@ -931,6 +941,7 @@ class SettingsTab(Tab):
         self.app.work(self.app.ctl.update_check, done=done, error=error)
 
     def update_state(self, st: dict) -> None:
+        self.ua_version.configure(text=st.get("ua_note", ""))
         dns = st.get("dns") or {}
         self.dns_report = dns
         self.render_res()

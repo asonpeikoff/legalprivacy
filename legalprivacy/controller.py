@@ -1600,6 +1600,31 @@ class Controller:
         return self.mylist_state()
 
     # ── user agents (Settings) ─────────────────────────────────────────────
+    def ua_version_note(self) -> str:
+        """Show the version new identities will use. Recheck once a day or when the selection changes."""
+        from datetime import date
+        from .ua_refresh import version_for
+        from .useragents import library
+
+        ident = self.profile.identity
+        if ident.ua_mode == "rotate" or (ident.ua_mode == "mix" and not ident.ua_own_share):
+            return "Random library choices keep their original versions."
+        today = date.today()
+        key = (today, ident.ua_mode, ident.ua_pin, ident.own_ua, ident.ua_refresh, ident.ua_delay_days)
+        cached = getattr(self, "_ua_note", None)
+        if cached and cached[0] == key:
+            return cached[1]
+        if ident.ua_mode == "pin" and ident.ua_pin != "own":
+            ua = next((row["ua"] for row in library() if row["id"] == ident.ua_pin), "")
+            note = "This pin is no longer in the library. Choose another entry; until then, identities rotate."
+        else:
+            ua = ident.own_ua.strip()
+            note = "Paste or detect a user agent to check its version."
+        if ua:
+            _, note = version_for(ua, ident.ua_refresh, ident.ua_delay_days, today)
+        self._ua_note = key, note
+        return note
+
     def ua_state(self) -> dict:
         from .useragents import library
         ident = self.profile.identity
@@ -1607,12 +1632,16 @@ class Controller:
                  "release": e["release"], "share": e["share"]} for e in library()]
         return {"mode": ident.ua_mode, "rotate_every": ident.rotate_every, "pin": ident.ua_pin,
                 "own_ua": ident.own_ua, "own_share": round(float(ident.ua_own_share) * 100),
+                "ua_refresh": ident.ua_refresh, "ua_delay_days": ident.ua_delay_days, "ua_note": self.ua_version_note(),
                 "library": rows, "running": self.running,
                 "applies_to": "Every ordinary web visit, with or without a browser. The onion lane always uses "
                               "Tor Browser's fixed one."}
 
     def ua_save(self, body: dict) -> dict:
         allowed = {k: str(body[k]) for k in ("ua_mode", "rotate_every", "ua_pin", "own_ua") if k in body}
+        for key in ("ua_refresh", "ua_delay_days"):
+            if key in body:
+                allowed[key] = body[key]
         if "own_share" in body:                        # percent of identities that use your own browser's UA
             try:
                 pct = float(body["own_share"])
@@ -1641,7 +1670,9 @@ class Controller:
         wants_own = ident.ua_mode == "mix" or (ident.ua_mode == "pin" and ident.ua_pin == "own")
         if not wants_own:
             return
-        if ident.own_ua.strip():                       # known already: keep up with your browser's updates
+        if ident.own_ua.strip():
+            if ident.ua_refresh != "installed":        # Never let a local update bypass a delay or a fixed version.
+                return
             from .useragents import refreshed_ua
             exe = self._own_firefox() if "Firefox/" in ident.own_ua else self.browser_info().get("detail", "")
             fresh = refreshed_ua(ident.own_ua, exe) if exe and Path(exe).is_file() else ident.own_ua
@@ -3287,6 +3318,7 @@ class Controller:
             "lanes": stats["lanes"], "app": self.app,
             "bytes_today": stats.get("bytes_today", 0) if self.running else 0,
             "data_cap_mb": self.profile.extras.daily_data_mb,
+            "ua_note": self.ua_version_note(),
             "engine_names": self.profile.extras.engine_names,
             "engine_defaults": dict(zip(ENGINE_NAMES, SEARCH_WEIGHTS)),
             "engine_persona_defaults": dict(PERSONA_SEARCH),
