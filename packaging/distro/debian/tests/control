@@ -1,0 +1,3 @@
+Tests: starts
+Depends: @, curl
+Restrictions: allow-stderr

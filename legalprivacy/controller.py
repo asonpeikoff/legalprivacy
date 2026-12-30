@@ -34,7 +34,7 @@ from .events import EventLog
 from .feeds import FeedStore
 from .queries import QueryConfig, QuerySource
 from .onion import BUILTIN_ONION_SEEDS, clean_seed_list
-from .paths import app_dir, config_path, resolve_resource, write_private, write_private_bytes
+from .paths import app_dir, config_path, packaged, resolve_resource, write_private, write_private_bytes
 from .scheduler import MaxFailuresExceeded, Runner, build_lanes
 from .timing import about
 from .tormanager import TorManager, find_tor_binary, port_open
@@ -1772,7 +1772,7 @@ class Controller:
     # ── is this copy out of date? ────────────────────────────────────────────
     def update_state(self) -> dict:
         from . import selfupdate
-        return {"enabled": bool(self.app.get("update_check", True)), "version": __version__,
+        return {"enabled": bool(self.app.get("update_check", True)) and not packaged(), "version": __version__,
                 "can_install": selfupdate.can_self_update(),
                 **(getattr(self, "_update", None) or {"status": "unchecked"})}
 
@@ -1806,11 +1806,11 @@ class Controller:
         def loop():
             from . import selfupdate
             time.sleep(about(30))                              # the banner needs an answer soon after start-up
-            if self.app.get("update_check", True):
+            if self.app.get("update_check", True) and not packaged():
                 self.update_check()
             time.sleep(about(570))                            # automatic installs wait a while longer: not while starting
             while True:
-                if self.app.get("update_check", True):
+                if self.app.get("update_check", True) and not packaged():
                     self.update_check()
                 try:
                     selfupdate.run_once(self, __version__)    # the downloaded program keeps itself on the newest release
@@ -2109,6 +2109,10 @@ class Controller:
         from .browser import browser_support
         cfg = self.profile.transports["clearnet"]
         ok, detail = browser_support()
+        if not ok:
+            from . import systembrowser
+            if systembrowser.usable():             # no Playwright: Chromium through its own ChromeDriver
+                ok, detail = systembrowser.support()
         active = cfg.browser == "on" or (cfg.browser == "auto" and ok)
         info = {"setting": cfg.browser, "available": ok, "detail": detail,
                 "active": bool(active and ok), "visible": cfg.browser_visible}
@@ -2190,7 +2194,10 @@ class Controller:
         """The app's own Chromium/Firefox copies (a blank profile): the fallback when your Firefox can't be used."""
         cfg = self.profile.transports["clearnet"]
         info = self.browser_info()
-        from .browser import BrowserTransport, MixedBrowserTransport, find_playwright_firefox
+        from .browser import BrowserTransport, MixedBrowserTransport, find_playwright_firefox, playwright_problem
+        no_playwright = playwright_problem()
+        if no_playwright and info["active"]:
+            return self._system_browser_transport(stop, no_playwright)
         ff_only = (not info["active"] and info["detail"].startswith("No Chrome, Edge") and cfg.browser != "off"
                    and bool(find_playwright_firefox()))
         if not info["active"] and not ff_only:
@@ -2247,6 +2254,24 @@ class Controller:
         # your own browser leads the mix because most identities draw your own user agent
         # (useragents.UaChooser, 60–85% of them, re-drawn every run).
         return MixedBrowserTransport(make("chromium"), ff)
+
+    def _system_browser_transport(self, stop: threading.Event, why: str):
+        """Chromium through its ChromeDriver, where Playwright can't be used (a copy installed from a distribution)."""
+        from . import useragents as _ua
+        from .systembrowser import SystemBrowserTransport, support
+        cfg = self.profile.transports["clearnet"]
+        _ua.set_firefox_engine(False)                   # nobody claims to be Firefox: this browser is Chromium
+        try:
+            deny = self.feeds.malware_hosts() or None
+        except Exception:
+            deny = None
+        t = SystemBrowserTransport(
+            support()[1], deny_hosts=deny, low_data=self.profile.extras.low_data, proxy=cfg.proxy,
+            headless=not cfg.browser_visible, stop_event=stop, scale=lambda: self.profile.realtime_scale,
+            cookie_hours=cfg.cookie_hours, on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
+        t.silent = bool(self.profile.extras.adult)
+        self.log.info("browser", f"Browsing with {t.label} through ChromeDriver. {why}.")
+        return t
 
     def _plain_transport(self, proxy=None):
         """The plain lane: curl_cffi when it is installed, so the visit's TLS handshake and

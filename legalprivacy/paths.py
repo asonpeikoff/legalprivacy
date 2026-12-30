@@ -12,6 +12,12 @@ def getenv(name: str, default: str | None = None) -> str | None:
     return os.environ.get(f"LEGALPRIVACY_{name}") or os.environ.get(f"CRICKET_{name}") or default
 
 
+def packaged() -> bool:
+    """Installed from a distribution's own repository, which sets this in the start script. Then programs and updates come
+    from the system's package manager: the app doesn't look for a newer version of itself, or fetch Tor or browsers unasked."""
+    return getenv("PACKAGED") == "1"
+
+
 def app_dir() -> Path:
     """Per-user writable directory (config, managed Tor, browser cookies). Created on demand.
     A folder from before the rename (noisyCricket) is moved to the new name once, with the old folder left

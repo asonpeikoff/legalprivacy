@@ -1,0 +1,2 @@
+The source archive is made from the upstream tag by packaging/distro/make_source.py in the upstream repository. The script
+lists what it leaves out and why: mostly data whose terms do not fit the DFSG, and files for other platforms.

@@ -1,0 +1,42 @@
+.TH LEGALPRIVACY 1 "December 2026" "legalprivacy" "User Commands"
+.SH NAME
+legalprivacy \- believable background browsing, searches and DNS lookups
+.SH SYNOPSIS
+.B legalprivacy
+.RI [ options ]
+.SH DESCRIPTION
+Makes background web visits, searches and DNS lookups that look like a person's, so that bulk analysis of your traffic
+tells less about you. It opens a dashboard on 127.0.0.1 in your browser; nothing is sent until you start it there.
+.SH OPTIONS
+.TP
+.B \-h, \-\-help
+Show all options.
+.TP
+.B \-\-text
+Use the terminal menu instead of the dashboard.
+.TP
+.B \-\-no\-browser
+Do not open a browser.
+.TP
+.BI \-\-port " PORT"
+Dashboard port (default 8765).
+.TP
+.BI \-\-profile " PROFILE"
+Use this profile YAML instead of the saved settings.
+.TP
+.B \-\-url
+Print the dashboard link and exit.
+.TP
+.B \-\-service
+Run without a window and start the noise by itself.
+.SH ENVIRONMENT
+.TP
+.B LEGALPRIVACY_RELAY_AUTOSTART
+Set to 1 to let a public, non-exit Tor relay you enabled start with the app. This package sets it to 0.
+.TP
+.B LEGALPRIVACY_PACKAGED
+This package sets it to 1: the app then uses the Tor and browser from your package manager, and does not look for updates itself.
+.SH FILES
+.TP
+.I ~/.legalprivacy
+Settings and data.

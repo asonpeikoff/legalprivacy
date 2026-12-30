@@ -142,9 +142,10 @@ def proxy_prefs(proxy: str | None) -> dict:
 def clear_old_copies() -> None:
     """Delete private profile copies left behind by a run that was killed: they hold your bookmarks and settings."""
     import psutil
-    for d in Path(tempfile.gettempdir()).glob("lp-firefox-*"):
+    tmp = Path(tempfile.gettempdir())
+    for d in [*tmp.glob("lp-firefox-*"), *tmp.glob("lp-chromium-*")]:
         try:
-            m = re.fullmatch(r"lp-firefox-(\d+)-.*", d.name)
+            m = re.fullmatch(r"lp-(?:firefox|chromium)-(\d+)-.*", d.name)
             left = not psutil.pid_exists(int(m.group(1))) if m else time.time() - d.stat().st_mtime > 2 * 86400
             if left and d.is_dir() and not d.is_symlink():
                 shutil.rmtree(d, ignore_errors=True)
@@ -276,6 +277,7 @@ class RealFirefoxTransport:
     """The clearnet lane's browser: your own Firefox, started on a copy of your profile."""
     is_browser = True
     silent = False               # see BrowserTransport.silent
+    label = "your Firefox"
 
     def __init__(self, firefox: str, profile: Path, proxy: str | None = None, headless: bool = True,
                  stop_event: threading.Event | None = None, scale: Callable[[], float] = lambda: 1.0,
@@ -447,7 +449,7 @@ class RealFirefoxTransport:
                 self._alt = self._alt_factory()
                 if self._alt is not None:
                     return self._alt.hit(identity, target)
-            return HitResult(None, error=f"Firefox unavailable: {reason}")
+            return HitResult(None, error=f"{self.label} unavailable: {reason}")
         d = self._driver
         if self.cookie_hours and time.time() - self._cookies_at > self.cookie_hours * 3600 * self.rng.uniform(.6, 1.4):
             try:
@@ -480,7 +482,7 @@ class RealFirefoxTransport:
             res.load_ms, res.final_url = load_ms, d.current_url
             res.on_page_s = float(stats.get("seconds", 0) or 0)
             res.bytes = len(html)
-            parts = ["your Firefox " + ("click" if clicked else "address") + " 🖥",
+            parts = [self.label + " " + ("click" if clicked else "address") + " 🖥",
                      f"{stats.get('scrolls', 0)} scrolls", f"{int(float(stats.get('depth', 0) or 0) * 100)}% depth",
                      f"{float(stats.get('seconds', 0) or 0):.0f}s on page"]
             if stats.get("serp"):

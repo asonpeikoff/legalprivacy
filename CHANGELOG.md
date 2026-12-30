@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Ready for Debian's and Fedora's own repositories.** The app can now be built from source with only the libraries those
+  systems have, which is what they ask for before `apt install legalprivacy` or `dnf install legalprivacy` can work with
+  nothing added first. It is not in them yet: that needs their review. See `docs/REPOS.md`.
+- **Works without Playwright on Linux.** If Playwright is missing or broken, the noise uses your computer's Chromium through
+  ChromeDriver. Before, a broken Playwright made every page visit fail.
 - **See what Tor Browser is doing.** The Tor tab now shows a small status log under "Install and open Tor Browser":
   download speed and time left, signature check, unpacking, waiting for Tor, and any error. Before, it could look stuck
   at 90% while unpacking, and say nothing for up to 45 seconds while it waited for the app's Tor.

@@ -1,0 +1,13 @@
+#!/bin/sh
+# The dashboard starts with only packaged libraries, and answers.
+set -e
+export HOME="${AUTOPKGTEST_TMP:?}"
+legalprivacy --no-browser --port 18765 > "$HOME/out" 2>&1 &
+pid=$!
+trap 'kill $pid 2>/dev/null || true' EXIT
+for _ in $(seq 30); do
+    url=$(grep -o 'http://127[^ ]*' "$HOME/out" | head -n 1) || true
+    if [ -n "$url" ] && curl -fsS "$url" | grep -q legalPrivacy; then echo ok; exit 0; fi
+    sleep 1
+done
+cat "$HOME/out"; exit 1

@@ -4,8 +4,8 @@
 
 The signed repository is live at **https://repo.peikoff.net** (since Dec 4, 2026), on the
 autosocial server, with TLS from Let's Encrypt (auto-renewing) and a daily timer that pulls
-every new GitHub release's `.deb` and `.rpm` into it. It serves the latest GitHub release,
-v2.26.1. Installs were verified on clean systems: Debian bookworm (apt) and Fedora 40 (dnf)
+every new GitHub release's `.deb` and `.rpm` into it. It serves the latest GitHub release
+(v2.29.0 on Dec 30, 2026). Installs were verified on clean systems: Debian bookworm (apt) and Fedora 40 (dnf)
 both install and run the program. The maintainer's one remaining job is to back up
 `/var/lib/legalprivacy-repo/gnupg` (the signing key has no passphrase, so signing can run
 unattended — if the key is lost, every user has to re-trust a new one).
@@ -75,12 +75,39 @@ source packages, which is real packaging work on top of the accounts. Times are 
 |---|---|---|---|
 | Fedora COPR | Public DNF repo built by Fedora's build service from a source RPM; users `dnf copr enable` | A Fedora Account (FAS) | Hours to set up |
 | Ubuntu PPA | Public apt repo on Launchpad from a signed Debian source package | Launchpad account, your GPG key uploaded to it | Days |
-| Fedora official repos | Package review on Fedora's Bugzilla; needs a source RPM built from system libraries, no bundled Python | FAS account, a sponsor for a first package | Weeks to months |
-| Debian official archive | "Intent To Package" bug, source package, a sponsor, every dependency already in Debian (Playwright is not) | Debian mentors account, a sponsor | Months, and may not be possible with Playwright |
+| Fedora official repos | Package review on Fedora's Bugzilla | Fedora and Bugzilla accounts (same address), then a sponsor for a first package | Weeks to months |
+| Debian official archive (Ubuntu copies from it) | "Intent To Package" bug, the source package on mentors.debian.net, a sponsor | Debian mentors account and a GPG key, then a sponsor | Weeks to months |
 
-Recommended order: your own repo now, then COPR and a PPA (fast, public, anyone can use them), then the official-archive
-submissions only after the app can be built from distribution dependencies.
+### The official packages are ready to submit (section 3)
 
-A first COPR spec already exists: `packaging/fedora/legalprivacy.spec` builds the PyInstaller
-bundle the same way the GitHub release workflow does. It has not been built in COPR yet — that
-needs a Fedora Account and a COPR project, then a test build.
+`packaging/distro/` builds them from source with only the distribution's own libraries. Tested on Dec 30, 2026 on real
+Debian sid and Fedora 46 (Rawhide) systems: built, installed with the package manager, started, and made a web visit
+through the distribution's own Chromium and Tor.
+
+The older `packaging/fedora/legalprivacy.spec` is for COPR and builds the bundled program. It has not been built there yet.
+
+## 3. Submitting to Debian and Fedora
+
+Build: `MAINT="Name <address>" packaging/distro/build_deb.sh v2.30.0` (Debian); `make_source.py` and
+`packaging/distro/fedora/legalprivacy.spec` (Fedora). The name and address are published for good.
+
+| | Debian | Fedora |
+|---|---|---|
+| 1 | Release a version that has this packaging in it | The same |
+| 2 | Mail the "Intent To Package" to submit@bugs.debian.org; put the bug number in `ITP=` when building | Make a Fedora account and a Bugzilla account with the same address |
+| 3 | Make an account on mentors.debian.net with a GPG key, sign the package, upload it | File a "Package Review" bug with links to the spec and source RPM; block FE-NEEDSPONSOR |
+| 4 | File a "Request For Sponsorship" bug, answer the reviewers | Answer the reviewer; a sponsor lets you in |
+| Deadline | April 15, 2027 for Debian 14 (no new packages after that); later goes to unstable and Debian 15 | None |
+
+What differs from our own packages, and why:
+
+- **Chromium through ChromeDriver, not Playwright.** Fedora has no Playwright, and Debian's doesn't work (Debian bug
+  1129581). `legalprivacy/systembrowser.py` drives the system's Chromium. Every identity then is that browser: no phones, no
+  Firefox in the mix, and no guard against a page sending its tab to another site.
+- **No `curl_cffi`,** which neither has. The plain lane is off and page visits use the browser.
+- **The system's Tor and updates.** `LEGALPRIVACY_PACKAGED=1` stops the app from fetching its own Tor and browsers and from
+  asking GitHub for a newer version. The public Tor relay doesn't start by itself.
+- **Less data.** `make_source.py` lists what is left out and why. The safety list keeps every free source.
+
+What reviewers may still ask about: what the app is for, that much of it was written with AI tools (the README says so), and
+the terms of the host lists.

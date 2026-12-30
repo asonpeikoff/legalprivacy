@@ -146,12 +146,38 @@ def browser_summary(now: dict) -> str:
     return f"{names}, {where}{note}"
 
 
-def browser_support() -> tuple[bool, str]:
-    """(available, human-readable reason)."""
+def playwright_problem() -> str:
+    """Why Playwright can't be used here, or "". A distribution may package its Python half and its Node half separately,
+    and then the second can be missing or of another version, which only shows when a browser is started."""
     try:
         import playwright  # noqa: F401
     except ImportError:
-        return False, "Python package 'playwright' is not installed (pip install playwright)"
+        return "Python package 'playwright' is not installed (pip install playwright)"
+    try:
+        from playwright._impl._driver import compute_driver_executable
+        drv = compute_driver_executable()
+        files = [Path(str(x)) for x in (drv if isinstance(drv, (tuple, list)) else [drv])]
+        missing = next((f for f in files if not f.exists()), None)
+        if missing:
+            return f"Playwright's driver is missing ({missing})"
+        if str(files[-1]).startswith("/usr/share/nodejs/"):
+            from playwright._repo_version import version
+            for pkg in (files[-1].parent.parent / "playwright-core" / "package.json", files[-1].parent / "package.json"):
+                if pkg.exists():
+                    node = str(json.loads(pkg.read_text(encoding="utf-8")).get("version", ""))
+                    if node.split(".")[:2] != str(version).split(".")[:2]:
+                        return f"Playwright's driver is version {node}, but its Python package is {version}"
+                    break
+    except Exception:
+        return ""                                  # laid out some other way: starting it will tell
+    return ""
+
+
+def browser_support() -> tuple[bool, str]:
+    """(available, human-readable reason)."""
+    why = playwright_problem()
+    if why:
+        return False, why
     exe = find_browser()
     if not exe:
         return False, "No Chrome, Edge, Brave or Chromium found on this computer"

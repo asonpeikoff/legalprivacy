@@ -17,12 +17,14 @@ import sys
 import threading
 import time
 
+from .paths import packaged
+
 RETRY_AFTER = 6 * 3600
 TIMEOUT = 20 * 60
 
 
 def enabled() -> bool:
-    return os.environ.get("LEGALPRIVACY_AUTOINSTALL", "1") != "0"
+    return os.environ.get("LEGALPRIVACY_AUTOINSTALL", "0" if packaged() else "1") != "0"
 
 
 def command(name: str) -> tuple[list[str], dict | None]:

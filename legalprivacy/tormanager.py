@@ -30,7 +30,7 @@ from typing import Any, Callable
 
 from .config import BANNED_RELAYS, valid_bridge_line
 from .events import EventLog
-from .paths import tor_dir
+from .paths import packaged, tor_dir
 from . import core_logic as core
 from . import tordns
 from .bridgehealth import BridgeHealth
@@ -246,7 +246,7 @@ class TorManager:
         self._refused_n = 0
         self.bridge_in_use: dict | None = None  # the bridge Tor is connected through right now
         self.anon_os: dict | None = None        # Whonix / Qubes-Whonix: the gateway's Tor is used (set by the controller)
-        self.auto_install = auto_install
+        self.auto_install = auto_install and not packaged()       # else the system's own Tor, kept current by the system
         self.dns_port_cfg, self.dns_lan, self.dns_lan_addr = dns_port, dns_lan, dns_lan_addr   # Tor DNS (optional)
         self.dns_host = tordns.bind_address(dns_lan, dns_lan_addr)
         self.dns_port = 0                       # the port actually in use (set when Tor is launched)
@@ -526,6 +526,8 @@ class TorManager:
         self.state = "starting"
         self.binary = find_tor_binary()
         if not self.binary:
+            if packaged():
+                raise RuntimeError("Tor is not installed. Install the 'tor' package with your package manager.")
             if not self.auto_install:
                 raise RuntimeError("Tor is not installed. Click 'Install Tor' on the Tor tab.")
             self.log.info("tor", "Tor not found on this computer — installing the official bundle…")

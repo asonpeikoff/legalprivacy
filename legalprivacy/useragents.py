@@ -370,11 +370,20 @@ def detect_own_ua(timeout: float = 45) -> dict:
     Returns {"ua": ...} or {"error": ...}. Needs the playwright package and a
     Chromium-family browser; otherwise paste your UA by hand (chrome://version).
     """
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        return {"error": "Playwright is not installed here; paste your browser's user agent instead."}
-    from .browser import find_browser
+    from .browser import find_browser, playwright_problem
+    if playwright_problem():
+        from . import systembrowser
+        if not systembrowser.usable():
+            return {"error": "Playwright is not installed here; paste your browser's user agent instead."}
+        t = systembrowser.SystemBrowserTransport(systembrowser.support()[1])
+        try:
+            t._ensure()
+            return {"ua": t.user_agent}
+        except Exception as exc:
+            return {"error": f"Could not start your browser to read its user agent: {exc}"}
+        finally:
+            t.close()
+    from playwright.sync_api import sync_playwright
     exe = find_browser()
     try:
         with sync_playwright() as pw:

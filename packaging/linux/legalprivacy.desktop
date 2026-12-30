@@ -6,5 +6,6 @@ Comment=Believable background browsing, so bulk analysis of your traffic tells m
 Exec=legalprivacy
 Icon=legalprivacy
 Categories=Network;Security;
+Keywords=privacy;noise;browsing;tor;dns;
 Terminal=false
 StartupNotify=false

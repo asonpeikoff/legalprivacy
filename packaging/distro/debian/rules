@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with python3
+
+override_dh_auto_configure override_dh_auto_build override_dh_auto_clean:
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	HOME=$(CURDIR)/debian/home python3 -B -m pytest -q -p no:cacheprovider tests/test_adult.py tests/test_docker_health.py \
+		tests/test_torbrowser.py tests/test_torlane.py tests/test_scheduler.py tests/test_systembrowser.py || exit 1
+endif
+	rm -rf debian/home
+
+override_dh_auto_install:
+
+override_dh_python3:
+	dh_python3 /usr/share/legalprivacy

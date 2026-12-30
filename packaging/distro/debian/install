@@ -1,0 +1,8 @@
+debian/bin/legalprivacy /usr/bin
+legalprivacy /usr/share/legalprivacy
+data/feeds/snapshot.json.gz /usr/share/legalprivacy/data/feeds
+data/wordlists/words.txt /usr/share/legalprivacy/data/wordlists
+profiles/example.yaml /usr/share/legalprivacy/profiles
+packaging/linux/legalprivacy.desktop /usr/share/applications
+packaging/linux/legalprivacy.png /usr/share/icons/hicolor/128x128/apps
+packaging/linux/49-legalprivacy.rules /usr/share/polkit-1/rules.d

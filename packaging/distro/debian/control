@@ -1,0 +1,38 @@
+Source: legalprivacy
+Section: net
+Priority: optional
+Maintainer: @MAINTAINER@
+Build-Depends: debhelper-compat (= 13), dh-python, python3
+Build-Depends-Indep: python3-paramiko <!nocheck>,
+                     python3-psutil <!nocheck>,
+                     python3-pytest <!nocheck>,
+                     python3-requests <!nocheck>,
+                     python3-selenium <!nocheck>,
+                     python3-socks <!nocheck>,
+                     python3-yaml <!nocheck>
+Standards-Version: 4.7.2
+Homepage: https://github.com/asonpeikoff/legalprivacy
+Vcs-Browser: https://github.com/asonpeikoff/legalprivacy
+Vcs-Git: https://github.com/asonpeikoff/legalprivacy.git
+Rules-Requires-Root: no
+
+Package: legalprivacy
+Architecture: all
+Depends: python3-psutil,
+         python3-requests,
+         python3-selenium,
+         python3-socks,
+         python3-yaml,
+         ${misc:Depends},
+         ${python3:Depends}
+Recommends: chromium, chromium-driver, python3-venv, tor, tor-geoipdb
+Suggests: gnupg, python3-paramiko, python3-tk
+Description: believable background browsing, searches and DNS lookups
+ legalPrivacy visits websites, searches and looks up names in the background
+ the way a person would, with a daily rhythm, pauses and return visits, so that
+ bulk analysis of your traffic tells much less about you. It is a successor in
+ spirit to the TrackMeNot browser extension.
+ .
+ It is controlled from a dashboard on 127.0.0.1, which also shows graphs that
+ compare your own traffic with the noise. Visits can go through Tor to onion
+ sites if tor is installed.

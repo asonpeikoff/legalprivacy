@@ -165,7 +165,6 @@ jobs:
             |---|---|---|
             | Linux (any distribution, recommended) | `legalprivacy-x86_64.AppImage` | `chmod +x legalprivacy-x86_64.AppImage && ./legalprivacy-x86_64.AppImage` |
             | Linux (plain program) | `legalprivacy-launch-linux` | `chmod +x legalprivacy-launch-linux && ./legalprivacy-launch-linux` |
-
             | Fedora, RHEL, openSUSE | `legalprivacy-*.x86_64.rpm` | `sudo dnf install ./legalprivacy-*.x86_64.rpm`, then `legalprivacy` or the applications menu |
             | Debian, Ubuntu, Mint | `legalprivacy_*_amd64.deb` | `sudo apt install ./legalprivacy_*_amd64.deb`, then `legalprivacy` or the applications menu |
 

@@ -399,6 +399,12 @@ entries from the copy. Select the themes you want before you turn rotation back 
   the target up to five times when it is blocked, and skips the round if all five are blocked; DNS bursts are filtered
   the same way. The onion lane is exempt: `.onion` names never leave this computer as DNS, and its list is vetted.
   Blocked visits and lookups are logged in plain words, and the guard counts them.
+- **Chromium without Playwright (Linux).** Where Playwright is missing or its parts don't match, the noise drives the
+  computer's own Chromium through ChromeDriver and Selenium, with a blank profile deleted afterwards. It never says it is
+  headless or driven, sends no WebRTC around a proxy, and refuses hosts on the malware list. Every identity is that one browser:
+  no phones and no Firefox (`systembrowser.py`).
+- **A copy from a distribution's repository** (`LEGALPRIVACY_PACKAGED=1`) uses the system's Tor and browser, and leaves updates
+  to the package manager.
 - **No prefetching in the noise browser.** The Playwright browsers and the copy of your real Firefox get prefetching
   switched off (DNS prefetch, link prefetch, speculative connects — `realfirefox.NOISE_PREFS`), so loading a noise page
   never looks up a host the noise did not choose to visit. Your real Firefox profile is never touched: the prefs go
