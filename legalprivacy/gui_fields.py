@@ -64,6 +64,7 @@ FIELDS: dict[str, tuple[tuple, str]] = {
     "ua_mode": (("identity", "ua_mode"), "str"), "rotate_every": (("identity", "rotate_every"), "str"),
     "ua_pin": (("identity", "ua_pin"), "str"), "own_ua": (("identity", "own_ua"), "str"),
     "ua_own_share": (("identity", "ua_own_share"), "pct"),
+    "ua_refresh": (("identity", "ua_refresh"), "str"), "ua_delay_days": (("identity", "ua_delay_days"), "int"),
     "mylist_enabled": (("mylist", "enabled"), "bool"), "mylist_share": (("mylist", "random_share"), "pct"),
     "mylist_sites": (("mylist", "sites"), "raw"), "mylist_weights": (("mylist", "weights"), "raw"),
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Check the browser version used by new identities.** Both Settings screens warn when it falls behind
+  the app's release catalog. You can keep a fixed version or follow the catalog after a delay you choose.
+  Existing settings still follow the installed browser where possible.
+
 ## v2.29.0
 
 - **A checkbox for adult sites.** Off by default, for adults only (Settings, Extras, "Adult"). With it on, the noise spends

@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import date
 from pathlib import Path
 
 from . import ua_catalog
@@ -259,9 +260,18 @@ class UaChooser:
         self._key = None
         self._entry: dict | None = None
 
+    def _refresh(self, entry: dict) -> dict:
+        if getattr(self.cfg, "ua_refresh", "installed") != "catalog":
+            return entry
+        from .ua_refresh import version_for
+        ua, _ = version_for(entry["ua"], "catalog", self.cfg.ua_delay_days, date.fromtimestamp(self.clock()))
+        return dict(entry, ua=ua, id=ua_id(ua)) if ua != entry["ua"] else entry
+
     def _own_entry(self) -> dict | None:
         """Your own browser, marked as yours: with "your own Firefox" as the engine, these visits run in it."""
-        return dict(entry_from_ua(self.cfg.own_ua), own=True) if self.cfg.own_ua.strip() else None
+        if not self.cfg.own_ua.strip():
+            return None
+        return self._refresh(dict(entry_from_ua(self.cfg.own_ua), own=True))
 
     def pinned_entry(self) -> dict | None:
         pin = (self.cfg.ua_pin or "").strip()
@@ -272,7 +282,7 @@ class UaChooser:
                 e = {k: v for k, v in e.items() if k not in ("group", "share")}
                 if e["mobile"]:
                     e["device"] = DEFAULT_DEVICE if e["persona"] == "mobile-iphone" else "Pixel 7"
-                return e
+                return self._refresh(e)
         return None
 
     def _period_key(self) -> str:

@@ -890,6 +890,10 @@ class HelpTab(Tab):
                                            "Example: 'https://search.example.org/?q={query}'. Use only public search "
                                            "pages without access keys. Restart the app and set a share in Settings, "
                                            "Search engines."),
+                ("Browser version.", "In Settings, User agent, follow the installed browser, keep a fixed version or "
+                                      "use the app's release catalog. The delay starts on the listed release date, or "
+                                      "at the end of the month for iPhone Safari. Only new identities change. "
+                                      "Aging means two or three releases behind; outdated means four or more."),
                 ("Look like yourself.", "Add the sites you really use on My List, then check the ML tab: it shows how easily "
                                         "your traffic can be told apart from the noise, and which settings help."),
                 ("Tor.", "Off by default. With Tor on, legalPrivacy can visit .onion sites through its own private "

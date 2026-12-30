@@ -257,6 +257,8 @@ class IdentityConfig:
     own_ua: str = ""              # your browser's user agent (stored only on this computer)
     ua_own_share: float = 0.85    # mix mode: share of identities that use your own browser's user agent (0 to 1);
                                   # the rest get a random one from the library
+    ua_refresh: str = "installed"  # installed browser (existing behavior), catalog or fixed
+    ua_delay_days: int = 5         # whole local days after the catalog release date
 
     def validate(self) -> None:
         if self.ua_mode not in ("rotate", "pin", "mix"):
@@ -265,6 +267,10 @@ class IdentityConfig:
             raise ConfigError("identity.ua_own_share must be between 0 and 1")
         if self.rotate_every not in ("hour", "day"):
             raise ConfigError("identity.rotate_every must be hour or day")
+        if self.ua_refresh not in ("installed", "catalog", "fixed"):
+            raise ConfigError("identity.ua_refresh must be installed, catalog or fixed")
+        if type(self.ua_delay_days) is not int or not 0 <= self.ua_delay_days <= 365:
+            raise ConfigError("identity.ua_delay_days must be a whole number from 0 to 365")
         if len(self.own_ua) > 600:
             raise ConfigError("identity.own_ua is too long")
 
@@ -776,7 +782,8 @@ def apply_overrides(profile: Profile, raw: dict[str, Any], *, interest_warnings:
         merged = profile.identity.__dict__ | p["identity"]
         vals = {k: v for k, v in merged.items() if k in IdentityConfig.__dataclass_fields__}
         share = vals.pop("ua_own_share", None)
-        profile.identity = IdentityConfig(**{k: str(v) for k, v in vals.items()})
+        delay = vals.pop("ua_delay_days", IdentityConfig.ua_delay_days)
+        profile.identity = IdentityConfig(ua_delay_days=delay, **{k: str(v) for k, v in vals.items()})
         if share is not None:
             try:
                 profile.identity.ua_own_share = float(share)

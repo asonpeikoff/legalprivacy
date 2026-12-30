@@ -115,6 +115,38 @@ blocking; your own Firefox keeps your add-ons. Downloads are read into memory an
   stops), so returning visits are not cookieless. The dashboard names the browsers in use and whether the window is hidden
 (`browser.describe_transport`, `browser_summary`).
 
+### Browser version for new identities
+
+In **Settings → User agent**, choose **Browser version**. This affects your saved user agent (including
+its share of Mix) or one pinned library entry. It does not change random draws, Tor Browser, a real
+browser installation or an identity already in use.
+
+- **Follow installed browser** (default): at startup, update your saved desktop version only if the local
+  browser family and operating system match. A library pin stays fixed.
+- **Auto-update from catalog**: each new identity uses the newest eligible version in the app's bundled
+  catalog, never below the saved version. This works across operating systems, including in Docker.
+  **Catalog delay (days)** accepts 0 to 365 whole days. The default is 5. Zero means release day.
+  For a release dated March 10, a delay of 5 makes it eligible on March 15, local time.
+- **Keep fixed**: use the saved string or library entry, without checking the installed version.
+
+Catalog mode does not overwrite your saved string or pin. Changing the delay or switching to fixed can
+therefore return to an earlier version. If a pin leaves the library, select a new entry. The app rotates
+until you do. Settings compares the version for new identities to releases in the catalog. **Current**
+means at most one release behind, **Aging** means two or three, and **Outdated** means four or more.
+
+The catalog ships with the app. There is no online lookup. Chrome (including Android) and Chromium use
+the catalog's Chrome dates. Desktop Firefox uses stable releases, not the ESR schedule. For iPhone Safari
+the catalog gives only the month, so the delay starts on the last day of that month. Unknown formats
+and other browser families do not get catalog updates. The reported version can differ from the
+installed browser. For a fixed match, paste its user agent and choose **Keep fixed**.
+
+Equivalent settings under the existing `profile.identity` section in `config.yaml`:
+
+```yaml
+ua_refresh: catalog  # installed, catalog or fixed
+ua_delay_days: 5
+```
+
 ## 3b. The browser plugin (Firefox first)
 
 `browser-extension/legalprivacy/` (formerly `browser-extension/firefox/`) is a Manifest V3 add-on that lets the desktop app drive your

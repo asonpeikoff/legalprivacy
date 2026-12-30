@@ -393,6 +393,18 @@ def test_every_tab_opens_and_the_controls_match_the_profile(tk_app):
         assert vals[k] == want[k], k
 
 
+def test_settings_save_the_catalog_delay_and_show_the_effective_version(tk_app):
+    app = tk_app
+    settings = _tab(app, "Settings")
+    app.nb.select(app.tabs.index(settings))
+    app.pump_for(1.0)
+    settings.load({"ua_refresh": "catalog", "ua_delay_days": 0})
+    app.pump_for(2.0)
+    assert app.ctl.profile.identity.ua_refresh == "catalog"
+    assert app.ctl.profile.identity.ua_delay_days == 0
+    assert settings.ua_version.cget("text") == app.ctl.ua_version_note()
+
+
 def test_the_traffic_mix_bar_adds_up_to_100_and_saves(tk_app):
     app = tk_app
     app.pump_for(1.0)
