@@ -23,6 +23,7 @@ import threading
 import time
 
 from . import core_logic as core
+from .members import runners
 from .timing import about
 
 STALL_SECONDS = 20 * 60
@@ -234,7 +235,7 @@ class KeepAlive:
         tm = getattr(ctl, "tor", None)
         r = ctl.runner
         if tm is None or r is None or getattr(ctl, "tor_user_stopped", False) \
-                or not any(ln.name == "tor" for ln in r.lanes):
+                or not any(ln.name == "tor" for p in runners(r) for ln in p.lanes):
             return None
         if getattr(tm, "state", "") not in ("stopped", "error"):
             self._tor_tries = 0
@@ -257,7 +258,11 @@ class KeepAlive:
         proves Tor is usable, and a usable Tor is never restarted). A Tor restart is a wait, not an end. Never stops
         the noise."""
         wall = self.wall()
-        lane = next((ln for ln in r.lanes if ln.name == "tor"), None)
+        group = runners(r)
+        # Look at an active person's lane first. A quiet primary does not turn off the shared client's watchdog.
+        lanes = [(p, ln) for p in group for ln in p.lanes if ln.name == "tor"]
+        r, lane = next(((p, ln) for p, ln in lanes if getattr(p, "hour_target", 0) and not p.paused),
+                       lanes[0] if lanes else (r, None))
         tm = getattr(self.ctl, "tor", None)
         if lane is None or "onion" not in lane.engines or tm is None or getattr(self.ctl, "tor_user_stopped", False):
             self._expected_since = None                   # onion noise is off (or you stopped Tor): no episode
@@ -285,7 +290,7 @@ class KeepAlive:
         # test page that loads proves Tor works, so it ends the episode too: before this, a working Tor (test page
         # loaded, onion visits just not due yet) was still given a new identity, restarted, wiped and switched to other
         # bridges every 10-15 minutes, and the alarm went off over a Tor that was fine.
-        ok_at = max(float(getattr(r, "last_onion_ok", 0.0) or 0.0), self._last_probe_ok)
+        ok_at = self._last_ok(group)
         if ok_at > self._lad_last_ok:                     # a page loaded since: all clear
             self._lad_last_ok = ok_at
             self._lad_reset(loaded=True)
@@ -383,16 +388,20 @@ class KeepAlive:
             did = "tor"
         return did
 
+    def _last_ok(self, group) -> float:
+        return max(self._last_probe_ok, *(float(getattr(p, "last_onion_ok", 0) or 0) for p in group))
+
     def proof(self) -> dict | None:
         """Whether Tor is proven to work right now, for the status pill (see tor_proof). None while no onion noise runs."""
         r = getattr(self.ctl, "runner", None)
-        if r is None or not getattr(self.ctl, "running", False) \
-                or not any(ln.name == "tor" and "onion" in ln.engines for ln in r.lanes):
+        if r is None or not getattr(self.ctl, "running", False):
             return None
-        last_ok = max(float(getattr(r, "last_onion_ok", 0.0) or 0.0), self._last_probe_ok)
-        planned = getattr(r, "hour", 0) is not None
-        return tor_proof(last_ok, float(self._expected_since or getattr(r, "started_at", 0.0) or 0.0), self.wall(),
-                         quiet=planned and not getattr(r, "hour_target", 0))
+        group = [p for p in runners(r) if any(ln.name == "tor" and "onion" in ln.engines for ln in p.lanes)]
+        if not group:
+            return None
+        quiet = all(getattr(p, "hour", 0) is not None and not getattr(p, "hour_target", 0) for p in group)
+        return tor_proof(self._last_ok(group), float(self._expected_since or getattr(r, "started_at", 0.0) or 0.0),
+                         self.wall(), quiet=quiet)
 
     def tor_usable(self, why: str = "a Tor check") -> None:
         """A page loaded through Tor outside the noise (the automatic check, Test Tor, the exit check): Tor is usable.
@@ -483,6 +492,9 @@ class KeepAlive:
             r.paused = False
             ctl.log.info("app", "The noise had paused itself. Woke it up.")
             return "woke"
+        if getattr(r, "members", None) and r._data_capped():  # a child may have crossed the household cap
+            self._up(now)
+            return None
         did = self._tor_down(now) or self._tor_check(r, now)
         if did:
             self._up(now)
@@ -492,12 +504,15 @@ class KeepAlive:
             return None
         wall = self.wall()
         why = None
-        if wall - r.last_beat > STALL_SECONDS:
-            why = f"The noise looks stuck (nothing moved for {STALL_SECONDS // 60} minutes)."
-        elif getattr(r, "hour_target", 0) >= 1:
-            silent = wall - self._last_sent(r)
-            if silent > SILENT_ANYWAY_SECONDS or (silent > SILENT_SECONDS and self._plan_left(r)):
-                why = f"Nothing has been sent for {int(silent // 60)} minutes although some is due."
+        for person in runners(r):
+            if wall - person.last_beat > STALL_SECONDS:
+                why = f"The noise looks stuck (nothing moved for {STALL_SECONDS // 60} minutes)."
+                break
+            if not person.paused and getattr(person, "hour_target", 0) >= 1:
+                silent = wall - self._last_sent(person)
+                if silent > SILENT_ANYWAY_SECONDS or (silent > SILENT_SECONDS and self._plan_left(person)):
+                    why = f"Nothing has been sent for {int(silent // 60)} minutes although some is due."
+                    break
         if why is None:
             self._up(now)
             return None

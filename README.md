@@ -472,7 +472,8 @@ All optional:
 - **Interests:** a few steady themes at a time, changing every so often
 - **Adult:** off by default, for adults only. About once a day, a sitting on one of 20 well-known adult sites: searching,
   staying on a video, searching again
-- **Household:** noise from 2–5 virtual people with their own devices, browsers and hours
+- **Household:** keep the random household, or [set up named people](docs/FEATURES.md#named-household).
+  Run up to five people at the same time, each with separate browsing sessions, hours, searches and interests.
 - **Search engines:** how often each is used
 - **More typos** in searches, **polite mode** (no site twice within a minute), **low-data mode**,
   a **daily data cap**, **Prometheus metrics** at `/metrics`

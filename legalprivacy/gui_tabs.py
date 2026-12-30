@@ -78,6 +78,9 @@ class DashboardTab(Tab):
         self.test_banner = Banner(head, "", "info", host=head)
         self.test_banner.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.test_banner.grid_remove()
+        self.people = Banner(head, "", "info", host=head)
+        self.people.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.people.grid_remove()
         self._test_id = 0
         self.max_banner = Banner(head, "", "warn", host=head)
         self.max_banner.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
@@ -417,6 +420,12 @@ class DashboardTab(Tab):
     def update_state(self, st: dict) -> None:
         kind, text = L.run_status(st)
         self.state_var.set(text)
+        if st.get("household"):
+            self.people.configure(text="   /   ".join(f"{p['name']} · {p['state']} · {p['hits']} hits"
+                                                      for p in st["household"]))
+            self.people.grid()
+        else:
+            self.people.grid_remove()
         if not self.b_max.instate(["disabled"]) and time.time() - self._max_pressed > 3:
             self._show_max(st.get("max_traffic"))       # just after a press, a state read before it may still arrive
         u = st.get("update") or {}

@@ -397,6 +397,8 @@ class UIServer:
                         return self._json(getattr(ctl, "remote_" + path[12:])(body))
                     elif path.startswith("/api/tor/"):
                         return self._json(ctl.tor_action(path.rsplit("/", 1)[1]))
+                    elif path == "/api/household":
+                        return self._json(ctl.household_action(body))
                     elif path == "/api/config":
                         return self._json(ctl.apply_config(body))
                     elif path == "/api/maxtraffic":

@@ -211,6 +211,8 @@ class Runner:
         self.save_history = True        # Panic turns this off so late visits are not written back to disk
         self.started_at = time.time()
         self.day = time.localtime().tm_yday
+        self.members: dict[str, Runner] = {}
+        self.primary: Runner | None = None
         self.paused = False
         self._hit_seq = 0
         self.day_failures = 0           # counted for the statistics only: failures never pause or stop the noise
@@ -270,8 +272,18 @@ class Runner:
                              mobile=lambda: (self._mobile_now, tc.device if tc else "iPhone 13"))
         self._hour_end = 0.0
 
+    @property
+    def paused(self):
+        return (self.primary and self.primary.paused) or self._paused
+
+    @paused.setter
+    def paused(self, value):
+        self._paused = value
+
     def _emit(self, level: str, source: str, msg: str, **data) -> None:
         if self.log:
+            if self.primary is not None:
+                msg = f"{self.profile.name}: {msg}"
             self.log.add(level, source, msg, data or None)
 
     def _stopped(self) -> bool:
@@ -280,6 +292,8 @@ class Runner:
     def _set_current(self, lane: Lane, rec: dict) -> None:
         # Keyed by lane and thread: the main stream and the side streams can be on the same lane at once.
         with self._current_lock:
+            if self.primary or self.members:
+                rec = dict(rec, member=self.profile.name)
             self._current[f"{lane.name}#{threading.get_ident()}"] = rec
 
     def _clear_current(self, lane: Lane) -> None:
@@ -597,7 +611,7 @@ class Runner:
         if d is None:
             import json
             try:
-                if self.rate is None:                       # tests and the command line keep it in memory only
+                if self.rate is None or self.primary:       # only the primary owns the on-disk cache
                     raise OSError
                 raw = json.loads(self._dead_path().read_text(encoding="utf-8"))
                 d = {h: (int(v[0]), float(v[1])) for h, v in raw.items()}
@@ -633,7 +647,7 @@ class Runner:
 
     def _save_dead(self) -> None:
         import json
-        if self.rate is None:
+        if self.rate is None or self.primary:
             return
         try:
             self._dead_path().write_text(json.dumps({h: list(v) for h, v in self._dead_sites().items()}), encoding="utf-8")
@@ -688,7 +702,10 @@ class Runner:
 
     def _data_capped(self) -> bool:
         ex = getattr(self.profile, "extras", None)
-        return bool(ex and ex.daily_data_mb > 0 and self.bytes_today >= ex.daily_data_mb * 1_000_000)
+        if self.primary and self.primary._data_capped():
+            return True
+        return bool(ex and ex.daily_data_mb > 0
+                    and self.bytes_today + sum(r.bytes_today for r in self.members.values()) >= ex.daily_data_mb * 1_000_000)
 
     def reset_budgets(self) -> None:
         for lane in self.lanes:
@@ -948,7 +965,7 @@ class Runner:
 
     def _lane_loop_body(self, lane: Lane) -> None:
         while not self._stopped():
-            if self.paused or self.hour is None:
+            if self.paused or self.hour is None or self._data_capped():
                 self.sleep_fn(1.0)
                 continue
             if self._activity_says_wait():
@@ -1017,7 +1034,7 @@ class Runner:
             self.sleep_fn(self.rng.uniform(4.0, 20.0) * self.profile.realtime_scale)
             if self._stopped():
                 return
-            if self.paused or self.hour is None or not self.turns.is_behind(lane.name) \
+            if self.paused or self.hour is None or self._data_capped() or not self.turns.is_behind(lane.name) \
                     or lane.budgets["onion"].exhausted or not lane.open or self._my_turn(lane) is not True:
                 continue
             try:
@@ -1297,6 +1314,10 @@ class Runner:
         same day, the same session and the same Tor. Today's counts and data, this hour's spending, "Running for", the
         request numbers and Tor's health all carry over: "Hits today" means today, a restart is no way round the daily
         limits, and the Tor ladder and alarm do not forget how long no onion page has loaded."""
+        # A late child hit locks child then primary. Never take their locks in the opposite order.
+        for key, member in self.members.items():
+            if key in prev.members:
+                member.carry_over(prev.members[key])
         with prev._rec_lock:
             self._hit_seq = max(self._hit_seq, prev._hit_seq)
             self.session_started = prev.session_started
@@ -1310,7 +1331,9 @@ class Runner:
                     self.__dict__[k] = prev.__dict__[k]
             if prev.day != self.day:
                 return                                  # a new day: today's counts start at zero, as they should
-            self.bytes_today = prev.bytes_today
+            # Disabling/removing someone must not refund their use against the shared daily cap.
+            self.bytes_today = prev.bytes_today + sum(r.bytes_today for k, r in prev.members.items()
+                                                     if k not in self.members)
             if self._lane_base() == prev._lane_base():       # a changed mix is measured afresh
                 self.turns.copy_recent(prev.turns)
             self.day_failures, self.day_onion_failures = prev.day_failures, prev.day_onion_failures
@@ -1338,13 +1361,10 @@ class Runner:
 
     def _record_hit(self, lane: Lane, eng_name: str, identity: Identity,
                     target: Target, result: HitResult) -> dict:
-        with self._rec_lock:
-            self._hit_seq += 1
-            seq = self._hit_seq                 # read inside the lock: two lanes must never share a number
         status = f"HTTP {result.status}" if result.status else (result.error or "ERROR")
         shown = _shown(target)
         rec = {
-            "seq": seq, "ts": time.time(), "lane": lane.name, "engine": eng_name,
+            "ts": time.time(), "lane": lane.name, "engine": eng_name,
             "url": shown, "status": result.status, "ok": result.ok,
             "error": result.error, "latency_ms": getattr(result, "latency_ms", None),
             "identity": getattr(identity, "id", None),
@@ -1354,7 +1374,15 @@ class Runner:
         if eng_name == "onion" and target.kind == "html":
             from .onion import builtin_site_name
             rec["site"] = builtin_site_name(target.url) or "a site from your own list"
-        self.hit_log.append(rec)
+        if self.members or self.primary:
+            rec["member"] = self.profile.name
+        # Publish in order so a dashboard polling after a sequence number cannot miss a slower lane.
+        with self._rec_lock:
+            self._hit_seq += 1
+            rec["seq"] = self._hit_seq
+            self.hit_log.append(rec)
+        if self.primary:
+            self.primary.adopt_hits([rec])
         from . import graphhistory as _history
         _history.note_hit(lane.name, bool(result.ok), result.error, page=eng_name not in SIDE_KINDS)
         if self.save_history:
@@ -1857,7 +1885,7 @@ class Runner:
     def _side_loop(self, eng_name: str) -> None:
         """One kind of noise on its own schedule, at the same time as everything else."""
         while not self._stopped():
-            if self.paused or self.hour is None:
+            if self.paused or self.hour is None or self._data_capped():
                 self.sleep_fn(1.0)
                 continue
             lanes = [ln for ln in self.lanes
@@ -1875,7 +1903,7 @@ class Runner:
             self.sleep_fn(min(gap, seconds_left) * self.profile.realtime_scale)
             if eng_name == "dns":
                 self._wait_for_a_page(min(gap, 120.0))
-            if self._stopped() or self.paused:
+            if self._stopped() or self.paused or self._data_capped():
                 continue
             ident = lane.identity or self._identity_pacer_for(lane)[0]
             target = self._make_target(lane, eng_name, ident)
@@ -1960,7 +1988,8 @@ class Runner:
             if now.tm_yday != self.day:
                 self.day = now.tm_yday
                 self.reset_budgets()
-                self.paused = False if self.paused == "failures" else self.paused
+                if self._paused == "failures":
+                    self.paused = False
             if self.rate is not None and now.tm_hour != self.hour:
                 first = self.hour is None
                 total = self.plan_hour(now.tm_hour)

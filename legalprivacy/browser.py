@@ -340,6 +340,7 @@ class BrowserTransport(Transport):
                  cookie_vary: bool = True):
         self.cookie_hours = max(0.0, float(cookie_hours or 0))   # 0 = forget cookies when a session ends
         self.cookie_vary = bool(cookie_vary)
+        self.member_id = ""  # Set before the first tab. Keep the original paths for the primary person.
         self.engine = engine if engine in ("chromium", "firefox") else "chromium"
         self.offscreen = offscreen and not headless and self.engine == "chromium"
         self.low_data = low_data
@@ -566,7 +567,8 @@ class BrowserTransport(Transport):
         from .paths import app_dir
         # One jar per engine: identities are tabs in one window, and tabs share cookies, like a real person's.
         # (Per-identity jars were tried: they need a context per identity, which breaks the one-window model.)
-        return app_dir() / "browser" / f"cookies-{self.engine}-{'mobile' if mobile else 'desktop'}.json"
+        folder = app_dir() / "browser" / getattr(self, "member_id", "")
+        return folder / f"cookies-{self.engine}-{'mobile' if mobile else 'desktop'}.json"
 
     def _lifetime(self) -> float:
         """Seconds a new jar lives: the setting, or 60-140% of it when 'vary' is on."""
@@ -873,7 +875,8 @@ class BrowserTransport(Transport):
         ua = getattr(identity, "user_agent", "") or None
         plat = getattr(identity, "platform", "") or ("Android" if mobile else "Windows")
         from . import fingerprint
-        fseed = fingerprint.seed_for(key)              # this identity's own fingerprint, not the shared one
+        member = getattr(self, "member_id", "")
+        fseed = fingerprint.seed_for((member, key) if member else key)
         # The client-hint override is computed once: the DevTools override below sets the low-entropy hints,
         # and the same values go into the fingerprint script, which answers the high-entropy ones.
         # Safari and Firefox identities get no metadata and no hints.

@@ -885,6 +885,10 @@ class HelpTab(Tab):
                                           "everything the app says, including starts and stops, Tor's own messages and warnings."),
                 ("Getting started.", "Everything already has the recommended setting. Press Start; the first action comes "
                                      "within seconds. Settings save themselves."),
+                ("Named household.", "In Settings, under Household, edit the first person or import their config.yaml. "
+                                     "Import person adds another. Review the settings before saving. People share custom "
+                                     "themes, Tor and the first person's data cap, but not hours, activity, searches or "
+                                     "browser sessions. Pause and Stop affect everyone. Names appear in Requests."),
                 ("Custom search engines.", "Stop the app. In config.yaml, add a name and HTTPS address under "
                                            "profile.extras.custom_search_engines, for example "
                                            "Example: 'https://search.example.org/?q={query}'. Use only public search "

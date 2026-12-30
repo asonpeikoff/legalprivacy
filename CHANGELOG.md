@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Run up to five named people in one dashboard or Docker container.** Import or edit each
+  person's browsing preferences on the web or desktop. Each person has separate hours, activity,
+  interests, searches and browser sessions. They share the theme library, network settings and
+  one Tor client and relay. Existing single-person and random households work as before.
+
 - **The malware list updates again.** The noise browser refuses hosts that are spreading malware, but the list's source
   (abuse.ch) closed its open download on October 21, 2026, so the list went stale, or stayed empty on a new install. It now comes
   from malware-filter, which publishes the same data every 12 hours.

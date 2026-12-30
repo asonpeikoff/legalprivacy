@@ -12,8 +12,8 @@ import json
 import os
 import platform
 import queue
-import re
 import random
+import re
 import socket
 import sys
 import threading
@@ -23,7 +23,7 @@ from typing import Any
 
 import yaml
 
-from . import __version__
+from . import __version__, members
 from . import core_logic as core
 from .config import (ConfigError, ExtrasConfig, Profile, apply_overrides, profile_to_dict, valid_bridge_line)
 from .engines import ENGINE_NAMES, PERSONA_SEARCH, SEARCH_WEIGHTS, load_wordlist
@@ -558,6 +558,9 @@ class Controller:
     def _carry_user_data(self, old: Profile, new: Profile) -> None:
         new.mylist.sites, new.mylist.weights = list(old.mylist.sites), dict(old.mylist.weights)
         new.extras.custom_interests = copy.deepcopy(old.extras.custom_interests)
+        new.members = copy.deepcopy(old.members)
+        if new.members:
+            new.name = old.name
         new.extras.custom_search_engines = dict(old.extras.custom_search_engines)
         new.extras.interest_salt = old.extras.interest_salt        # keeps your interest themes yours
         new.extras.persona, new.extras.persona_share = old.extras.persona, old.extras.persona_share   # who the noise is: it must
@@ -713,6 +716,8 @@ class Controller:
         for k in self._KEEP_ON_RESET:
             if k in cur["profile"]:
                 fresh["profile"][k] = cur["profile"][k]
+        if self.profile.members:
+            fresh["profile"]["name"] = self.profile.name
         for key in ("custom_interests", "custom_search_engines"):
             fresh["profile"]["extras"][key] = cur["profile"]["extras"][key]
         fresh["profile"].get("identity", {})["own_ua"] = self.profile.identity.own_ua
@@ -1131,14 +1136,52 @@ class Controller:
         return guard
 
     # ── My List ──────────────────────────────────────────────────────────────
-    def _domain_pool(self, _r):
-        ml = self.profile.mylist
+    def _domain_pool(self, _r, profile=None):
+        profile = profile or self.profile
+        ml = profile.mylist
         pool = DomainPool(_r.Random(), self.feeds, my_sites=ml.sites if ml.enabled else None,
                           random_share=ml.random_share, my_weights=ml.weights)
-        pool.interests, pool.interest_share = self._interests(), self._interest_share()
-        pool.site_list = self.profile.extras.site_list
-        pool.avoid_entertainment = self.profile.extras.persona == "Renaissance Man"
+        pool.interests, pool.interest_share = self._interests(profile), self._interest_share(profile)
+        pool.site_list = profile.extras.site_list
+        pool.avoid_entertainment = profile.extras.persona == "Renaissance Man"
         return pool
+
+    def household_action(self, body: dict) -> dict:
+        with self._save_lock:
+            try:
+                if body.get("action") == "preview":
+                    return members.editor(self.profile, body)
+                old = self.profile
+                self.profile = members.change(old, body)
+                try:
+                    self._save()
+                except Exception:
+                    self.profile = old
+                    raise
+            except ConfigError:
+                self.log.warn("household", "Could not apply household settings. Check the member details.")
+                raise
+        if body.get("action") == "remove":
+            self._clear_member_cookies(body["id"])
+        self.log.info("household", "Household settings saved.")
+        return {"running": self.running}
+
+    def _clear_member_cookies(self, key: str) -> None:
+        """Remove only this person's noise jars. A closing browser may write again; repeat after it stops."""
+        if not re.fullmatch("[0-9a-f]{24}", key):
+            return
+        folder = app_dir() / "browser" / key
+        if folder.is_symlink() or not folder.is_dir():
+            return
+        try:
+            for engine in ("chromium", "firefox"):
+                for device in ("desktop", "mobile"):
+                    for ext in ("json", "born"):
+                        (folder / f"cookies-{engine}-{device}.{ext}").unlink(missing_ok=True)
+            if not any(folder.iterdir()):
+                folder.rmdir()
+        except OSError:
+            self.log.warn("household", "Could not clear a removed person's browser cookies. Check file permissions.")
 
     def interests_state(self) -> dict:
         it = self._interests()
@@ -1837,7 +1880,7 @@ class Controller:
         from . import torlane
         ok, why = torlane.usable()
         if ok:
-            lane = next((ln for ln in getattr(self.runner, "lanes", []) if ln.name == "tor"), None) if self.runner else None
+            lane = next((ln for r in self._people() for ln in getattr(r, "lanes", []) if ln.name == "tor"), None)
             failed = getattr(lane.transport, "_failed", None) if lane is not None else None
             return (f"Not used: it could not be started ({failed}). Onion visits carry on without a browser."
                     if failed else "Ready: Tor Browser is installed and is used for onion visits.")
@@ -2190,14 +2233,15 @@ class Controller:
                 self.installer.ensure("selenium", self._after_install)       # then your own Firefox can be used
         return self._own_browsers_transport(stop)
 
-    def _own_browsers_transport(self, stop: threading.Event):
-        """The app's own Chromium/Firefox copies (a blank profile): the fallback when your Firefox can't be used."""
-        cfg = self.profile.transports["clearnet"]
+    def _own_browsers_transport(self, stop: threading.Event, *, member_id="", profile=None):
+        """Use a fresh browser per named person. Only the primary can use a personal Firefox or plugin."""
+        profile = profile or self.profile
+        cfg = profile.transports["clearnet"]
         info = self.browser_info()
         from .browser import BrowserTransport, MixedBrowserTransport, find_playwright_firefox, playwright_problem
         no_playwright = playwright_problem()
         if no_playwright and info["active"]:
-            return self._system_browser_transport(stop, no_playwright)
+            return self._system_browser_transport(stop, no_playwright, profile=profile, member_id=member_id)
         ff_only = (not info["active"] and info["detail"].startswith("No Chrome, Edge") and cfg.browser != "off"
                    and bool(find_playwright_firefox()))
         if not info["active"] and not ff_only:
@@ -2208,7 +2252,7 @@ class Controller:
                                          "Fetching pages without a browser (still HTTPS) instead until a browser is installed.")
             return None
         mix = cfg.browser_engine in ("mix", "mine", "plugin") and not ff_only
-        engine = "chromium" if mix else self._browser_engine()
+        engine = "chromium" if mix else self._browser_engine(profile)
         import os as _os
         wayland = bool(_os.environ.get("WAYLAND_DISPLAY")) or _os.environ.get("XDG_SESSION_TYPE") == "wayland"
         has_display = sys.platform in ("win32", "darwin") or bool(_os.environ.get("DISPLAY"))
@@ -2226,24 +2270,28 @@ class Controller:
                                   engine=eng, cookie_hours=cfg.cookie_hours, cookie_vary=cfg.cookie_vary,
                                   offscreen=offscreen and not cfg.browser_visible,
                                   executable=None if ff_only else info["detail"],
-                                  low_data=self.profile.extras.low_data,
-                                  stop_event=stop, scale=lambda: self.profile.realtime_scale,
+                                  low_data=profile.extras.low_data,
+                                  stop_event=stop, scale=lambda: profile.realtime_scale,
                                   on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
             bt.deny_hosts = deny
-            bt.silent = bool(self.profile.extras.adult)
+            bt.silent = bool(profile.extras.adult)
+            bt.member_id = member_id
             return bt
         if ff_only:                                   # no Chromium-family browser here, but the app's Firefox is
             from . import useragents as _ua1
-            _ua1.set_firefox_engine(True)
+            if not member_id:
+                _ua1.set_firefox_engine(True)
             self.log.info("browser", "No Chrome, Edge or Chromium here: the noise browser is the app's own Firefox.")
             return make("firefox")
         if not mix:
             from . import useragents as _ua0
-            _ua0.set_firefox_engine(None)
+            if not member_id:
+                _ua0.set_firefox_engine(None)
             return make(engine)
         ff = make("firefox") if find_playwright_firefox() else None
         from . import useragents as _ua
-        _ua.set_firefox_engine(ff is not None)          # Firefox leads when it is there; none claim it when it isn't
+        if not member_id:
+            _ua.set_firefox_engine(ff is not None)          # only the primary sets the shared engine availability
         if ff is None:
             self.installer.ensure("firefox", self._after_install)            # the mix wants a second browser: fetch it
         from .browser import chromium_name
@@ -2255,21 +2303,23 @@ class Controller:
         # (useragents.UaChooser, 60–85% of them, re-drawn every run).
         return MixedBrowserTransport(make("chromium"), ff)
 
-    def _system_browser_transport(self, stop: threading.Event, why: str):
+    def _system_browser_transport(self, stop: threading.Event, why: str, *, profile=None, member_id=""):
         """Chromium through its ChromeDriver, where Playwright can't be used (a copy installed from a distribution)."""
         from . import useragents as _ua
         from .systembrowser import SystemBrowserTransport, support
-        cfg = self.profile.transports["clearnet"]
-        _ua.set_firefox_engine(False)                   # nobody claims to be Firefox: this browser is Chromium
+        profile = profile or self.profile
+        cfg = profile.transports["clearnet"]
+        if not member_id:
+            _ua.set_firefox_engine(False)                   # nobody claims to be Firefox: this browser is Chromium
         try:
             deny = self.feeds.malware_hosts() or None
         except Exception:
             deny = None
         t = SystemBrowserTransport(
-            support()[1], deny_hosts=deny, low_data=self.profile.extras.low_data, proxy=cfg.proxy,
+            support()[1], deny_hosts=deny, low_data=profile.extras.low_data, proxy=cfg.proxy,
             headless=not cfg.browser_visible, stop_event=stop, scale=lambda: self.profile.realtime_scale,
             cookie_hours=cfg.cookie_hours, on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
-        t.silent = bool(self.profile.extras.adult)
+        t.silent = bool(profile.extras.adult)
         self.log.info("browser", f"Browsing with {t.label} through ChromeDriver. {why}.")
         return t
 
@@ -2291,12 +2341,12 @@ class Controller:
         from .transports import CurlCffiTransport
         return CurlCffiTransport(proxy=proxy if proxy is not None else self.profile.transports["clearnet"].proxy)
 
-    def _interest_share(self) -> float:
-        ex = self.profile.extras
+    def _interest_share(self, profile=None) -> float:
+        ex = (profile or self.profile).extras
         return ex.persona_share if ex.persona else ex.interest_share
 
-    def _interests(self):
-        ex = self.profile.extras
+    def _interests(self, profile=None):
+        ex = (profile or self.profile).extras
         if ex.persona:                            # a persona takes priority over rotating interests
             import random as _r
             from .interests import Persona
@@ -2308,13 +2358,14 @@ class Controller:
         return Interests(_r.Random(), ex.interest_list, ex.interest_active, ex.interest_rotate_days, ex.interest_salt,
                          custom=ex.custom_interests)
 
-    def _browser_engine(self) -> str:
+    def _browser_engine(self, profile=None) -> str:
         """auto = match your own browser: Firefox if your user agent is Firefox and Playwright's
         Firefox is installed; otherwise Chromium."""
         from .browser import find_playwright_firefox
-        want = self.profile.transports["clearnet"].browser_engine
+        profile = profile or self.profile
+        want = profile.transports["clearnet"].browser_engine
         if want == "auto":
-            want = "firefox" if "Firefox/" in self.profile.identity.own_ua else "chromium"
+            want = "firefox" if "Firefox/" in profile.identity.own_ua else "chromium"
         if want == "firefox" and not find_playwright_firefox():
             self.installer.ensure("firefox", self._after_install)
             self.log.warn("browser", "Firefox engine wanted, but Playwright's Firefox isn't installed: installing it now. "
@@ -2322,12 +2373,13 @@ class Controller:
             return "chromium"
         return want
 
-    def _query_source(self, words):
+    def _query_source(self, words, profile=None):
         import random as _r
-        q = self.profile.queries
+        profile = profile or self.profile
+        q = profile.queries
         qs = QuerySource(_r.Random(), self.feeds, QueryConfig(q.live, q.dataset, q.builtin, q.words), words)
-        qs.interests, qs.interest_share = self._interests(), self._interest_share()
-        ex = self.profile.extras
+        qs.interests, qs.interest_share = self._interests(profile), self._interest_share(profile)
+        ex = profile.extras
         if ex.cover_topics:
             from .cover import CoverTopics
             from .interests import real_queries
@@ -2375,42 +2427,34 @@ class Controller:
             if self.running:
                 return
             self._stop = threading.Event()
+            self._learn_own_ua()
             prof = self.profile
             active = next((e.wordlist for e in prof.engines.values() if e.enabled and e.wordlist), None)
             words = load_wordlist(active)
-            tor_cfg = self._tor_cfg()
-            gate = None
-            if tor_cfg.enabled:
+            tm = None
+            if self._tor_cfg().enabled:
                 tm = self.tor_manager()
                 tm.start()
-
-                def gate() -> bool:    # lane opens only once Tor is bootstrapped
-                    if tm.ready:
-                        lane = next((l for l in (self.runner.lanes if self.runner else []) if l.name == "tor"), None)
-                        if lane is not None and (lane.transport.socks_port != tm.socks_port or
-                                                 lane.transport.control != tm.control_addr):
-                            lane.transport.set_endpoint(tm.socks_addr, tm.control_addr, tm.cookie_path)
-                        return True
-                    return False
             self._start_feed_timer()
-            self._learn_own_ua()
-            browser_tr = self._clearnet_transport(self._stop)
-            self._browser_tr = browser_tr
-            if browser_tr is not None:
-                from .browser import browser_summary, describe_transport
-                self.log.info("browser", "Noise browser: " + browser_summary(describe_transport(browser_tr)))
-            plain_tr = None
-            if browser_tr is not None and prof.traffic.plain > 0:      # both kinds of clearnet noise
-                shaped_url = self._start_packet_shaper(prof)
-                plain_tr = self._plain_transport(proxy=shaped_url or prof.transports["clearnet"].proxy)
             from . import browser as _bw
             _bw.MULTI_TAB = bool(getattr(prof.extras, "multi_tab", True))
-            lanes = build_lanes(prof, words, tor_gate=gate, clearnet_transport=browser_tr,
-                                plain_transport=plain_tr, tor_transport=self._tor_lane_transport(self._stop))
-            if not lanes:
-                raise ConfigError("Nothing to run: enable clearnet noise or Tor/onion noise in Settings.")
-            import random as _r
+            people = {m["id"]: members.member_profile(prof, m) for m in prof.members if m["enabled"]}
+            shaped = None
+            if people and any(p.traffic.plain > 0 for p in (prof, *people.values())):
+                shaped = self._start_packet_shaper(prof)
             prev = self.runner
+            runner = None
+            try:
+                runner = self._make_runner(prof, words, tm, shaped=shaped, shared=bool(people))
+                for key, person in people.items():
+                    child = self._make_runner(person, words, tm, key, shaped, shared=True)
+                    runner.members[key] = child
+                    child.primary = runner
+            except Exception:
+                for r in members.runners(runner):
+                    r.close()
+                self._stop_packet_shaper()
+                raise
             keep_s = float(self.app.get("log_keep_days", 7) or 0) * 86400
             clearing = self.app.get("clear_logs_on_restart", True)     # Settings → General (on by default)
             if clearing and not keep_s:
@@ -2418,24 +2462,16 @@ class Controller:
                 self.log_epoch = getattr(self, "log_epoch", 0) + 1
             elif clearing:
                 self.log.clear_older(keep_s)                     # only what is older than the days kept
-            self.runner = Runner(profile=prof, lanes=lanes, wordlist=words, log=self.log,
-                                 stop_event=self._stop, sleep_fn=lambda s: self._stop.wait(s),
-                                 queries=self._query_source(words), domains=self._domain_pool(_r),
-                                 rate=self._planner(prof),
-                                 dns_plan=self._fresh_dns_plan(),
-                                 guard=self._oracle_guard(),
-                                 mix=True, side_streams=("dns", "packages", "files"))
-            self.runner.on_tor_trouble = self._tor_trouble
-            self.runner.searches_elsewhere = self.extension_handles_searches
-            self.runner.mix_hold_until = float(self.app.get("mix_hold_until", 0) or 0)
             if prev is not None:                  # same day, same session, same Tor: see Runner.carry_over
-                self.runner.carry_over(prev)
+                runner.carry_over(prev)
                 if not clearing:
-                    self.runner.hit_log.extend(prev.hit_log)
+                    runner.hit_log.extend(prev.hit_log)
                 elif keep_s:
                     cut = time.time() - keep_s
-                    self.runner.hit_log.extend(h for h in prev.hit_log if h.get("ts", 0) >= cut)
-            self._thread = threading.Thread(target=self._run_loop, daemon=True, name="legalprivacy-runner")
+                    runner.hit_log.extend(h for h in prev.hit_log if h.get("ts", 0) >= cut)
+            self.runner = runner
+            self._thread = threading.Thread(target=self._run_loop, args=(runner,), daemon=True,
+                                            name="legalprivacy-runner")
             self._thread.start()
             self.wanted_running = True
             self.accounts.start()                 # idle unless an account is signed in AND switched on
@@ -2443,7 +2479,57 @@ class Controller:
             self._running_dict = profile_to_dict(prof)
             self._applied_at = time.time()
             self.log.info("app", f"Started ({reason}): lanes = " + ", ".join(
-                f"{l.name}[{'/'.join(l.engines)}]" for l in lanes))
+                f"{l.name}[{'/'.join(l.engines)}]" for l in runner.lanes))
+
+    def _make_runner(self, prof, words, tm, key="", shaped=None, shared=False) -> Runner:
+        """One person's planner, identities, sessions, domains and search mix. No extra app or relay."""
+        stop = self._stop
+
+        def gate() -> bool:
+            if not tm.ready:
+                return False
+            lane = next((l for l in lanes if l.name == "tor"), None)
+            if lane is not None and (lane.transport.socks_port != tm.socks_port or
+                                     lane.transport.control != tm.control_addr):
+                lane.transport.set_endpoint(tm.socks_addr, tm.control_addr, tm.cookie_path)
+            return True
+
+        cfg = prof.transports["clearnet"]
+        if key:
+            browser = None
+            if cfg.enabled and cfg.browser != "off":
+                browser = self._own_browsers_transport(stop, member_id=key, profile=prof)
+            # Apply the installed-version policy to this runtime copy, not another person's saved identity.
+            ident = prof.identity
+            if ident.own_ua and ident.ua_refresh == "installed":
+                from .useragents import refreshed_ua
+                exe = self._own_firefox() if "Firefox/" in ident.own_ua else self.browser_info().get("detail", "")
+                if exe and Path(exe).is_file():
+                    ident.own_ua = refreshed_ua(ident.own_ua, exe)
+        else:
+            browser = self._browser_tr = self._clearnet_transport(stop)
+            if browser is not None:
+                from .browser import browser_summary, describe_transport
+                self.log.info("browser", "Noise browser: " + browser_summary(describe_transport(browser)))
+        plain = None
+        if browser is not None and prof.traffic.plain > 0:
+            if not shared:
+                shaped = self._start_packet_shaper(prof)
+            plain = self._plain_transport(proxy=shaped or cfg.proxy)
+        lanes = build_lanes(prof, words, tor_gate=gate if tm else None, clearnet_transport=browser,
+                            plain_transport=plain, tor_transport=self._tor_lane_transport(stop))
+        if not lanes:
+            raise ConfigError("Nothing to run: enable clearnet noise or Tor/onion noise in Settings.")
+        runner = Runner(profile=prof, lanes=lanes, wordlist=words, log=self.log,
+                        stop_event=stop, sleep_fn=stop.wait,
+                        queries=self._query_source(words, prof), domains=self._domain_pool(random, prof),
+                        rate=self._planner(prof), dns_plan=self._fresh_dns_plan(), guard=self._oracle_guard(),
+                        mix=True, side_streams=("dns",) if key else ("dns", "packages", "files"))
+        if not key:  # One Tor client: one recovery ladder. All members report successful visits to keep-alive.
+            runner.on_tor_trouble = self._tor_trouble
+            runner.searches_elsewhere = self.extension_handles_searches
+            runner.mix_hold_until = float(self.app.get("mix_hold_until", 0) or 0)
+        return runner
 
     # ── is what runs what you saved? ───────────────────────────────────────
     @staticmethod
@@ -2463,7 +2549,7 @@ class Controller:
                 out[key] = v
         return out
 
-    _PRIVATE = ("password", "bridge", "token", "seed", "sites", "weights", "account", "custom", "pin")
+    _PRIVATE = ("password", "bridge", "token", "seed", "sites", "weights", "account", "custom", "pin", "members")
 
     def _settings_diff(self, old: dict | None, new: dict) -> list[str]:
         a, b = self._flat(old or {}), self._flat(new)
@@ -2503,7 +2589,7 @@ class Controller:
         with lock:
             if not self.running:
                 return
-            paused = bool(self.runner and self.runner.paused)
+            paused = self.runner is not None and self.runner.paused is True
             before = getattr(self, "_running_dict", None)
             keep = self.app.get("clear_logs_on_restart", True)
             self.app["clear_logs_on_restart"] = False
@@ -2552,8 +2638,8 @@ class Controller:
             done.append("log cleared")
             self.history.clear()
             done.append("graph history cleared")
-            if self.runner:
-                self.runner.save_history = False      # a visit still finishing must not recreate the file
+            for runner in self._people():
+                runner.save_history = False      # a visit still finishing must not recreate the file
             try:
                 self.traffic.delete()
                 done.append("saved traffic history deleted")
@@ -2655,15 +2741,30 @@ class Controller:
             self._leak = LeakRunner(self)
         return self._leak
 
-    def _run_loop(self) -> None:
-        try:
-            self.runner.run_forever()
-        except Exception as exc:
-            self.log.error("scheduler", f"Runner crashed: {exc!r}")
+    def _run_loop(self, primary: Runner) -> None:
+        def run(runner):
             try:
-                self.runner.close()              # don't leave browsers behind after a crash
-            except Exception:
-                pass
+                runner.run_forever()
+            except Exception as exc:
+                self.log.error("scheduler", f"Runner crashed ({runner.profile.name}): {exc!r}")
+                runner.close()
+            finally:
+                # If any supervisor fails, drain all its siblings before the watchdog restarts the group.
+                primary.stop_event.set()
+
+        threads = []
+        try:
+            for child in primary.members.values():
+                thread = threading.Thread(target=run, args=(child,), daemon=True, name="household-member")
+                thread.start()
+                threads.append(thread)
+            run(primary)
+        finally:
+            primary.stop_event.set()
+            for thread in threads:
+                thread.join()
+            for key in primary.members.keys() - {m["id"] for m in self.profile.members}:
+                self._clear_member_cookies(key)
 
     def _spray_resolvers(self) -> list[str]:
         """Where Spray and Pray sends: this computer's own resolvers in "your normal DNS" mode, otherwise the secure resolvers
@@ -2911,8 +3012,8 @@ class Controller:
         """Every Tor fix also gives the noise's Tor lane a fresh start: its hidden browser is closed (the next onion
         visit opens a new one) and its connections get a new login. A lane stuck on a hung browser or dead connections
         kept failing while Tor itself was fine; a test visit, which builds its own lane, worked at once."""
-        r = getattr(self, "runner", None)
-        for ln in getattr(r, "lanes", []) if r is not None else []:
+        people = members.runners(getattr(self, "runner", None))
+        for ln in (lane for r in people for lane in getattr(r, "lanes", [])):
             if ln.name != "tor":
                 continue
             try:
@@ -3078,7 +3179,7 @@ class Controller:
             if t.is_alive():
                 self.log.warn("app", "The noise is taking a while to wind down; it will stop on its own.")
         self._stop_packet_shaper()  # the plain lane's shaping proxy ends with the run
-        for lane in (self.runner.lanes if self.runner else []):
+        for lane in (ln for r in self._people() for ln in r.lanes):
             forget = getattr(lane.transport, "forget_cookies", None)
             if forget:
                 forget()                          # the made-up people's cookies end with the run, too
@@ -3342,6 +3443,9 @@ class Controller:
         return after
 
     # ── state / diagnostics ─────────────────────────────────────────────────
+    def _people(self) -> list:
+        return members.runners(getattr(self, "runner", None))
+
     def health_status(self) -> str:
         """Read existing signals only. No test traffic, profile dump or assumption that a visit is due."""
         if self._keepalive.alarm() or (self.profile.relay.enabled and self.relay.state == "error"):
@@ -3352,18 +3456,24 @@ class Controller:
         if not self.running or runner is None:
             return "degraded" if self.wanted_running else "idle"  # Setup and update prompts wait for the user.
         if (self.tor is not None and self.tor.state == "error" and not getattr(self, "tor_user_stopped", False)
-                and any(lane.name == "tor" for lane in runner.lanes)):
+                and any(lane.name == "tor" for r in self._people() for lane in r.lanes)):
             return "degraded"
-        if runner.paused or not runner.hour_target:  # Includes the daily data cap and hours with no visits planned.
+        if getattr(runner, "members", None) and runner._data_capped():
+            return "idle"
+        if not any(not r.paused and r.hour_target for r in self._people()):
             return "idle"
         return "running"
 
     def state(self) -> dict:
         r = self.runner
         stats = r.stats() if r else {"lanes": [], "paused": False, "uptime": 0}
+        people = []
+        if self.profile.members:
+            people = members.dashboard(self.profile, r if self.running else None, stats)
         if not self.running:
             stats["paused"] = False
         return {
+            "household": people,
             "spray": self.spray.state(),
             "version": __version__, "first_run": self.first_run, "running": self.running,
             "alarm": self._keepalive.alarm() if self.app.get("alarm", True) is not False else None,
@@ -3388,7 +3498,7 @@ class Controller:
             "presets": PRESETS, "tor_dns_ack": TOR_DNS_ACK, "browser": self.browser_info(), "feeds": self.feeds.status(),
             "feeds_refreshing": self.feeds.refreshing,
             "rate_info": [describe_rate(lv, self._search_share()) for lv in range(1, 11)],
-            "hour_target": round(self.runner.hour_target) if self.runner and self.running else None,
+            "hour_target": round(sum(p.hour_target for p in self._people())) if r and self.running else None,
             "opennic": [x.split("|") for x in self.feeds.items("opennic")],
             "dns": self.dns_report(),
             "settings": self.settings_status(),
@@ -3463,9 +3573,11 @@ class Controller:
             raise ConfigError(f"The saved history could not be read: {exc}") from exc
 
     def hits(self, after: int = 0) -> list[dict]:
-        if not self.runner:
+        runner = self.runner
+        if not runner:
             return []
-        return [h for h in self.runner.hit_log if h["seq"] > after]
+        with runner._rec_lock:
+            return [h for h in runner.hit_log if h["seq"] > after]
 
     # ── browser plugin (Firefox first) ───────────────────────────────────────
     def extension_enqueue(self, visit: dict) -> dict:

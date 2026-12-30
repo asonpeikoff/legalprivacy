@@ -36,6 +36,8 @@ def _profile_warning(message: str) -> None:
 def cmd_run(args: argparse.Namespace) -> int:
     from .engines import load_wordlist
     profile = load_profile(args.profile, warn=_profile_warning)
+    if any(row["enabled"] for row in profile.members):
+        raise ConfigError("Use the dashboard to run a custom household. The run command only runs one person.")
     rng = _init_random()
     active_wordlist = next((e.wordlist for e in profile.engines.values() if e.enabled and e.wordlist), None)
     wordlist = load_wordlist(active_wordlist)

@@ -328,6 +328,22 @@ def test_tor_is_still_watched_after_the_hours_onion_visits_are_used_up():
     assert ka.proof()["state"] == "ok"
 
 
+def test_shared_tor_uses_an_active_members_visit_when_the_first_person_is_quiet():
+    ka, first, ctl, steps, probes, advance, wall = _ladder_setup()
+    second = _runner({})
+    second.lanes = [_TorLane()]
+    second.hour_target = 5
+    second.primary = first
+    first.members["second"] = second
+    first.hour, first.hour_target = 2, 0
+    first.lanes = [lane for lane in first.lanes if lane.name != "tor"]
+    for _ in range(20):
+        second.last_beat = second.last_onion_ok = wall[0]
+        advance(60)
+    assert ka.proof()["state"] == "ok"
+    assert not steps and not probes and not ctl.restarted
+
+
 def test_tor_is_only_proven_by_a_page_that_loaded_lately():
     from legalprivacy.keepalive import tor_proof
     now = 1_000_000.0
