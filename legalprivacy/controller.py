@@ -419,7 +419,7 @@ class Controller:
             interest_warnings: list[str] = []
             search_warnings: list[str] = []
             self.profile = apply_overrides(Profile(name="default"), raw, interest_warnings=interest_warnings,
-                                           search_warnings=search_warnings)
+                                           search_warnings=search_warnings, warn=lambda msg: self.log.warn("app", msg))
             if relay_warning or interest_warnings or search_warnings:
                 # A migration can save immediately. Keep even the rejected entries available for repair.
                 self._keep_unreadable_config(p)
@@ -685,7 +685,7 @@ class Controller:
         if want_dns and not self.profile.transports["tor"].dns_port and not tor_dns_ack_ok(ack):
             raise ConfigError("Tor DNS stays off. It sends ordinary website-name lookups through Tor exit relays. "
                               f'To turn it on anyway, type exactly: "{TOR_DNS_ACK}"')
-        apply_overrides(new, raw)
+        apply_overrides(new, raw, warn=lambda msg: self.log.warn("app", msg))
         self.profile = new
         if save:
             self._save()

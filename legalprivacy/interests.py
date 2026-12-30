@@ -13,6 +13,8 @@ from __future__ import annotations
 import hashlib
 import random
 import time
+from collections import Counter
+from collections.abc import Callable, Iterable
 
 # Mainstream, safe sites and everyday searches per theme.
 CATEGORIES: dict[str, dict] = {
@@ -423,6 +425,16 @@ def query_for_site(rng: random.Random, site: str, *, interests: Interests | Pers
     return None
 
 
+def distinct_themes(names: Iterable[str], warn: Callable[[str], None] | None = None) -> list[str]:
+    """Count each selected theme once, in the order it first appeared."""
+    counts = Counter(names)
+    if warn is not None:
+        for name, count in counts.items():
+            if count > 1:
+                warn(f"Duplicate theme '{name}' in extras.interest_list. Only the first entry counts.")
+    return list(counts)
+
+
 class Interests:
     """The active themes right now, and sites and searches drawn from them."""
 
@@ -431,7 +443,7 @@ class Interests:
         self.rng, self.clock, self.salt = rng, clock, salt or "default"
         self.custom = custom or {}
         self.categories = CATEGORIES | self.custom
-        self.allowed = [c for c in (allowed or []) if c in self.categories] or list(self.categories)
+        self.allowed = distinct_themes(c for c in (allowed or []) if c in self.categories) or list(self.categories)
         self.active_n = max(1, min(int(active), len(self.allowed)))
         self.rotate_days = max(1.0, float(rotate_days))
 

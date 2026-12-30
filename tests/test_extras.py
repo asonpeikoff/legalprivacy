@@ -143,6 +143,14 @@ def test_interest_personas_are_stable_within_a_period_and_change_after():
     assert set(only.active()) == {"Cooking", "Books"}
 
 
+def test_repeating_an_allowed_theme_does_not_change_the_draw_or_the_next_selection():
+    from legalprivacy.interests import Interests
+    it = Interests(random.Random(), ["Cooking", "Books", "Cooking"], active=2)
+    assert it.allowed == ["Cooking", "Books"]
+    active, next_pick = it.selection()
+    assert sorted(active) == ["Books", "Cooking"] and next_pick is None
+
+
 def test_the_next_selection_moves_forward_at_the_exact_boundary():
     from legalprivacy.interests import Interests
     interval = 10 * 86400

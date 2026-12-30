@@ -29,9 +29,13 @@ def _init_random(seed_env: str = "LEGALPRIVACY_SEED"):
     return random.Random(int(env)) if env else random.Random()
 
 
+def _profile_warning(message: str) -> None:
+    print(f"  [warning] {message}", file=sys.stderr)
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     from .engines import load_wordlist
-    profile = load_profile(args.profile)
+    profile = load_profile(args.profile, warn=_profile_warning)
     rng = _init_random()
     active_wordlist = next((e.wordlist for e in profile.engines.values() if e.enabled and e.wordlist), None)
     wordlist = load_wordlist(active_wordlist)
@@ -121,7 +125,7 @@ def cmd_ui(args: argparse.Namespace) -> int:
 def cmd_tor(args: argparse.Namespace) -> int:
     from .events import EventLog
     from .tormanager import TorManager, find_tor_binary
-    profile = load_profile(args.profile)
+    profile = load_profile(args.profile, warn=_profile_warning)
     cfg = profile.transports["tor"]
     log = EventLog()
     log.subscribe(lambda e: print(f"  [{e.level}] {e.message}"))
@@ -172,7 +176,7 @@ def cmd_check_config(args: argparse.Namespace) -> int:
         profile = Profile(name="default")
         if not profile_to_dict(profile)["profile"].keys() & raw.get("profile", raw).keys():
             raise ConfigError("No profile settings found. Check the file and the spelling of 'profile'.")
-        apply_overrides(profile, raw)
+        apply_overrides(profile, raw, warn=_profile_warning)
     except ConfigError:
         raise
     except yaml.YAMLError as exc:
@@ -192,7 +196,7 @@ def cmd_check_config(args: argparse.Namespace) -> int:
 
 def cmd_doctor(args: argparse.Namespace) -> int:
     import os
-    profile = load_profile(args.profile)
+    profile = load_profile(args.profile, warn=_profile_warning)
     problems = []
     warnings = []
 

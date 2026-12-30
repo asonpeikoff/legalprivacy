@@ -6,6 +6,7 @@ import math
 import os
 import re
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -409,7 +410,9 @@ class ExtrasConfig:
         from .interests import CATEGORIES
         return [*CATEGORIES, *self.custom_interests]
 
-    def _validate_interests(self, warnings: list[str] | None) -> None:
+    def _validate_interests(self, warnings: list[str] | None, warn: Callable[[str], None] | None) -> None:
+        from .interests import distinct_themes
+
         self.custom_interests = _custom_interests(self.custom_interests, warnings)
         themes = self.interest_themes
         selected = []
@@ -431,7 +434,8 @@ class ExtrasConfig:
         if warnings is not None and self.interest_list != [] and not selected:
             self.interests = False
             warnings.append("Turned off rotation because no selected themes remain. Choose allowed themes to resume.")
-        self.interest_list = selected
+        # Recovery warnings trigger a backup and affect migrations. Repeated names only need a notice.
+        self.interest_list = distinct_themes(selected, warn)
         if warnings is not None and self.interest_active > len(themes):
             self.interest_active = len(themes)
             warnings.append(f"Reduced extras.interest_active to {len(themes)}, the number of available themes.")
@@ -494,7 +498,7 @@ class ExtrasConfig:
         self.search_engines = weights
 
     def validate(self, *, interest_warnings: list[str] | None = None,
-                 search_warnings: list[str] | None = None) -> None:
+                 search_warnings: list[str] | None = None, warn: Callable[[str], None] | None = None) -> None:
         self.geoban = True   # always on
         if self.spray_level not in ("low", "medium", "high"):
             raise ConfigError("extras.spray_level must be low, medium or high")
@@ -504,7 +508,7 @@ class ExtrasConfig:
         if self.daily_data_mb < 0:
             raise ConfigError("extras.daily_data_mb must be 0 or more")
         self._validate_search(search_warnings)
-        self._validate_interests(interest_warnings)
+        self._validate_interests(interest_warnings, warn)
         if not 1 <= int(self.interest_rotate_days) <= 365:
             raise ConfigError("extras.interest_rotate_days must be 1 to 365")
         if not 0 <= float(self.interest_share) <= 1:
@@ -704,7 +708,7 @@ def save_profile(profile: Profile, path: str) -> None:
 
 
 def apply_overrides(profile: Profile, raw: dict[str, Any], *, interest_warnings: list[str] | None = None,
-                    search_warnings: list[str] | None = None) -> Profile:
+                    search_warnings: list[str] | None = None, warn: Callable[[str], None] | None = None) -> Profile:
     """Validate and merge a partial profile. Only dashboard startup recovers bad themes and search engines."""
     p = raw.get("profile", raw)
     profile.name = p.get("name", profile.name)
@@ -809,7 +813,7 @@ def apply_overrides(profile: Profile, raw: dict[str, Any], *, interest_warnings:
         if (profile.extras.interests or profile.extras.household) and not profile.extras.interest_salt:
             import secrets as _s
             profile.extras.interest_salt = _s.token_hex(8)
-        profile.extras.validate(interest_warnings=interest_warnings, search_warnings=search_warnings)
+        profile.extras.validate(interest_warnings=interest_warnings, search_warnings=search_warnings, warn=warn)
         if search_warnings and not profile.extras.search_engines and m["search_engines"] not in ({}, None):
             # An empty mix selects the defaults. Do not send searches to engines the user did not select.
             profile.engines["search"].enabled = False
@@ -877,7 +881,7 @@ def _persona_name(x) -> str:
     return LEGACY_PERSONA_NAMES.get(x, x)
 
 
-def load_profile(path: str | None) -> Profile:
+def load_profile(path: str | None, *, warn: Callable[[str], None] | None = None) -> Profile:
     """Load a YAML profile, merged over defaults."""
     profile = Profile(name="default")
     if path is None:
@@ -886,4 +890,4 @@ def load_profile(path: str | None) -> Profile:
         raise ConfigError(f"profile not found: {path}")
     with open(path, encoding="utf-8") as fh:
         raw = yaml.safe_load(fh) or {}
-    return apply_overrides(profile, raw)
+    return apply_overrides(profile, raw, warn=warn)
