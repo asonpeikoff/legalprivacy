@@ -288,8 +288,23 @@ def _jar_born(jar: Path) -> tuple[float, float | None]:
         return time.time(), None
 
 
+# Only a plain "I am 18 or older / Enter" button is pressed, never a link away or a proof-of-age step.
+ADULT_PAGE_JS = """(play) => {
+  const yes = /^(yes,? ?)?(i('| a)?m (over |at least )?18|enter$|enter (site|here|now)|over 18|18\\+ ?enter)/i;
+  const no = /under|not |exit|leave|verify|upload|scan|log ?in|sign/i;
+  const b = [...document.querySelectorAll('button, a, input[type=button], input[type=submit]')].find(e => {
+    const t = (e.innerText || e.value || '').trim();
+    return e.offsetParent && t.length < 45 && yes.test(t) && !no.test(t);
+  });
+  if (b) b.click();
+  for (const v of document.querySelectorAll('video')) v.muted = true;
+  if (play) { const v = document.querySelector('video'); if (v) { const p = v.play(); if (p) p.catch(() => {}); } }
+}"""
+
+
 class BrowserTransport(Transport):
     is_browser = True
+    silent = False               # no sound from this browser (set when adult pages are on: a video may start by itself)
 
     def __init__(self, proxy: str | None = None, headless: bool = True, executable: str | None = None,
                  stop_event: threading.Event | None = None, scale: Callable[[], float] = lambda: 1.0,
@@ -383,6 +398,8 @@ class BrowserTransport(Transport):
                 sb_off.update({"privacy.trackingprotection.cryptomining.enabled": True,
                                "privacy.trackingprotection.fingerprinting.enabled": True,
                                "dom.disable_open_during_load": True})
+                if self.silent:
+                    sb_off["media.volume_scale"] = "0.0"
                 if self.proxy:                         # no WebRTC around the proxy, and never a direct connection instead
                     sb_off.update({"media.peerconnection.ice.proxy_only": True, "network.proxy.failover_direct": False})
                 self._browser = self._pw.firefox.launch(headless=self.headless, firefox_user_prefs=sb_off,
@@ -409,6 +426,8 @@ class BrowserTransport(Transport):
             # retried again and again ("returned a 400 during update request"). Harmless, and Google Chrome / Edge / Brave
             # (which have a key) are left alone because their update is what a real browser does.
             args.append("--safebrowsing-disable-auto-update")
+        if self.silent:
+            args.append("--mute-audio")
         if self.proxy:                                     # no WebRTC around the proxy: it would show your own address
             args += NO_WEBRTC_AROUND_PROXY
         if self.offscreen:                                 # a real window, placed where no screen is
@@ -973,18 +992,21 @@ class BrowserTransport(Transport):
                 except Exception:
                     probe = [0, ""]
                 walled = looks_like_login_wall(page.url, title, probe[1], password_fields=probe[0])
-            side = None
-            if not walled and target.role != "search":
+            side, adult = None, target.role == "adult"
+            if not walled and target.role != "search" and not adult:
                 side = self._open_side_tab(page, mobile)            # now and then a link is opened in a second tab, as people do
             try:
                 if walled:                # needs an account: a quick glance, then elsewhere
                     stats = driver.browse(dwell=self.rng.uniform(2, 6))
+                elif adult:
+                    self._start_video(page, target.watch)
+                    stats = driver.watch(target.dwell or 60.0) if target.watch else driver.browse(dwell=target.dwell)
                 else:
                     stats = driver.serp() if target.role == "search" else driver.browse()
             finally:
                 if side is not None:
                     self._glance_and_close(side, page, mobile)
-            downloaded = None if walled else (self._maybe_download(page) or self._maybe_save_image(page))
+            downloaded = None if walled or adult else (self._maybe_download(page) or self._maybe_save_image(page))
             s["last_url"] = page.url
             s["on_serp"] = target.role == "search"
             if target.role == "search":
@@ -1162,6 +1184,14 @@ class BrowserTransport(Transport):
             if still >= 4:
                 return
             last = n
+
+    def _start_video(self, page, play: bool) -> None:
+        """An adult page: answer its "I am 18 or older" question (the user said so by ticking the box) and, on a video
+        page, start the video without sound. A site that wants proof of age gets none."""
+        try:
+            page.evaluate(ADULT_PAGE_JS, play)
+        except Exception:
+            pass                                               # no video, or the page moved on: it is still a visit
 
     def _open_side_tab(self, page, mobile: bool):
         """About one visit in eight on a desktop: open a link of this page in a second tab (it loads while you read the first)."""

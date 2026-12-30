@@ -275,6 +275,7 @@ class SeleniumActuator:
 class RealFirefoxTransport:
     """The clearnet lane's browser: your own Firefox, started on a copy of your profile."""
     is_browser = True
+    silent = False               # see BrowserTransport.silent
 
     def __init__(self, firefox: str, profile: Path, proxy: str | None = None, headless: bool = True,
                  stop_event: threading.Event | None = None, scale: Callable[[], float] = lambda: 1.0,
@@ -314,6 +315,8 @@ class RealFirefoxTransport:
             opts.add_argument("--no-remote")          # no desktop-bus "remote" listener (it complains when stopped)
             opts.set_capability("webSocketUrl", True)             # needed to hide that it is driven (_hide_driving)
             opts.set_preference("dom.disable_open_during_load", True)      # pop-ups blocked, as in your own Firefox
+            if self.silent:
+                opts.set_preference("media.volume_scale", "0.0")
             if self.headless:
                 opts.add_argument("-headless")
             opts.profile = webdriver.FirefoxProfile(str(self._copy))
@@ -465,7 +468,14 @@ class RealFirefoxTransport:
             status = self._status(d)
             html = d.page_source or ""
             self.nav_log.append({"t": time.time(), "url": d.current_url, "via": "click" if clicked else "address"})
-            stats = hd.serp() if target.role == "search" else hd.browse(dwell=target.dwell)
+            if target.role == "adult":
+                from .browser import ADULT_PAGE_JS
+                try:
+                    d.execute_script(f"({ADULT_PAGE_JS})(arguments[0])", bool(target.watch))
+                except Exception:
+                    pass
+            stats = hd.serp() if target.role == "search" else hd.watch(target.dwell or 60.0) if target.watch \
+                else hd.browse(dwell=target.dwell)
             res = HitResult(status, html[:400_000])
             res.load_ms, res.final_url = load_ms, d.current_url
             res.on_page_s = float(stats.get("seconds", 0) or 0)

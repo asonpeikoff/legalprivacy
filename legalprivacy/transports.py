@@ -42,6 +42,7 @@ class Target:
     script: list[str] | None = None   # role 'chat': the messages to send, one after another
     size: int = 0                 # download: stop after this many bytes; upload: how many random bytes to send
     images: bool = False          # role 'chat': now and then attach a made-up picture through the page's file button
+    watch: bool = False           # a video page: start the video (silent) and stay on it for `dwell` seconds
     accept_terms: bool = False    # role 'chat': the user switched chat noise on, which accepts the site's terms
 
     @property

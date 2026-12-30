@@ -2,9 +2,15 @@
 
 ## Unreleased
 
+## v2.29.0
+
+- **A checkbox for adult sites.** Off by default, for adults only (Settings, Extras, "Adult"). With it on, the noise spends
+  15 to 75 minutes about once a day, mostly in the evening, on one of 20 well-known adult sites: it searches, stays on a video
+  for a while and searches again, or reads page after page on the older kind of site. No account, no payment, no sound, nothing
+  saved, never through Tor and never in your own Firefox through the plugin. With it off, the noise keeps away from such sites,
+  as before.
 - **Make the relay cleanup tests reliable in containers.** The tests now check which processes the app
   can stop without needing access to the computer's process list. Relay behavior has not changed.
-
 - **Show the relay's port test result when Tor includes the address.** The dashboard could keep waiting
   after Tor confirmed that other relays could reach the port.
 - **Include Tor's country databases in Docker.** The image now installs both address lists, so Tor can
@@ -28,9 +34,6 @@
 - **Keep the relay speed limit when restarting from either dashboard.** The speed field now accepts
   rates such as `25 Mbps`, `3 MB/s`, `2 MiB/s` and Tor's `5Mbit`. Check the speed and monthly estimate
   before starting. An invalid rate no longer turns into a different limit.
-
-## v2.29.0
-
 - **Add your own rotating interests.** Define sites and search phrases in `config.yaml`, then choose your themes
   alongside the built-in ones in either dashboard. At startup, the dashboard skips invalid themes, logs
   the errors and keeps the rest of your settings. See [Custom rotating interests](docs/FEATURES.md#custom-rotating-interests).

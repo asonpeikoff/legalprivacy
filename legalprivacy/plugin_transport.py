@@ -61,6 +61,8 @@ class PluginTransport(Transport):
     def hit(self, identity, target: Target) -> HitResult:
         if target.kind != "html" or (target.role == "chat" and target.script):
             return self._fallback_hit(identity, target, "the plugin only opens pages")
+        if target.role == "adult":                 # never in your own Firefox: it would be in your history and on your screen
+            return self._fallback_hit(identity, target, "adult pages stay out of your own Firefox")
         if not self.ctl.extension_connected(self.connected_within_s):
             return self._fallback_hit(identity, target, "the plugin is not connected")
         dwell = target.dwell if target.dwell is not None else sample_dwell(self.rng)

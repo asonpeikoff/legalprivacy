@@ -2108,11 +2108,13 @@ class Controller:
                 _ua.set_firefox_engine(None)
                 self.log.info("browser", "Browsing with your own Firefox, on a private copy of your settings, add-ons and "
                                          "bookmarks (no logins, cookies or history).")
-                return RF.RealFirefoxTransport(
+                rf = RF.RealFirefoxTransport(
                     firefox=why, profile=RF.default_profile(), proxy=cfg.proxy, headless=not cfg.browser_visible,
                     stop_event=stop, scale=lambda: self.profile.realtime_scale, cookie_hours=cfg.cookie_hours,
                     on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg),
                     alt_factory=lambda: self._own_browsers_transport(stop))
+                rf.silent = bool(self.profile.extras.adult)
+                return rf
             self._mine_skipped = why
             self.log.info("browser", f"Using the app's own browsers instead of your Firefox: {why}.")
             if why.startswith("the 'selenium' package") and not getattr(sys, "frozen", False):
@@ -2156,6 +2158,7 @@ class Controller:
                                   stop_event=stop, scale=lambda: self.profile.realtime_scale,
                                   on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
             bt.deny_hosts = deny
+            bt.silent = bool(self.profile.extras.adult)
             return bt
         if ff_only:                                   # no Chromium-family browser here, but the app's Firefox is
             from . import useragents as _ua1

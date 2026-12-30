@@ -210,6 +210,27 @@ class HumanDriver:
         self.stats["depth"] = round(min(1.0, act.scroll_y() / scrollable), 2) if scrollable else 0.0
         return self.stats
 
+    def watch(self, seconds: float) -> dict:
+        """Stay on a video: hardly any scrolling, the mouse now and then, for about `seconds`."""
+        rng, left = self.rng, float(seconds)
+        self.stats["planned_seconds"] = round(left, 1)
+        w, h = self.act.viewport()
+        while left > 0.3 and not self.act.stopped():
+            nap = min(left, lognormal_clipped(rng, 14.0, 0.7, 2.0, 60.0))
+            self.pause(nap)
+            left -= nap
+            roll = rng.random()
+            if roll < 0.35:
+                self.move_to(rng.uniform(0.15, 0.8) * w, rng.uniform(0.2, 0.7) * h)
+            elif roll < 0.43:                                              # a glance at what is below, and back up
+                self.scroll_burst(h * rng.uniform(0.2, 0.5))
+                back = min(left, rng.uniform(1.5, 6.0))
+                self.pause(back)
+                left -= back
+                self.scroll_burst(-h * rng.uniform(0.3, 0.7))
+                self.stats["back_scrolls"] += 1
+        return self.stats
+
     def serp(self) -> dict:
         """A search results page. People scan results in a few typical ways:
         a quick glance; a look, half a screen down, a longer pause; or one smooth skim, then stop."""
