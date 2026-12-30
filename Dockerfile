@@ -28,5 +28,5 @@ USER legalprivacy
 VOLUME /data
 EXPOSE 8765
 HEALTHCHECK --interval=5m --timeout=10s --start-period=1m \
-  CMD python -c "import socket; socket.create_connection(('127.0.0.1', 8765), 5)" || exit 1
+  CMD ["python", "-m", "legalprivacy.healthcheck"]
 CMD ["python", "-m", "legalprivacy", "--no-browser", "--port", "8765"]

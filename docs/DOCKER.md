@@ -35,6 +35,26 @@ Open the printed link (`http://127.0.0.1:8765/?t=…`) on the same machine.
   and run the same command to use the saved preference again.
 - **Memory.** Chromium needs `shm_size: 1gb` (set in the compose file) and about 500 MB of RAM.
 
+## Container health
+
+Every five minutes, Docker checks the dashboard over HTTP inside the container. The check reads the
+dashboard token from the settings volume. It does not print the token or make a test visit.
+
+- **Healthy**: the dashboard reports `running` or `idle`. Setup, an update prompt, a pause, a quiet
+  hour or the daily data limit can leave the app idle. No recent visit is required.
+- **Unhealthy**: repeated checks failed. Check the dashboard and its log. A missing token, a dashboard
+  that does not answer correctly or a `degraded` response fails the check. A watchdog alarm, a missing
+  noise runner that should be running, or an error from the active Tor client or enabled relay can
+  cause a degraded response.
+
+If you change the dashboard port inside the container, also set the health check port. For example,
+for port 8766, add this setting under `services.legalprivacy`:
+
+```yaml
+healthcheck:
+  test: ["CMD", "python", "-m", "legalprivacy.healthcheck", "8766"]
+```
+
 ## Public Tor relay
 
 A middle relay carries other people's encrypted Tor traffic. It is never an exit. A public relay

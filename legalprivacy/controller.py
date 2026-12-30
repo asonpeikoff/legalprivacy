@@ -3252,6 +3252,22 @@ class Controller:
         return after
 
     # ── state / diagnostics ─────────────────────────────────────────────────
+    def health_status(self) -> str:
+        """Read existing signals only. No test traffic, profile dump or assumption that a visit is due."""
+        if self._keepalive.alarm() or (self.profile.relay.enabled and self.relay.state == "error"):
+            return "degraded"
+        if self.resume_at > time.time():  # A short stop or pause requested by the user.
+            return "idle"
+        runner = self.runner
+        if not self.running or runner is None:
+            return "degraded" if self.wanted_running else "idle"  # Setup and update prompts wait for the user.
+        if (self.tor is not None and self.tor.state == "error" and not getattr(self, "tor_user_stopped", False)
+                and any(lane.name == "tor" for lane in runner.lanes)):
+            return "degraded"
+        if runner.paused or not runner.hour_target:  # Includes the daily data cap and hours with no visits planned.
+            return "idle"
+        return "running"
+
     def state(self) -> dict:
         r = self.runner
         stats = r.stats() if r else {"lanes": [], "paused": False, "uptime": 0}

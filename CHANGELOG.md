@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Check the dashboard instead of just the Docker port.** Docker now checks for a valid, authenticated
+  response. Pauses and quiet hours stay healthy. The check can report a failed service without a test visit.
+
 ## v2.29.0
 
 - **A checkbox for adult sites.** Off by default, for adults only (Settings, Extras, "Adult"). With it on, the noise spends
