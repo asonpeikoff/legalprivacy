@@ -4,6 +4,8 @@
 
 - **Count each selected interest once.** The app and `check-config` warn about repeated names. A duplicate
   no longer takes an extra slot in the rotation or makes a theme more likely to appear.
+- **Check the dashboard instead of just the Docker port.** Docker now checks for a valid, authenticated
+  response. Pauses and quiet hours stay healthy. The check can report a failed service without a test visit.
 
 ## v2.29.0
 

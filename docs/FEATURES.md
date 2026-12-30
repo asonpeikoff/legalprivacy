@@ -472,6 +472,10 @@ entries from the copy. Select the themes you want before you turn rotation back 
   or `./start-legalprivacy.sh --url`). The update script prints a link only after the server answers it with
   that link's token, and re-reads the link on every attempt, so a restart handover cannot leave a stale link
   printed as the dashboard.
+- **Docker health check**: the token-protected `GET /api/health` returns only the service name and status,
+  for example `{"legalprivacy": "idle"}`. The status is `running` or `idle` (HTTP 200), or `degraded` (HTTP 503).
+  The check reads existing app state. It does not send test traffic or confirm relay port reachability.
+  See [Container health](DOCKER.md#container-health).
 - **Background** (`./start-legalprivacy.sh`): detached, always exactly one copy.
 - **System service** (`./start-legalprivacy.sh --service`): `/etc/systemd/system/legalprivacy.service`, runs as you
   (not root), starts at boot, controllable from any local account with `systemctl start|stop|restart|status

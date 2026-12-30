@@ -223,6 +223,9 @@ class UIServer:
                         return self._json(ctl.har_state())
                     if u.path == "/api/observe":
                         return self._json(ctl.observe_state())
+                    if u.path == "/api/health":
+                        status = ctl.health_status()
+                        return self._json({"legalprivacy": status}, 503 if status == "degraded" else 200)
                     if u.path == "/api/state":
                         return self._json(ctl.state())
                     if u.path == "/api/traffic":
