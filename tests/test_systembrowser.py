@@ -108,10 +108,11 @@ def test_playwright_without_its_driver_counts_as_not_there(monkeypatch, tmp_path
 def test_your_user_agent_is_read_without_playwright(monkeypatch):
     from legalprivacy import useragents
     made = []
+    t = _transport(made)
     monkeypatch.setattr(B, "playwright_problem", lambda: "no Playwright here")
     monkeypatch.setattr(SB, "usable", lambda: True)
     monkeypatch.setattr(SB, "support", lambda: (True, "/usr/bin/chromium"))
-    monkeypatch.setattr(SB, "SystemBrowserTransport", lambda exe: _transport(made))
+    monkeypatch.setattr(SB, "SystemBrowserTransport", lambda exe: t)
     assert "Chrome/150" in useragents.detect_own_ua()["ua"] and made[-1].quits == 1
 
 
