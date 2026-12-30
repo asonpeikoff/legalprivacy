@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Make the relay cleanup tests reliable in containers.** The tests now check which processes the app
+  can stop without needing access to the computer's process list. Relay behavior has not changed.
+
 - **Show the relay's port test result when Tor includes the address.** The dashboard could keep waiting
   after Tor confirmed that other relays could reach the port.
 - **Include Tor's country databases in Docker.** The image now installs both address lists, so Tor can

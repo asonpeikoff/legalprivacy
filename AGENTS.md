@@ -49,8 +49,8 @@ ruff check .                    # CI runs this too; rules in pyproject.toml
   stubs the privacy check's public-address lookup. Use local `http.server` fixtures or monkeypatching (see
   `tests/test_scrape.py`) for anything that would fetch.
 - Tests use a fresh `Controller(str(tmp_path / "config.yaml"))` with `LEGALPRIVACY_HOME` pointed at `tmp_path`.
-- Known sandbox-only failure: `tests/test_relay.py::test_a_relay_left_over_from_an_earlier_run_is_stopped_but_another_window_is_left_alone`
-  can fail in some containers (process listing); it passes in GitHub CI.
+- Relay lock tests in `tests/test_relay_run.py` use a temporary lock file and simulated processes.
+  Do not rely on access to the host's process list.
 
 ## Where things live
 
