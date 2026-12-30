@@ -26,6 +26,9 @@ def _evening(r):
     clock = [1_000_000.0]
     r.clock, r.local_hour_fn = (lambda: clock[0]), (lambda: 22.0)
     r.plan_hour(22)
+    for ln in r.lanes:                  # the plan is drawn at random, and now and then an hour gets no page visits at all
+        if "crawl" in ln.budgets:
+            ln.budgets["crawl"].per_day = max(200, ln.budgets["crawl"].per_day)
     return clock
 
 
