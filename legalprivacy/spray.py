@@ -25,6 +25,9 @@ LEVELS = {"low": 0.3, "medium": 1.0, "high": 3.0}            # queries a second 
 # is the onion lane, whose page loads are already several times slower than a clearnet page load.
 COMMON_SHARE = 0.65                                           # most queries are for popular sites
 TICK = (0.4, 1.2)                                             # seconds between bursts, before the rate stretches it
+TLS_IDLE = (4.0, 9.0)                                         # seconds an open TLS connection may sit unused, drawn
+# afresh for each connection. Resolvers close idle connections (often after about 10 seconds), and once Spray slows
+# down the gaps between lookups outlast that; reusing the closed connection would lose every lookup and keep it slow.
 FALLBACK = ["google.com", "youtube.com", "facebook.com", "wikipedia.org", "amazon.com", "reddit.com", "twitter.com",
             "instagram.com", "linkedin.com", "netflix.com", "microsoft.com", "apple.com", "github.com", "yahoo.com"]
 
@@ -41,6 +44,8 @@ class Spray:
         self._common: list[str] = []
         self._tail: list[str] = []
         self._tls = {}                        # resolver -> an open TLS connection
+        self._tls_used: dict = {}             # resolver -> when its connection last got answers
+        self._tls_idle: dict = {}             # resolver -> how long its connection may sit unused (random)
 
     # -- domains -----------------------------------------------------------
     def load(self) -> None:
@@ -157,38 +162,76 @@ class Spray:
             s.close()
         return got
 
-    def _send_tls(self, server: str, packets: list[bytes], wait: float = 1.5) -> int:
-        """DNS over TLS: the queries go back to back on one open connection (RFC 7858 allows it) and the answers are counted."""
+    @staticmethod
+    def _connect(server: str):
+        """A DNS-over-TLS connection to one resolver, on port 853 (a network call)."""
         import ssl
 
         from .engines import DOT_HOSTS
-        conn = self._tls.get(server)
+        raw = socket.create_connection((server, 853), timeout=3.0)
+        return ssl.create_default_context().wrap_socket(raw, server_hostname=DOT_HOSTS[server])
+
+    def _open_tls(self, server: str):
+        """Open a connection to one resolver and give it its own random idle limit."""
+        conn = self._connect(server)
+        self._tls[server] = conn
+        self._tls_idle[server] = self.rng.uniform(*TLS_IDLE)
+        self._tls_used[server] = self.clock()
+        return conn
+
+    def _drop_tls(self, server: str) -> None:
+        conn = self._tls.pop(server, None)
+        self._tls_used.pop(server, None)
+        self._tls_idle.pop(server, None)
         try:
-            if conn is None:
-                raw = socket.create_connection((server, 853), timeout=3.0)
-                conn = ssl.create_default_context().wrap_socket(raw, server_hostname=DOT_HOSTS[server])
-                self._tls[server] = conn
-            conn.settimeout(wait)
-            conn.sendall(b"".join(len(p).to_bytes(2, "big") + p for p in packets))
-            got, buf, end = 0, b"", time.time() + wait
-            while got < len(packets) and time.time() < end:
-                chunk = conn.recv(65536)
-                if not chunk:
-                    raise OSError("closed")
-                buf += chunk
-                while len(buf) >= 2 and len(buf) >= 2 + int.from_bytes(buf[:2], "big"):
-                    n = int.from_bytes(buf[:2], "big")
-                    got += 1 if n >= 12 else 0
-                    buf = buf[2 + n:]
-            return got
-        except (OSError, ssl.SSLError):
-            self._tls.pop(server, None)
+            if conn is not None:
+                conn.close()
+        except OSError:
+            pass
+
+    @staticmethod
+    def _exchange(conn, packets: list[bytes], wait: float) -> int:
+        """Send the queries back to back on one connection and count the answers that come back in time."""
+        conn.settimeout(wait)
+        conn.sendall(b"".join(len(p).to_bytes(2, "big") + p for p in packets))
+        got, buf, end = 0, b"", time.time() + wait
+        while got < len(packets) and time.time() < end:
+            chunk = conn.recv(65536)
+            if not chunk:
+                raise OSError("closed")
+            buf += chunk
+            while len(buf) >= 2 and len(buf) >= 2 + int.from_bytes(buf[:2], "big"):
+                n = int.from_bytes(buf[:2], "big")
+                got += 1 if n >= 12 else 0
+                buf = buf[2 + n:]
+        return got
+
+    def _send_tls(self, server: str, packets: list[bytes], wait: float = 1.5) -> int:
+        """DNS over TLS: the queries go back to back on one open connection (RFC 7858 allows it) and the answers are counted.
+
+        A connection that sat unused past its idle limit is replaced before use. If a reused connection turns out to be
+        closed or dead, the lookups are sent once more on a fresh connection, so a resolver's idle timeout is not mistaken
+        for a resolver that stopped answering. A fresh connection that fails is not retried: that is a real failure."""
+        import ssl
+
+        conn = self._tls.get(server)
+        if conn is not None and self.clock() - self._tls_used.get(server, 0.0) > self._tls_idle.get(server, 0.0):
+            self._drop_tls(server)
+            conn = None
+        reused = conn is not None
+        while True:
             try:
-                if conn is not None:
-                    conn.close()
-            except OSError:
-                pass
-            return 0
+                if conn is None:
+                    conn = self._open_tls(server)
+                got = self._exchange(conn, packets, wait)
+                self._tls_used[server] = self.clock()
+                return got
+            except (OSError, ssl.SSLError):
+                self._drop_tls(server)
+                conn = None
+                if not reused:
+                    return 0
+                reused = False
 
     # -- the loop and what it reports -------------------------------------
     def loop(self, stopped) -> None:

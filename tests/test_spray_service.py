@@ -263,3 +263,134 @@ def test_installing_is_off_in_tests_and_by_the_switch(monkeypatch):
     from legalprivacy import autoinstall as AI
     monkeypatch.setenv("LEGALPRIVACY_AUTOINSTALL", "0")
     assert AI.Installer(_Log()).ensure("firefox") is False
+
+
+class _FakeDoT:
+    """A DNS-over-TLS connection to a fake resolver that closes connections left idle too long."""
+
+    def __init__(self, resolver):
+        self.r, self.closed, self.sent, self._pending = resolver, False, 0, 0
+        self.last = resolver.clock()
+
+    def settimeout(self, t):
+        pass
+
+    def sendall(self, data):
+        if self.closed:
+            raise OSError("broken pipe")
+        n, i = 0, 0
+        while i + 2 <= len(data):
+            i += 2 + int.from_bytes(data[i:i + 2], "big")
+            n += 1
+        self.sent += n
+        self._pending = n
+
+    def recv(self, size):
+        # The resolver hung up while the connection sat idle: the next read sees the close.
+        if self.closed or self.r.clock() - self.last > self.r.idle_timeout:
+            self.closed = True
+            return b""
+        if not self.r.up:
+            raise TimeoutError("timed out")
+        self.last = self.r.clock()
+        n, self._pending = self._pending, 0
+        return b"".join((12).to_bytes(2, "big") + bytes(12) for _ in range(n))
+
+    def close(self):
+        self.closed = True
+
+
+class _FakeResolver:
+    def __init__(self, idle_timeout=10.0):
+        self.now, self.up, self.idle_timeout, self.opened = 0.0, True, idle_timeout, []
+
+    def clock(self):
+        return self.now
+
+    def open(self, server):
+        if not self.up:
+            raise OSError("unreachable")
+        c = _FakeDoT(self)
+        self.opened.append(c)
+        return c
+
+
+def _tls_spray(res, level="medium", seed=3):
+    sp = Spray(_Feeds([f"c|common{i}.com" for i in range(200)]), lambda: {"on": True, "level": level},
+               lambda: True, lambda: ["9.9.9.9"], rng=random.Random(seed), clock=res.clock)
+    sp._connect = res.open
+    sp._system_ips = lambda: set()
+
+    def sleep(s):
+        res.now += s
+    sp.sleep = sleep
+    return sp
+
+
+def test_a_reused_connection_the_resolver_closed_is_reopened_and_the_lookup_answered():
+    res = _FakeResolver(idle_timeout=10.0)
+    sp = _tls_spray(res)
+    assert sp._send_tls("9.9.9.9", [b"x" * 20]) == 1
+    sp._tls_idle["9.9.9.9"] = 1e9          # pretend the idle limit allows reuse, so only the retry can save it
+    res.now += 30.0                        # the resolver closed it meanwhile
+    assert sp._send_tls("9.9.9.9", [b"x" * 20]) == 1
+    assert len(res.opened) == 2 and res.opened[0].closed
+
+
+def test_a_connection_idle_past_its_random_limit_is_replaced_before_it_is_used():
+    res = _FakeResolver(idle_timeout=1e9)  # this resolver never hangs up, so a new connection means the limit worked
+    sp = _tls_spray(res)
+    sp._send_tls("9.9.9.9", [b"x" * 20])
+    limit = sp._tls_idle["9.9.9.9"]
+    assert 4.0 <= limit <= 9.0
+    res.now += limit + 0.1
+    assert sp._send_tls("9.9.9.9", [b"x" * 20]) == 1
+    assert len(res.opened) == 2 and res.opened[0].sent == 1 and res.opened[1].sent == 1
+    res.now += limit / 2                   # well within the limit: reused
+    sp._send_tls("9.9.9.9", [b"x" * 20])
+    assert len(res.opened) == 2
+
+
+def test_idle_limits_differ_from_connection_to_connection():
+    res = _FakeResolver(idle_timeout=1e9)
+    sp = _tls_spray(res)
+    limits = set()
+    for _ in range(5):
+        sp._send_tls("9.9.9.9", [b"x" * 20])
+        limits.add(sp._tls_idle["9.9.9.9"])
+        sp._drop_tls("9.9.9.9")
+    assert len(limits) == 5
+
+
+def test_a_fresh_connection_that_fails_is_not_retried():
+    res = _FakeResolver()
+    res.up = False
+    sp = _tls_spray(res)
+    calls = []
+    sp._connect = lambda server: calls.append(server) or res.open(server)
+    assert sp._send_tls("9.9.9.9", [b"x" * 20]) == 0
+    assert len(calls) == 1 and "9.9.9.9" not in sp._tls
+
+
+@pytest.mark.parametrize("level", ["low", "medium", "high"])
+@pytest.mark.parametrize("idle_timeout", [10.0, 30.0])
+def test_spray_gets_back_to_full_speed_after_an_outage_when_the_resolver_closes_idle_connections(level, idle_timeout):
+    # The regression: after an outage Spray slows to 5%, the gaps then outlast the resolver's idle timeout, and every
+    # reused connection was found closed, counted as unanswered, and kept it slow for good.
+    from legalprivacy import engines
+    res = _FakeResolver(idle_timeout=idle_timeout)
+    sp = _tls_spray(res, level=level)
+    with patch.dict(engines.DNS_OPTIONS, {"encrypted": True}):
+        for _ in range(50):
+            sp.tick()
+        res.up = False
+        while sp.factor > 0.06:
+            sp.tick()
+        res.up = True
+        recovered_at, start = None, res.now
+        while res.now - start < 4 * 3600:
+            sp.tick()
+            if sp.factor >= 1.0:
+                recovered_at = res.now - start
+                break
+    assert recovered_at is not None, (level, idle_timeout, sp.factor)
