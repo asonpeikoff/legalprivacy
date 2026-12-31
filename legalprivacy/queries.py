@@ -97,7 +97,7 @@ class QuerySource:
         self.interests = None              # Interests (optional personas)
         self.interest_share = 0.0
         self.narrative_share = 0.55        # how often a search starts a run of related searches
-        self._threads: dict[int, deque[tuple[str, str]]] = {}
+        self._threads: dict[int, deque[tuple[str, str, str | None]]] = {}
         self.last_follow = False           # the last query continued a run (follow-up or narrowing): same engine
         self.cover = None                  # CoverTopics (optional: topics to hide among their neighbours)
         self.cover_share = 0.0
@@ -124,14 +124,18 @@ class QuerySource:
 
     def next(self, identity=None) -> tuple[str, str]:
         """Return (query, origin). origin ∈ live|dataset|builtin|words|refine|interest|cover."""
+        q, origin, _ = self.next_with_theme(identity)
+        return q, origin
+
+    def next_with_theme(self, identity=None) -> tuple[str, str, str | None]:
         ident = getattr(identity, "id", None)
         last = self._last.pop(ident, None)            # refine at most once per base query
         prev, prev_origin = last if last else (None, None)
         th = self._threads.get(ident)
         while th:                                     # the run of related searches this identity is in the middle of
-            q, org = th.popleft()                     # a follow-up keeps the origin of the search it follows
+            q, org, theme = th.popleft()              # a follow-up keeps the origin of the search it follows
             if self.rng.random() < 0.88 and safe_query(q) and q.lower() not in self._recent:
-                return self._finish(ident, q, org, follow=True)
+                return self._finish(ident, q, org, follow=True, theme=theme)
         if prev and prev_origin in REFINERS and len(prev.split()) <= 4 and "?" not in prev \
                 and not prev.startswith(("define ",)) and self.rng.random() < 0.22:
             q = f"{prev} {self.rng.choice(REFINERS[prev_origin])}"     # a person narrows the previous search
@@ -144,9 +148,9 @@ class QuerySource:
                     return self._finish(ident, q, "cover")
         if self.interests is not None and self.rng.random() < self.interest_share:
             for _ in range(4):
-                q = self.interests.query()
+                q, theme = self.interests.query_with_theme()
                 if safe_query(q) and q not in self._recent:
-                    return self._finish(ident, q, "interest")
+                    return self._finish(ident, q, "interest", theme=theme)
         pools = self._pools()
         names = list(pools)
         # de-dup window scales with how much material there is, so small pools aren't starved
@@ -173,7 +177,8 @@ class QuerySource:
         biggest = max(pools, key=lambda n: len(pools[n]))  # everything recently used: allow a repeat
         return self._finish(ident, self.rng.choice(pools[biggest]), biggest)
 
-    def _finish(self, ident, q: str, origin: str, follow: bool = False) -> tuple[str, str]:
+    def _finish(self, ident, q: str, origin: str, follow: bool = False,
+                theme: str | None = None) -> tuple[str, str, str | None]:
         q = re.sub(r"\s+", " ", q).strip()
         self.last_follow = follow or origin == "refine"
         if q.endswith("?") and self.rng.random() < 0.7:   # most people don't type the question mark
@@ -187,11 +192,11 @@ class QuerySource:
             from .narrative import follow_ups
             ups = follow_ups(self.rng, q, list(self._recent)[-60:])
             if ups:
-                self._threads[ident] = deque((u, origin) for u in ups)
+                self._threads[ident] = deque((u, origin, theme) for u in ups)
         if origin != "refine" and not follow:
             self._last[ident] = (q, origin)
         if len(self._last) > 200:
             self._last.pop(next(iter(self._last)))
         if len(self._threads) > 200:
             self._threads.pop(next(iter(self._threads)))
-        return q, origin
+        return q, origin, theme

@@ -44,6 +44,7 @@ class Target:
     images: bool = False          # role 'chat': now and then attach a made-up picture through the page's file button
     watch: bool = False           # a video page: start the video (silent) and stay on it for `dwell` seconds
     accept_terms: bool = False    # role 'chat': the user switched chat noise on, which accepts the site's terms
+    theme: str | None = None      # theme that led to this visit, not a guess based on the URL
 
     @property
     def host(self) -> str:
@@ -58,6 +59,7 @@ class HitResult:
         self.latency_ms: float | None = None
         self.detail: str | None = None       # e.g. "click, 4 scrolls, 38% depth" from the browser
         self.bytes: int = 0                  # approximate data moved (0 = use len(html))
+        self.burst_answers = 0               # extra DNS names answered as part of this one hit
 
     @property
     def ok(self) -> bool:

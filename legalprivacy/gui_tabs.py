@@ -13,6 +13,7 @@ from . import gui_fields as F
 from . import gui_logic as L
 from .gui_base import Tab
 from .gui_charts import BaselineChart, IntendedChart, SessionChart, TimelineChart
+from .gui_members import ActivityByPerson
 from .gui_theme import Banner, Card, MixBar, ScrollFrame, Sparkline, autowrap, tip
 
 GAP = 12
@@ -78,9 +79,24 @@ class DashboardTab(Tab):
         self.test_banner = Banner(head, "", "info", host=head)
         self.test_banner.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.test_banner.grid_remove()
+        self.show_people = tk.BooleanVar(value=False)
+        self.people_toggle = ttk.Checkbutton(head, text="Activity by person", variable=self.show_people,
+                                             command=self._show_people)
+        self.people_toggle.grid(row=5, column=0, sticky="w", pady=(8, 0))
+        self.people_toggle.grid_remove()
         self.people = Banner(head, "", "info", host=head)
-        self.people.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.people.grid(row=5, column=1, sticky="ew", padx=(16, 0), pady=(8, 0))
         self.people.grid_remove()
+        self.people_rows = []
+        self.people_body = ttk.Frame(head)
+        self.people_body.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.people_body.grid_remove()
+        note = ttk.Label(self.people_body, text="Successful requests today, by local time. A theme setting affects "
+                         "new choices, not the final share of pages. DNS includes extra names that answered in a burst, "
+                         "not the shared Spray and Pray stream.")
+        autowrap(note, self.people_body).pack(fill="x")
+        self.people_activity = ActivityByPerson(self.people_body, app)
+        self.people_activity.pack(fill="x")
         self._test_id = 0
         self.max_banner = Banner(head, "", "warn", host=head)
         self.max_banner.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
@@ -257,6 +273,7 @@ class DashboardTab(Tab):
         self.spark.redraw()
         self.eng_mix.retheme()
         self.traffic_mix.retheme()
+        self.people_activity.retheme()
 
     def _snap(self, _v=None) -> None:
         v = int(round(self.level.get()))
@@ -417,15 +434,27 @@ class DashboardTab(Tab):
                 b.configure(state="disabled" if off or self.nudge_busy else "normal")
         self.nudge_real.configure(text=L.mix_real_text(m))
 
+    def _show_people(self) -> None:
+        if self.people_rows and self.show_people.get():
+            self.people_activity.show(self.people_rows)
+            self.people_body.grid()
+        else:
+            self.people_activity.show([])
+            self.people_body.grid_remove()
+
     def update_state(self, st: dict) -> None:
         kind, text = L.run_status(st)
         self.state_var.set(text)
-        if st.get("household"):
+        self.people_rows = st.get("household") or []
+        if self.people_rows:
             self.people.configure(text="   /   ".join(f"{p['name']} · {p['state']} · {p['hits']} hits"
-                                                      for p in st["household"]))
+                                                      for p in self.people_rows))
+            self.people_toggle.grid()
             self.people.grid()
         else:
+            self.people_toggle.grid_remove()
             self.people.grid_remove()
+        self._show_people()
         if not self.b_max.instate(["disabled"]) and time.time() - self._max_pressed > 3:
             self._show_max(st.get("max_traffic"))       # just after a press, a state read before it may still arrive
         u = st.get("update") or {}

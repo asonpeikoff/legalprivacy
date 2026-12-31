@@ -95,6 +95,34 @@ def _ago(ts, now=None) -> str:
     return f"{d:.0f} s ago" if d < 90 else f"{d / 60:.0f} min ago" if d < 5400 else f"{d / 3600:.1f} h ago"
 
 
+def member_activity(p: dict) -> list[tuple[str, str]]:
+    """Compare a named person's settings with the web pages they actually loaded today."""
+    def mix(counts) -> str:
+        total = sum(n for _, n in counts)
+        if not total:
+            return "None yet"
+        return " · ".join(f"{name} {n} ({round(100 * n / total, 1):g}%)" for name, n in counts)
+
+    d = p["today"]
+    if not d:
+        return []
+    web = d["pages"]["Browser"] + d["pages"]["Plain"]
+    untagged = web - sum(d["themes"].values())
+    themes = list(d["themes"].items())
+    if untagged:
+        themes.append(("No theme:", untagged))
+    hours = " · ".join(f"{hours_label(h)}: {n}" for h, n in enumerate(d["hourly"]) if n)
+    return [
+        ("Data and DNS", f"About {fmt_bytes(p['bytes'])} · DNS answers: {d['dns']}"),
+        ("Pages loaded", mix(d["pages"].items())),
+        ("Web identities", mix(d["devices"].items())),
+        ("Search engines", mix(d["searches"].items())),
+        (f"Active themes · {d['theme_share']:.0%} setting", ", ".join(p["active"]) or "Off"),
+        ("Web pages by theme", mix(themes)),
+        ("Hits by hour", hours or "None yet"),
+    ]
+
+
 def result_text(ln: dict, now=None) -> str:
     """'success 12:03:10 (3 min ago); last error: <what> 11:50:02 (13 min ago), 4 in the last hour' (the Last result column)."""
     import time as _t

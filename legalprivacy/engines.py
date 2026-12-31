@@ -39,6 +39,18 @@ SEARCH_WEIGHTS = [w for _, w in SEARCH_ENGINE_TIERS]
 ENGINE_NAMES = ["Google", "DuckDuckGo", "Bing", "Brave", "Startpage", "Ecosia", "Mojeek", "Qwant", "DuckDuckGo Lite"]
 _DDG = "https://duckduckgo.com/?q="
 _DDG_HTML = "https://html.duckduckgo.com/html/?q="
+_SEARCH_NAMES = {urllib.parse.urlsplit(ep).hostname: name for name, ep in zip(ENGINE_NAMES, SEARCH_ENDPOINTS)}
+_SEARCH_NAMES["html.duckduckgo.com"] = "DuckDuckGo"
+
+
+def search_name(url: str, extras: ExtrasConfig | None) -> str:
+    """Only configured labels go into statistics, never a hostname or search string."""
+    host = urllib.parse.urlsplit(url).hostname
+    if extras:
+        for name, template in extras.custom_search_engines.items():
+            if host == urllib.parse.urlsplit(template).hostname:
+                return name
+    return _SEARCH_NAMES.get(host, "Other")
 
 
 # Per-persona search mixes: only Google, DuckDuckGo and 1% Bing, whoever the persona is; the persona decides how the first
@@ -415,7 +427,7 @@ class SearchTargetFactory:
         if self.queries is None:
             from .queries import QuerySource
             self.queries = QuerySource(self.rng, None, words=self.words)
-        self._recheck: dict = {}            # identity id -> (query, engine it was first run on)
+        self._recheck: dict = {}            # identity id -> (query, first engine, source theme)
 
     def _url(self, endpoint: str, query: str) -> str:
         if self.html_mode and endpoint == _DDG:
@@ -427,11 +439,16 @@ class SearchTargetFactory:
         ident = getattr(identity, "id", None)
         again = self._recheck.pop(ident, None) if ident is not None else None
         if again is not None:                # the same search on another engine, as a person who did not find it does
-            query, first = again
+            query, first, theme = again
             endpoint = pick_search_endpoint(self.rng, avoid=first, mix=self.mix)
             if endpoint:
-                return Target(url=self._url(endpoint, query), note="same search, another engine", role="search")
-        query, origin = self.queries.next(identity)
+                return Target(url=self._url(endpoint, query), note="same search, another engine",
+                              role="search", theme=theme)
+        if hasattr(self.queries, "next_with_theme"):
+            query, origin, theme = self.queries.next_with_theme(identity)
+        else:
+            query, origin = self.queries.next(identity)
+            theme = None
         follow = bool(getattr(self.queries, "last_follow", False))
         endpoint = pick_search_endpoint(self.rng, home_for=ident, stick=1.0 if follow else None, mix=self.mix)
         if not endpoint:
@@ -440,10 +457,10 @@ class SearchTargetFactory:
             query = add_typo(self.rng, query)
         if ident is not None and not follow and len(self.mix.weights) > 1 \
                 and self.rng.random() < RECHECK_CHANCE:
-            self._recheck[ident] = (query, endpoint)
+            self._recheck[ident] = (query, endpoint, theme)
             while len(self._recheck) > 200:
                 self._recheck.pop(next(iter(self._recheck)))
-        return Target(url=self._url(endpoint, query), note=origin, role="search")
+        return Target(url=self._url(endpoint, query), note=origin, role="search", theme=theme)
 
     def for_query(self, query: str, note: str | None = None, identity=None) -> Target | None:
         """A search for exactly this query, on the identity's home engine (or a weighted-random one without one)."""
@@ -506,8 +523,11 @@ class CrawlTargetFactory:
 
     def make(self, identity) -> Target:
         if self.domains is not None and (not self.seeds or self.rng.random() < self.domain_mix):
-            site = self.domains.visit_host()
-            return Target(url=f"https://{site}" + ("" if "/" in site else "/"), note="popular site")
+            if hasattr(self.domains, "visit_with_theme"):
+                site, theme = self.domains.visit_with_theme()
+            else:
+                site, theme = self.domains.visit_host(), None
+            return Target(url=f"https://{site}" + ("" if "/" in site else "/"), note="popular site", theme=theme)
         seeds = self.seeds or ["https://en.wikipedia.org/wiki/Special:Random"]
         return Target(url=self.rng.choice(seeds))
 

@@ -435,7 +435,27 @@ def distinct_themes(names: Iterable[str], warn: Callable[[str], None] | None = N
     return list(counts)
 
 
-class Interests:
+class _ThemeSource:
+    """Keep the label and the draw together: one site can belong to several themes."""
+
+    def site(self) -> str:
+        return self.site_with_theme()[0]
+
+    def query(self) -> str:
+        return self.query_with_theme()[0]
+
+    def site_with_theme(self) -> tuple[str, str]:
+        theme = self._theme()
+        return _pick_site(self.rng, self.categories[theme]["sites"]), theme
+
+    def query_with_theme(self) -> tuple[str, str]:
+        theme = self._theme()
+        if theme in self.custom:  # Literal phrases, never templates or names of bundled query files.
+            return self.rng.choice(self.custom[theme]["queries"]), theme
+        return _pick_query(self.rng, theme), theme
+
+
+class Interests(_ThemeSource):
     """The active themes right now, and sites and searches drawn from them."""
 
     def __init__(self, rng: random.Random, allowed: list[str] | None = None, active: int = 3,
@@ -459,14 +479,8 @@ class Interests:
     def active(self) -> list[str]:
         return self.selection()[0]
 
-    def site(self) -> str:
-        return _pick_site(self.rng, self.categories[self.rng.choice(self.active())]["sites"])
-
-    def query(self) -> str:
-        theme = self.rng.choice(self.active())
-        if theme in self.custom:  # Literal phrases, never templates or names of bundled query files.
-            return self.rng.choice(self.custom[theme]["queries"])
-        return _pick_query(self.rng, theme)
+    def _theme(self) -> str:
+        return self.rng.choice(self.active())
 
 
 DEFAULT_PERSONA = "Default"                        # an ordinary person
@@ -539,21 +553,16 @@ def persona_rhythm(name: str | None) -> dict | None:
     return PERSONA_RHYTHM.get(name or "")
 
 
-class Persona:
+class Persona(_ThemeSource):
     """Same interface as Interests (site, query, active), from a fixed weighted theme mix."""
 
     def __init__(self, rng: random.Random, name: str):
         self.rng, self.name = rng, name
         self.mix = PERSONAS.get(name, {})
+        self.categories, self.custom = CATEGORIES, {}
 
     def active(self) -> list[str]:
         return list(self.mix)
 
     def _theme(self) -> str:
         return self.rng.choices(list(self.mix), weights=list(self.mix.values()))[0]
-
-    def site(self) -> str:
-        return _pick_site(self.rng, CATEGORIES[self._theme()]["sites"])
-
-    def query(self) -> str:
-        return _pick_query(self.rng, self._theme())

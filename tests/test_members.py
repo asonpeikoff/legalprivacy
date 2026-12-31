@@ -1,12 +1,15 @@
 """Named household members. Real local controller, schedulers and API, no live visits."""
 import http.client
 import json
+import random
 import threading
+import time
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
-from legalprivacy import members
+from legalprivacy import engines, members
 from legalprivacy.browser import BrowserTransport
 from legalprivacy.config import ConfigError, Profile, apply_overrides, load_profile, profile_to_dict
 from legalprivacy.controller import Controller
@@ -183,6 +186,111 @@ def test_two_schedulers_run_at_once_and_restart_with_separate_budgets(ctl, monke
     assert not ctl.running and new.stop_event.is_set()
 
 
+def test_each_person_measures_their_own_loaded_pages_not_the_combined_log(ctl, monkeypatch):
+    add(ctl)
+    monkeypatch.setattr(engines, "_ENGINE_HITS", {})
+    monkeypatch.setattr(engines, "_ENGINE_COOLDOWN", {})
+    monkeypatch.setattr(Runner, "run_forever", lambda r: r.stop_event.wait(15))
+    ctl.start()
+    a, b = ctl._people()
+    for r in (a, b):
+        r.guard = None
+        r.profile.extras.geoban = False
+        r.probe_fn = lambda *_: HitResult(200, "private response")
+    first = SimpleNamespace(id=1, mobile=False)
+    second = SimpleNamespace(id=1, mobile=True)
+    visit = engines.CrawlTargetFactory(random.Random(1), [], domains=a.domains).make(first)
+    assert a._run_once_lane(a.lanes[0], "crawl", visit, first, None, wait=False)
+    search = b._make_target(b.lanes[0], "search", second)
+    assert b._run_once_lane(b.lanes[0], "search", search, second, None, wait=False)
+    assert [h["member"] for h in ctl.hits()] == ["First", "Second"]
+    b._record_hit(b.lanes[0], "search", first, search, HitResult(503))
+    a.adopt_hits([{"ok": True, "url": "test visit"}] * a.hit_log.maxlen)
+    one, two = ctl.state()["household"]
+    assert one["today"]["themes"] == {"News": 1} and not one["today"]["searches"]
+    assert two["today"]["themes"] == {"Birding": 1} and two["today"]["searches"] == {"Bing": 1}
+    assert one["today"]["devices"] == {"Desktop": 1, "Mobile": 0}
+    assert two["today"]["devices"] == {"Desktop": 0, "Mobile": 1}
+    for row in (one, two):
+        assert row["today"]["pages"] == {"Browser": 0, "Plain": 1, "Tor": 0}
+        assert row["hits"] == sum(row["today"]["hourly"]) == 1
+        assert row["bytes"] == len("private response")
+        assert row["today"]["theme_share"] == 1 and row["active"] == list(row["today"]["themes"])
+    assert not any(s in json.dumps([one, two]) for s in (visit.url, search.url, "migration", "private response"))
+    ctl.reapply()
+    assert ctl.state()["household"] == [one, two]
+    ctl.stop()
+    assert all(p["today"] is None for p in ctl.state()["household"])
+
+
+def test_theme_stays_with_the_draw_when_two_themes_use_the_same_site_and_search(ctl, monkeypatch):
+    monkeypatch.setattr(engines, "_ENGINE_HITS", {})
+    monkeypatch.setattr(engines, "_ENGINE_COOLDOWN", {})
+    monkeypatch.setattr(engines, "RECHECK_CHANCE", 1.0)
+    common = {"sites": ["ebird.org"], "queries": ["spring bird migration"]}
+    ctl.apply_config({"extras": {"interest_list": ["Birding", "Spring"], "interest_active": 1,
+                                 "custom_interests": {"Birding": common, "Spring": common}}})
+    pool = ctl._domain_pool(random)
+    source = ctl._query_source([])
+    source.interests.active = pool.interests.active = lambda: ["Spring"]
+    crawl = engines.CrawlTargetFactory(random.Random(3), [], domains=pool)
+    search = engines.SearchTargetFactory(random.Random(4), [], queries=source,
+                                         mix=engines.SearchMix.from_extras(ctl.profile.extras))
+    who = SimpleNamespace(id=1)
+    page, query = crawl.make(who), search.make(who)
+    source.interests.active = pool.interests.active = lambda: ["Birding"]
+    assert crawl.make(who).theme == "Birding"
+    assert page.theme == query.theme == search.make(who).theme == "Spring"
+
+
+def test_only_successful_pages_get_a_mix_and_only_searches_get_an_engine(ctl, monkeypatch):
+    ctl.profile.extras.custom_search_engines = {"Find it": "https://find.example.org/?q={query}"}
+    r = Runner(ctl.profile, [], [])
+    web = SimpleNamespace(name="clearnet", transport=SimpleNamespace(is_browser=True))
+    tor = SimpleNamespace(name="tor", transport=web.transport)
+    ident = SimpleNamespace(id=1, mobile=True)
+    ok = HitResult(200)
+    first = r._record_hit(web, "search", ident, Target("https://html.duckduckgo.com/html/?q=secret",
+                                                      role="search", theme="News"), ok)
+    r._record_hit(web, "search", ident, Target("https://find.example.org/?q=private", role="search"), ok)
+    r._record_hit(web, "search", ident, Target("https://site.example.org/", role="result", theme="News"), ok)
+    r._record_hit(tor, "onion", ident, Target("http://hidden.onion/"), ok)
+    r._record_hit(tor, "onion", ident, Target("http://hidden.onion/file", kind="download"), ok)
+    monkeypatch.setattr(engines.DnsNoise, "resolve_system", lambda *a, **kw: True)
+    monkeypatch.setattr(r, "_dns_burst", lambda *_: ["one.example", "two.example"])
+    dns = Target("dns://system/domain.example", kind="dns")
+    r._record_hit(web, "dns", None, dns, r._dns_probe(dns))
+    r._record_hit(web, "dns", None, dns, HitResult(None))
+    data = r.activity_today()
+    assert data["hourly"][time.localtime(first["ts"]).tm_hour] >= 1 and sum(data["hourly"]) == 6
+    assert data["dns"] == 3
+    assert data["pages"] == {"Browser": 3, "Plain": 0, "Tor": 1}
+    assert data["devices"] == {"Desktop": 0, "Mobile": 3}
+    assert data["themes"] == {"News": 2} and data["searches"] == {"DuckDuckGo": 1, "Find it": 1}
+    assert not any(s in json.dumps(data) for s in ("example", "private", "secret", "hidden"))
+    assert "theme" not in first  # no extra detail in Requests or optional history
+    r.reset_budgets()
+    assert not sum(r.activity_today()["hourly"]) and not r.activity_today()["themes"]
+    r._record_hit(web, "crawl", ident, Target("https://site.example.org/"), ok)
+    r.forget_history()
+    r._record_hit(web, "crawl", ident, Target("https://site.example.org/"), ok)
+    assert not sum(r.activity_today()["hourly"]) and data["dns"] == 3
+
+
+def test_former_member_data_still_counts_against_the_cap_but_not_as_the_first_person(ctl):
+    a, b = Runner(ctl.profile, [], []), Runner(ctl.profile, [], [])
+    a.members["guest"] = b
+    a.bytes_today, b.bytes_today = 15, 100
+    ctl.profile.extras.daily_data_mb = 0.0001
+    for _ in range(2):
+        new = Runner(ctl.profile, [], [])
+        new.carry_over(a)
+        assert new._data_capped() and new.personal_bytes == 15
+        a = new
+    a.reset_budgets()
+    assert not a._data_capped() and not a.personal_bytes
+
+
 def test_member_jars_never_share_a_path_or_an_identity(ctl, monkeypatch):
     key = add(ctl)
     monkeypatch.setattr(ctl, "browser_info", lambda: {"active": True, "detail": "/mock/chrome"})
@@ -249,7 +357,7 @@ def test_two_chromium_sessions_keep_different_cookies_across_a_restart(ctl, monk
     assert first.exists() and not second.exists()
 
 
-def test_household_web_form_previews_and_applies_a_profile(ctl):
+def test_household_web_form_previews_and_applies_a_profile(ctl, monkeypatch):
     pw = pytest.importorskip("playwright.sync_api")
     from legalprivacy.browser import find_browser
     exe = find_browser()
@@ -278,6 +386,20 @@ def test_household_web_form_previews_and_applies_a_profile(ctl):
             row, = ctl.profile.members
             assert row["rate"]["level"] == 6 and row["extras"]["interest_list"] == ["Birding"]
             assert row["extras"]["search_engines"] == {"Bing": 1}
+            monkeypatch.setattr(Runner, "run_forever", lambda r: r.stop_event.wait(30))
+            ctl.start()
+            page.eval_on_selector("button[data-t=dash]", "e => e.click()")
+            page.locator("#memberSummary summary").click()
+            b = ctl.runner.members[row["id"]]
+            target = Target("https://www.bing.com/search?q=private", role="search", theme="Birding")
+            b._record_hit(b.lanes[0], "search", SimpleNamespace(id=1, mobile=True), target, HitResult(200))
+            page.wait_for_function("() => document.querySelector('#memberActivity').textContent.includes('Bing 1')")
+            cards = page.locator("#memberActivity article")
+            assert cards.nth(1).is_visible() and "Birding 1 (100%)" in cards.nth(1).inner_text()
+            assert "Birding" not in cards.first.inner_text() and "private" not in cards.nth(1).inner_text()
+            assert not page.locator("#memberSummary person").count()
+            assert cards.nth(1).locator(".memberHours span").count() == 24
+            page.eval_on_selector("button[data-t=set]", "e => e.click()")
             page.locator("#memberList button").nth(1).click()
             page.locator('#memberFields [data-field="enabled"]').uncheck()
             page.locator("#memberSave").click()

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Compare today's activity for each person in a named household.** Open Activity by person on the
+  web or desktop Dashboard to see page loads, desktop and mobile use, search engines, themes, DNS
+  answers, data use and hits by hour. These counts stay in memory. A former member's data still
+  counts toward the household cap but no longer appears as the first person's data.
+
 - **Spray and Pray respects quiet hours and slows down when DNS replies drop.** One stream
   follows the household's active hours. It now waits longer between bursts instead of trying
   to shrink a burst that is already one lookup.
