@@ -389,7 +389,7 @@ class ExtrasConfig:
     interest_active: int = 3      # how many themes at once
     interest_rotate_days: int = 10
     interest_share: float = 0.3   # share of visits and searches that follow the themes
-    spray: bool = False           # Spray and Pray: an extra layer of fast DNS lookups for hundreds to thousands of different domains
+    spray: bool = False           # Spray and Pray: one extra DNS stream shared by the household
     spray_level: str = "medium"   # low | medium | high (about 1 every 3-4 s / 1 a second / 3 a second on average)
     keep_alive: bool = True       # wake the noise if it stops or pauses itself, or gets stuck (a pause you asked for is left alone)
     file_transfers: bool = True   # now and then download a real file (photo, video, zip...) and throw it away, or upload random bytes

@@ -9,7 +9,7 @@ gambling or hostile names).
 How it sends: to the resolvers the DNS settings say (encrypted over TLS by default, a few queries sent back to back on one
 connection; otherwise plain UDP to them or, in "your normal DNS" mode, to this computer's own resolver). It watches how many
 answers come back and slows down when the resolver starts ignoring it (some resolvers rate-limit), and speeds up again when they
-answer. It is off until you switch it on, runs only while the noise runs, and a pause you press pauses it too.
+answer. It is off by default. The household shares one stream during its active hours; pausing the noise pauses it too.
 """
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ class Spray:
 
     # -- one burst ---------------------------------------------------------
     def burst_size(self, rate: float, dt: float) -> int:
-        n = rate * self.factor * dt * self.rng.lognormvariate(0.0, 0.5)    # bursty, never a steady drip
+        n = rate * dt * self.rng.lognormvariate(0.0, 0.5)    # bursty, never a steady drip
         return max(1, int(round(n)))
 
     def tick(self) -> int:
@@ -72,11 +72,8 @@ class Spray:
             self.load()
         from .engines import build_dns_query
         rate = LEVELS.get(cfg.get("level"), LEVELS["medium"])
-        # The gap between bursts stretches as the rate falls (a slow level waits seconds between bursts, a fast
-        # one a fraction of a second), so the average over a minute is the level's rate — and the gap itself is
-        # drawn at random every time, never a fixed interval: a fixed interval is a pattern, and a pattern is
-        # exactly what this app must not leave behind.
-        dt = self.rng.uniform(*TICK) / max(rate, 0.05)
+        # Draw the normal gap and burst size before applying backoff.
+        dt = self.rng.uniform(*TICK) / rate
         n = self.burst_size(rate, dt)
         names = [self.pick() for _ in range(n)]
         packets = [build_dns_query(d, self.rng.randrange(0, 0x10000)) for d in names]
@@ -86,7 +83,8 @@ class Spray:
         self.sent += len(packets)
         self.answered += got
         self._adapt(len(packets), got)
-        self.sleep(dt)
+        # Most bursts are already a single lookup. They can't shrink, so stretch the gap instead.
+        self.sleep(dt / self.factor)
         return len(packets)
 
     def _adapt(self, sent: int, got: int) -> None:
