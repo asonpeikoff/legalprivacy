@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Spray and Pray gets back to full speed after an outage.** Once it had slowed down, the gaps between lookups
+  outlasted the time a secure resolver keeps an unused connection open, so each lookup went to a closed connection,
+  counted as unanswered, and kept it at 5% for good. Now a connection left unused too long is replaced before use
+  (after a random 4 to 9 seconds, drawn for each connection), and if a reused connection turns out to be closed, the
+  lookup is sent once more on a new one.
+
 - **Compare today's activity for each person in a named household.** Open Activity by person on the
   web or desktop Dashboard to see page loads, desktop and mobile use, search engines, themes, DNS
   answers, data use and hits by hour. These counts stay in memory. A former member's data still

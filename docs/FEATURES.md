@@ -442,6 +442,10 @@ entries from the copy. Select the themes you want before you turn rotation back 
   After at least 10 lookups, it checks the replies. Below 30% answered, it reduces the rate to 60% of
   the current rate, down to 5% of the selected speed. Above 80% answered, it increases the rate by 25%,
   up to the selected speed. It changes the delay between bursts, even for single lookups.
+  Over TLS, it keeps one connection per resolver, but replaces it before use once it has sat unused longer than
+  a random 4 to 9 seconds, drawn for each connection, because resolvers close idle connections. If a reused
+  connection turns out to be closed or dead, the lookups are sent once more on a new connection; a new connection
+  that fails is not retried, so only a resolver that really stopped answering slows it down.
 - **Secure resolvers only** (default): noise DNS goes only to the secure resolvers (OpenNIC, no logs, DNSSEC), never
   to your normal DNS — your normal DNS is the one that sees your real browsing, so the noise never asks it anything.
   Installs that still had the old Mix default are moved to Secure once, automatically (`migrated_dns_secure`), and the
