@@ -246,20 +246,25 @@ class RelayManager:
                    "already in use or a folder the app can't write to.")
         return why + (f" Its last words: “{said}”" if said else "")
 
-    def _maybe_restart(self, proc, spec) -> None:
-        """Start a relay that stopped by itself again, after a short random wait; at most RESTARTS_PER_HOUR an hour,
-        so a relay that cannot run (a taken port) does not loop: then it stays off and the log says so."""
-        if not self.auto_restart or spec is None:
-            return
+    def restart_delay(self) -> float | None:
+        """Share the retry budget with the VPN service, which must recheck the forward before a retry."""
         import random
         now = time.time()
         self._restarts = [t for t in self._restarts if now - t < 3600]
         if len(self._restarts) >= self.RESTARTS_PER_HOUR:
             self.log.warn("relay", f"The relay stopped {len(self._restarts) + 1} times within an hour, so it is left "
                                    "off. Read its log on the Tor tab, then start it again there.")
-            return
+            return None
         self._restarts.append(now)
-        wait = random.uniform(20.0, 90.0)
+        return random.uniform(20.0, 90.0)
+
+    def _maybe_restart(self, proc, spec) -> None:
+        """Start a relay that stopped by itself again, after a short wait; at most RESTARTS_PER_HOUR an hour."""
+        if not self.auto_restart or spec is None:
+            return
+        wait = self.restart_delay()
+        if wait is None:
+            return
 
         def again():
             time.sleep(wait)

@@ -1,0 +1,53 @@
+# Standalone: docker compose -f docker-compose.vpn.yml up -d --build
+# Tor only behind a dedicated Gluetun. See docs/DOCKER.md before enabling a relay.
+name: legalprivacy-vpn
+services:
+  gluetun:
+    image: qmcgaw/gluetun:v3.41.4
+    cap_add: [NET_ADMIN]
+    devices: [/dev/net/tun:/dev/net/tun]
+    env_file: ["${GLUETUN_ENV_FILE:?Set GLUETUN_ENV_FILE to your private VPN settings file}"]
+    environment:
+      FIREWALL: "on"
+      DNS_SERVER: "on"
+      VPN_PORT_FORWARDING: "off"
+      HTTP_CONTROL_SERVER_ADDRESS: "127.0.0.1:8000"
+    restart: unless-stopped
+
+  tor:
+    build: .
+    # This also shares Gluetun's /etc/resolv.conf, which names only its own resolver. Don't mount another
+    # one here: Docker ignores it, and the container then can't be started again after a stop.
+    network_mode: service:gluetun
+    depends_on:
+      gluetun: {condition: service_healthy, restart: true}
+    command: [python, -m, legalprivacy.cli, relay, serve, --socket-dir, /run/legalprivacy]
+    volumes:
+      - tor-data:/data
+      - tor-link:/run/legalprivacy
+    healthcheck:
+      test: [CMD, test, -S, /run/legalprivacy/service.sock]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+    stop_grace_period: 40s
+
+  legalprivacy:
+    build: .
+    ports: ["127.0.0.1:8765:8765"]
+    volumes:
+      - legalprivacy-data:/data
+      - tor-link:/run/legalprivacy:ro
+    environment:
+      LEGALPRIVACY_TOR_SIDECAR: /run/legalprivacy
+      LEGALPRIVACY_RELAY_AUTOSTART: "0"
+      TZ: "Etc/UTC"
+    shm_size: 1gb
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+volumes:
+  legalprivacy-data: {}
+  tor-data: {}
+  tor-link: {}

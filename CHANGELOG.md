@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Run Tor over a VPN, with or without ordinary web requests and DNS.** The new Docker examples
+  use Gluetun, or you can supply another VPN with a firewall and a local health check. The Tor tab
+  shows which traffic uses which network. The public relay stays off unless you set up a dedicated
+  forwarded port and request a start. A port change restarts only the relay, not your Tor client.
 - **Spray and Pray gets back to full speed after an outage.** Once it had slowed down, the gaps between lookups
   outlasted the time a secure resolver keeps an unused connection open, so each lookup went to a closed connection,
   counted as unanswered, and kept it at 5% for good. Now a connection left unused too long is replaced before use

@@ -792,16 +792,17 @@ class TorTab(Tab):
         for var in (v_tor, v_onion):
             var.trace_add("write", lambda *_a: self._mix_text(v_tor.get(), v_onion.get()))
         self._mix_text(v_tor.get(), v_onion.get())
-        self.f_check(cc, "tor_manage", "Let legalPrivacy manage Tor (recommended)",
-                     "Untick to use an existing Tor at the addresses below instead.")
-        self.f_radios(cc, "tor_anon_os", [("off", "Ignore Whonix / Qubes and use the setting above (default; a qube behind "
-                                                  "sys-whonix already goes through the gateway's Tor)"),
-                                          ("auto", "On Whonix / Qubes-Whonix, use the gateway's Tor")])
-        r = cc.row((6, 0))
-        cc.lbl(r, "SOCKS").pack(side="left")
-        self.f_entry(r, "tor_socks", 20).pack(side="left", padx=(6, 14))
-        cc.lbl(r, "Control").pack(side="left")
-        self.f_entry(r, "tor_control", 20).pack(side="left", padx=6)
+        if not app.ctl.sidecar:
+            self.f_check(cc, "tor_manage", "Let legalPrivacy manage Tor (recommended)",
+                         "Untick to use an existing Tor at the addresses below instead.")
+            self.f_radios(cc, "tor_anon_os", [("off", "Ignore Whonix / Qubes and use the setting above (default; a qube behind "
+                                                      "sys-whonix already goes through the gateway's Tor)"),
+                                              ("auto", "On Whonix / Qubes-Whonix, use the gateway's Tor")])
+            r = cc.row((6, 0))
+            cc.lbl(r, "SOCKS").pack(side="left")
+            self.f_entry(r, "tor_socks", 20).pack(side="left", padx=(6, 14))
+            cc.lbl(r, "Control").pack(side="left")
+            self.f_entry(r, "tor_control", 20).pack(side="left", padx=6)
 
         # Tor Browser: the official one, for your own private browsing (same as the web dashboard's card)
         tb = Card(f, app, "Tor Browser: for your own private browsing", "tor",
@@ -828,9 +829,12 @@ class TorTab(Tab):
         self.tb_stat = tb.note("", muted=False, pady=(6, 0))
         self.tb_steps = tb.note("", pady=(0, 4))
         self.tb_sig = tb.note("", pady=(0, 4))
-        self.f_check(tb, "tor_share_browser", "Share this app's Tor with Tor Browser",
-                     "On by default. Both use the same Tor and entry relay (separate circuits), so your own browsing blends "
-                     "in with the noise. Turning it off restarts Tor. Details: the (i) at the top of this card.")
+        if not app.ctl.sidecar:
+            self.f_check(tb, "tor_share_browser", "Share this app's Tor with Tor Browser",
+                         "On by default. Both use the same Tor and entry relay (separate circuits), so your own browsing blends "
+                         "in with the noise. Turning it off restarts Tor. Details: the (i) at the top of this card.")
+        else:
+            self.b_tb_open.state(["disabled"])
         self._tb_at = 0.0
         self._tb_snap: dict = {}
 
@@ -871,6 +875,8 @@ class TorTab(Tab):
         tip(ce, "Two-letter country code, e.g. ir, cn, ru. Leave empty to let the Tor Project detect it.")
         self.b_get = app.btn(r, "Get bridges that work here", "web", "secondary", self.get_bridges)
         self.b_get.pack(side="left")
+        if app.ctl.sidecar:
+            self.b_get.state(["disabled"])
         bd.note("Request private bridges at bridges.torproject.org, Telegram @GetBridgesBot, or email "
                 "bridges@torproject.org (from Gmail or Riseup). Paste them above and choose “My own bridges”.", pady=(6, 0))
         self.bridge_now = bd.note("", pady=(2, 0))
@@ -878,7 +884,8 @@ class TorTab(Tab):
 
         self._build_relay(f, 6)
 
-        self._build_dns(f, 7)                              # last on purpose: advanced, not recommended
+        if not app.ctl.sidecar:
+            self._build_dns(f, 7)
         ob = Card(f, app, "Advanced: real Tor Browser for onion visits", "web")
         ob.grid(row=8, column=0, sticky="ew", pady=(0, GAP))
         self.f_check(ob, "tor_onion_browser", "Use the real Tor Browser for onion visits",
@@ -967,6 +974,8 @@ class TorTab(Tab):
 
     def values(self) -> dict:
         v = super().values()
+        if self.app.ctl.sidecar:
+            return v  # do not overwrite hidden local DNS settings
         if not v.get("tor_dns") or (v.get("tor_dns_lan") and not v.get("tor_dns_addr")):
             v["tor_dns_lan"] = False                  # sharing needs Tor DNS on, and a chosen private address
         return v
@@ -1020,7 +1029,7 @@ class TorTab(Tab):
         self.dns_status.configure(text=f"Status: {state}    Address: {where}    Reachable from: {who}")
 
     # -- Relay (separate Tor process) -----------
-    CHECKS = (("address", "This computer has a public IP address, or my router forwards the ORPort to it."),
+    CHECKS = (("address", "The relay has a public address or a forwarded TCP port, and my provider permits it."),
               ("always_on", "This computer stays on and connected most of the time."),
               ("bandwidth", "I am happy with the speed limit above and the traffic it can use each month."),
               ("not_exit", "I understand this is not an exit: it never reaches websites for anyone, and it cannot answer DNS."),
@@ -1031,13 +1040,15 @@ class TorTab(Tab):
         rc = Card(f, app, "Contribute to Tor: run a relay", "tor")
         rc.grid(row=row, column=0, sticky="ew", pady=(0, GAP))
         self.relay_card = rc
+        note = ("The VPN supplies the port. Do not forward a port on your home router." if app.ctl.sidecar else
+                "It is on by default as a public middle relay and starts with the app; turn it off below.")
         Banner(rc.body, "A relay passes other people's encrypted Tor traffic along, which helps the network. It is not an "
                         "exit: it never connects to websites for anyone, and legalPrivacy can never make it one. It does not "
                         "look up names for the open internet either (only exit relays do, and this app never runs one). Serving "
                         "DNS inside Tor: onion addresses need no DNS, but a public middle relay that stays up for several days "
                         "gets the HSDir flag, and HSDir relays store and serve the descriptors that make onion addresses "
                         "findable. Relay addresses are public by design: the Tor network publishes them in a list anyone can "
-                        "read. It is on by default as a public middle relay and starts with the app; turn it off below.", "tor", host=rc.body).pack(fill="x", pady=(0, 6))
+                        "read. " + note, "tor", host=rc.body).pack(fill="x", pady=(0, 6))
         self.r_inputs: list = []
         self.r_mode = tk.StringVar(value="middle")
         for val, txt, hint in (("middle", "Middle relay", "Listed publicly; carries traffic between other relays."),
@@ -1064,8 +1075,12 @@ class TorTab(Tab):
         l3.pack(side="left")
         e3 = ttk.Spinbox(r, from_=1024, to=65535, width=7, textvariable=self.r_port, command=self._relay_changed)
         e3.pack(side="left", padx=6)
-        tip(l3, 'The port other Tor relays and Tor programs connect to on this computer (OR stands for onion router). 9001 is the usual choice. For a public relay it must be reachable from the internet, so forward it on your router and allow it in your firewall.')
-        tip(e3, 'The port other Tor relays and Tor programs connect to on this computer (OR stands for onion router). 9001 is the usual choice. For a public relay it must be reachable from the internet, so forward it on your router and allow it in your firewall.')
+        if app.ctl.sidecar:
+            e3.state(["disabled"])
+        port_help = ("Other Tor programs connect here. For a local relay, forward it on your router. For a VPN relay, "
+                     "the service supplies the port. Do not forward it at home.")
+        tip(l3, port_help)
+        tip(e3, port_help)
         self.r_est = rc.note("", pady=(2, 2))
         self.r_inputs += [e1, e2, e3]
         for v in (self.r_nick, self.r_bw, self.r_port, self.r_mode):
@@ -1093,7 +1108,7 @@ class TorTab(Tab):
         self.r_auto = tk.BooleanVar(value=True)
         self._r_loading = True
         blocked = self.app.ctl.relay_startup_blocked()
-        hint = ("Automatic starts are off. Remove LEGALPRIVACY_RELAY_AUTOSTART to use the saved setting."
+        hint = ("Automatic starts are off. Set LEGALPRIVACY_RELAY_AUTOSTART=1 to allow the saved setting."
                 if blocked else "On by default. If the relay is disabled, start it with the checklist first.")
         auto = rc.check(self.r_auto, "Start the relay when this app opens", hint, command=self.relay_autostart)
         if blocked:
@@ -1107,12 +1122,13 @@ class TorTab(Tab):
         self.r_log.configure(state="normal")
         self.r_log.insert("end", "Nothing yet. The relay's own log appears here once it starts.\n")
         self.r_log.configure(state="disabled")
-        rc.note("Router and firewall notes. All systems: a public relay must be reachable from the internet on its ORPort "
-                "(TCP). Forward that port on your router to this computer, then allow it in the computer's firewall; router "
-                "menus differ, so look for \"port forwarding\". Windows: allow the port in Windows Defender Firewall "
-                "(Inbound Rules). macOS: if the firewall is on, allow incoming connections for the Tor program. Linux: allow "
-                "the TCP port in your firewall (ufw, firewalld or nftables). The status shows \"reachable\" only after Tor "
-                "itself tests the port from outside, which can take a while for a new relay.", pady=(8, 2))
+        if not app.ctl.sidecar:
+            rc.note("Router and firewall notes. All systems: a public relay must be reachable from the internet on its ORPort "
+                    "(TCP). Forward that port on your router to this computer, then allow it in the computer's firewall; router "
+                    "menus differ, so look for \"port forwarding\". Windows: allow the port in Windows Defender Firewall "
+                    "(Inbound Rules). macOS: if the firewall is on, allow incoming connections for the Tor program. Linux: allow "
+                    "the TCP port in your firewall (ufw, firewalld or nftables). The status shows \"reachable\" only after Tor "
+                    "itself tests the port from outside, which can take a while for a new relay.", pady=(8, 2))
         link = ttk.Label(rc.body, text="The Tor Project's relay documentation: community.torproject.org/relay",
                          style="CardMuted.TLabel", cursor="hand2")
         link.pack(anchor="w")
@@ -1148,7 +1164,7 @@ class TorTab(Tab):
 
     def _relay_gate(self) -> None:
         b = self._relay_body()
-        why = self._r_error or ""
+        why = self._r_error or getattr(self, "_r_vpn_problem", "")
         if not why and not getattr(self, "_r_tor_found", True):
             why = ("Tor is not installed yet. Press Start Tor above once (it installs the official bundle), "
                    "then come back.")
@@ -1157,12 +1173,12 @@ class TorTab(Tab):
         up = self._r_up
         self.r_start.state(["!disabled"] if not why else ["disabled"])
         self.r_start.configure(text="Restart with these settings" if up else "Start relay")
-        self.r_stop.state(["!disabled"] if up else ["disabled"])
+        self.r_stop.state(["!disabled"] if up or getattr(self, "_r_requested", False) else ["disabled"])
         self.r_msg.configure(text=why or ("Running now. Change anything above, then press Restart to apply it." if up else ""))
 
     def relay_start(self) -> None:
         body = self._relay_body()
-        was_up = self._r_up
+        was_up = self._r_up or getattr(self, "_r_requested", False)
         self.r_start.state(["disabled"])
 
         def go():
@@ -1187,6 +1203,8 @@ class TorTab(Tab):
         st = self.app.ctl.relay_state()
         s, status = st["settings"], st["status"]
         self._r_tor_found = st["tor_found"]
+        self._r_vpn_problem = st.get("vpn_problem", "")
+        self._r_requested = status.get("requested", False)
         up = status["state"] in ("starting", "running")
         if not self._r_filled or (up and not self._r_up):
             self._r_filled = False                   # load saved settings without triggering the change handler
@@ -1199,6 +1217,10 @@ class TorTab(Tab):
             self._r_error = None
             self.r_est.configure(text=st["estimate_text"])
             self._set_torrc(st["torrc"])
+        if st.get("via_vpn"):
+            port = str(st.get("forwarded_port") or "")
+            if port != self.r_port.get():
+                self.r_port.set(port)  # refresh the preview without replacing other edits
         self._r_up = up
         tone = {"running": "ok", "starting": "warn", "error": "bad"}.get(status["state"], "off")
         from .gui_theme import set_pill
@@ -1357,16 +1379,19 @@ class TorTab(Tab):
                 ttk.Label(self.kv, text=str(v), style="Card.TLabel", wraplength=300, justify="left").grid(row=i, column=1, sticky="w")
         busy = state in ("starting", "bootstrapping", "installing")
         for b, on in ((self.b_start, not busy and state != "ready"), (self.b_stop, state != "stopped"),
-                      (self.b_restart, state != "stopped" and not busy), (self.b_new, state == "ready" and bool(t.get("control"))),
-                      (self.b_install, not busy)):
+                      (self.b_restart, state != "stopped" and not busy), (self.b_new, state == "ready" and bool(t.get("control") or t.get("sidecar"))),
+                      (self.b_install, not busy and not t.get("sidecar"))):
             b.state(["!disabled"] if on else ["disabled"])
-        self.install_note.configure(text=(
+        self.install_note.configure(text=(t.get("vpn_note") or "") + ("\n" if t.get("vpn_note") else "") + (
+            "Tor runs in the VPN service. Paste bridge lines here; automatic bridge tests, Tor DNS and a separate Tor "
+            "Browser are unavailable." if t.get("sidecar") else
             "Automatic install is not available on this platform; install Tor with your package manager."
             if not t.get("supported_platform") else "Official Tor bundle installed by legalPrivacy." if t.get("installed_bundle")
             else "Using Tor found on this computer." if t.get("binary")
             else "Tor is not installed yet; it will be downloaded automatically when needed."))
         self.test_note.configure(text=L.tor_test_text(t.get("selftest")))
-        self._update_dns(t)
+        if not t.get("sidecar"):
+            self._update_dns(t)
         self._update_relay()
         circs = t.get("circuits") or []
         self.circ_head.configure(text=f"{L.circuits_built_text(t)}. Purposes starting with HS_CLIENT are onion-service connections.")

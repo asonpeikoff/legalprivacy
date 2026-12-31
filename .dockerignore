@@ -6,3 +6,7 @@ dist
 .venv
 docs
 tests
+artifacts
+.env
+*.env
+*.key

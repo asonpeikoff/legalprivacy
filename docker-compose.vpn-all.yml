@@ -1,0 +1,14 @@
+# Add after docker-compose.vpn.yml to put ordinary traffic, including DNS, behind Gluetun too.
+# The dashboard's port belongs to the shared network. No public VPN-side forwarding for it.
+services:
+  gluetun:
+    ports: ["127.0.0.1:8765:8765"]
+    environment:
+      FIREWALL_INPUT_PORTS: "8765"
+  legalprivacy:
+    ports: !reset []
+    network_mode: service:gluetun
+    depends_on:
+      gluetun: {condition: service_healthy, restart: true}
+    environment:
+      LEGALPRIVACY_VPN_HEALTH: gluetun

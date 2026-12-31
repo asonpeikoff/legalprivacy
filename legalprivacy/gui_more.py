@@ -912,7 +912,10 @@ class HelpTab(Tab):
                                      "the machine. Needs paramiko here and Python 3 there; no root and no display. The first time, "
                                      "you must confirm the machine's host key fingerprint; a changed key is refused. Passwords are "
                                      "kept in memory only."),
-                ("Contribute to Tor.", "The Tor tab starts a public middle relay by default. It carries encrypted traffic "
+                ("VPN in Docker.", "The Docker guide shows how to put Tor alone or all local requests and DNS behind "
+                                   "Gluetun or another VPN. The VPN firewall prevents direct fallback. The VPN relay needs "
+                                   "its own forwarded TCP port, not a home router rule. Automatic starts are off in the VPN examples."),
+                ("Contribute to Tor.", "Outside the VPN examples, the Tor tab starts a public middle relay by default. It carries encrypted traffic "
                                        "for others and lists your address publicly. It is never an exit. Clear “Start the "
                                        "relay when this app opens” to prevent automatic starts and press “Stop relay” to "
                                        "stop a running relay. A disabled relay stays off: to "
