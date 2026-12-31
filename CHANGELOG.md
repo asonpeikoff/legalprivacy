@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Spray and Pray respects quiet hours and slows down when DNS replies drop.** One stream
+  follows the household's active hours. It now waits longer between bursts instead of trying
+  to shrink a burst that is already one lookup.
+
 ## v2.30.0
 
 - **Searches go to Google and DuckDuckGo by default, with 1% Bing.** Brave, Startpage, Ecosia, Mojeek, Qwant and DuckDuckGo

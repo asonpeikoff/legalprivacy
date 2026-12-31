@@ -387,8 +387,7 @@ class Controller:
         self._keepalive_thread: threading.Thread | None = None
         from .spray import Spray
         self.spray = Spray(self.feeds, lambda: {"on": self.profile.extras.spray, "level": self.profile.extras.spray_level},
-                           lambda: bool(self.running and not (self.runner and self.runner.paused)),
-                           self._spray_resolvers, log=self.log)
+                           self._spray_active, self._spray_resolvers, log=self.log)
         threading.Thread(target=lambda: self.spray.loop(lambda: False), daemon=True, name="spray").start()
         from . import geoban
         threading.Thread(target=lambda: geoban.maintain(self.log), daemon=True, name="geoban").start()
@@ -2765,6 +2764,14 @@ class Controller:
                 thread.join()
             for key in primary.members.keys() - {m["id"] for m in self.profile.members}:
                 self._clear_member_cookies(key)
+
+    def _spray_active(self) -> bool:
+        """One stream for the whole household. Check local time even if the hourly plan hasn't rolled over yet."""
+        if not self.running:
+            return False
+        hour = time.localtime().tm_hour
+        return any(not r._stopped() and not r.paused and r._active_hour(hour) and not r._data_capped()
+                   for r in self._people())
 
     def _spray_resolvers(self) -> list[str]:
         """Where Spray and Pray sends: this computer's own resolvers in "your normal DNS" mode, otherwise the secure resolvers

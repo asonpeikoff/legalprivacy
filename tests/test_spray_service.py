@@ -1,6 +1,10 @@
 """Spray and Pray (fast DNS lookups for many domains) and running as a service."""
 import random
+import threading
+import time
 import xml.etree.ElementTree as ET
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -43,6 +47,52 @@ def test_it_sends_nothing_unless_switched_on_and_the_noise_is_running():
     assert sp.tick() > 0 and sp.sent > 0 and sp.answered == sp.sent
 
 
+def test_spray_uses_the_active_hours_of_the_running_household(monkeypatch, tmp_path):
+    from legalprivacy.controller import Controller
+    from legalprivacy.scheduler import Runner
+
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    monkeypatch.setattr(Spray, "loop", lambda *args: None)  # Step the controller's own stream by hand.
+    ctl = Controller(str(tmp_path / "config.yaml"))
+    sp = ctl.spray
+    sp.send_fn, sp.sleep = len, lambda _: None
+    sp.feeds = None
+    ctl.profile.extras.spray = True
+
+    def person(start, end):
+        p = Profile(name="test")
+        p.extras.active_hours, p.extras.active_from, p.extras.active_to = True, start, end
+        return Runner(p, [], [], stop_event=ctl._stop)
+
+    with patch("legalprivacy.controller.time", wraps=time) as clock:
+        def tick(hour):
+            clock.localtime.return_value = SimpleNamespace(tm_hour=hour)
+            return sp.tick()
+
+        ctl.runner = first = person(8, 18)
+        assert tick(8) == 0  # Not started.
+        ctl._thread = threading.current_thread()
+        assert tick(8) > 0 and tick(18) == 0
+        second = person(22, 3)
+        second.primary = first
+        first.members["night"] = second
+        assert tick(21) == 0 and tick(22) > 0 and tick(0) > 0 and tick(3) == 0
+        first.paused = True
+        assert tick(23) == 0
+        first.paused = False
+        second.profile.extras.daily_data_mb = 1
+        second.bytes_today = 1_000_000
+        assert tick(23) == 0 and tick(10) > 0
+        first.profile.extras.daily_data_mb = 1
+        assert tick(10) == 0  # The household cap includes the second person's traffic.
+        first.profile.extras.daily_data_mb = 0
+        first.profile.extras.active_hours = False
+        assert tick(21) > 0
+        ctl._stop.set()
+        assert tick(21) == 0  # Still winding down, but no new lookups.
+        ctl._thread = None
+
+
 def test_most_queries_are_for_common_sites_with_a_long_tail_and_popular_names_come_first():
     sp = _spray()
     sp.load()
@@ -74,6 +124,30 @@ def test_a_level_means_about_that_many_queries_a_second_in_bursts():
         per_s = sp.sent / secs
         assert 0.4 * rate < per_s < 2.5 * rate, (level, per_s, rate)
         assert sp.sent > 20
+
+
+@pytest.mark.parametrize("level", LEVELS)
+def test_backoff_reduces_the_actual_rate_even_when_every_burst_is_one_query(level, monkeypatch):
+    # Hold the random draws steady so a change in the measured rate can only come from backoff.
+    sp = _spray(level=level)
+    monkeypatch.setattr(sp.rng, "uniform", lambda a, b: 1.0)
+    monkeypatch.setattr(sp.rng, "lognormvariate", lambda mu, sigma: 1.0)
+    waits = []
+    sp.sleep = waits.append
+
+    def rate():
+        assert sp.tick() == 1
+        return 1 / waits[-1]
+
+    normal = rate()
+    sp.send_fn = lambda packets: 0
+    for _ in range(100):
+        rate()
+    assert rate() == pytest.approx(normal * 0.05)
+    sp.send_fn = len
+    for _ in range(200):
+        rate()
+    assert rate() == pytest.approx(normal)
 
 
 def test_it_slows_when_the_resolver_stops_answering_and_recovers_when_it_answers_again():

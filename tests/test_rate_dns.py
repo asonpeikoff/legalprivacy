@@ -168,7 +168,10 @@ def test_no_log_opennic_servers_are_preferred():
     assert 2.4 < picks.count("1.0.0.1") / picks.count("1.0.0.2") < 3.8
 
 
-def test_side_streams_run_alongside_instead_of_taking_a_share():
+def test_side_streams_run_alongside_instead_of_taking_a_share(monkeypatch):
+    # This simulated hour must not use up the search allowance for later scheduler tests.
+    monkeypatch.setattr("legalprivacy.engines._ENGINE_HITS", {})
+
     def planned(side):
         p = Profile(name="t")
         apply_overrides(p, {"rate": {"mode": "steady", "level": 6}, "extras": {"persona": "Developer"}})

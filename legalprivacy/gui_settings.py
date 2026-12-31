@@ -365,11 +365,9 @@ class SettingsTab(Tab):
                      "Recommended. A real page load asks for its fonts, scripts and other sites a few tens of milliseconds "
                      "apart; single lookups on their own look unlike that.")
         self.f_check(c, "spray", "Spray and Pray",
-                     "Off until you switch it on. Everything else stays the same; this adds one more layer: bursts of fast DNS "
-                     "lookups (names only, no page is loaded) for hundreds to thousands of different domains a minute, mostly "
-                     "popular sites with a long tail of random ones, from big public lists that pass the same safety filter as "
-                     "the rest of the app. It follows your DNS settings (always encrypted away from your normal DNS) and slows down if the resolver "
-                     "stops answering. It runs only while the noise runs.")
+                     "Off by default. Looks up domain names without loading pages. The household shares one stream "
+                     "using your DNS settings. It runs only during the active hours of at least one enabled person. "
+                     "If few replies arrive, it waits longer between bursts. It speeds up as replies return.")
         self.f_radios(c, "spray_level", [("low", "Spray: low", "about one lookup every 3-4 seconds"),
                                          ("medium", "Spray: medium", "about one lookup a second"),
                                          ("high", "Spray: high", "about three lookups a second")])

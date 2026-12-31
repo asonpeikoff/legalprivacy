@@ -415,6 +415,12 @@ entries from the copy. Select the themes you want before you turn rotation back 
 
 ## 6. DNS
 
+- **Spray and Pray** is off by default. It adds DNS lookups without loading pages. The household
+  shares one stream, even when active hours overlap. It waits if nobody is within their active hours,
+  everyone is paused or at their data cap, or the noise has stopped. It does not make up missed lookups.
+  After at least 10 lookups, it checks the replies. Below 30% answered, it reduces the rate to 60% of
+  the current rate, down to 5% of the selected speed. Above 80% answered, it increases the rate by 25%,
+  up to the selected speed. It changes the delay between bursts, even for single lookups.
 - **Secure resolvers only** (default): noise DNS goes only to the secure resolvers (OpenNIC, no logs, DNSSEC), never
   to your normal DNS — your normal DNS is the one that sees your real browsing, so the noise never asks it anything.
   Installs that still had the old Mix default are moved to Secure once, automatically (`migrated_dns_secure`), and the
