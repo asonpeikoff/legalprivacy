@@ -56,6 +56,7 @@ own activity is stored after it stops. The noise's traffic history can be saved 
 | The source (Python 3.10+) | Double-click `Start-legalPrivacy.bat` (Windows) or `start-legalprivacy.command` (macOS/Linux). The first run sets up a private environment. |
 | pip | `pip install .` then `legalprivacy-launch` (or `python -m legalprivacy`) |
 | Docker | Use the [prebuilt image or build locally](docs/DOCKER.md). Run `docker compose up -d`, then `docker compose logs legalprivacy` for the dashboard link. |
+| Docker with a VPN | [Put just Tor or all local traffic behind Gluetun](docs/DOCKER.md#vpn-routing). The VPN examples build from source and leave public relay startup off. |
 
 **It browses with your own Firefox.** By default the noise browser is the Firefox installed on your computer, started on a
 private *copy* of your profile: your settings, add-ons and bookmarks, so it looks like your browser. Logins, cookies and the

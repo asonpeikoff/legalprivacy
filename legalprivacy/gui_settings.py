@@ -563,12 +563,15 @@ class SettingsTab(Tab):
                "and then downloads a file (discarded). A fetch without a browser cannot do any of that and is easier to spot.")
         r = c.row()
         c.lbl(r, "Browser engine").pack(side="left")
-        self.f_combo(r, "engine", [("mine", "Your own Firefox, with your add-ons (recommended)"),
-                                   ("plugin", "Your Firefox, driven by the legalPrivacy plugin"),
-                                   ("mix", "The app's own browsers, Chromium and Firefox mixed"),
-                                   ("auto", "The app's own browser, the same kind as yours"),
-                                   ("chromium", "The app's own Chromium only"), ("firefox", "The app's own Firefox only")],
-                     44).pack(side="left", padx=8)
+        engines = [("mine", "Your own Firefox, with your add-ons (recommended)"),
+                   ("mix", "The app's own browsers, Chromium and Firefox mixed"),
+                   ("auto", "The app's own browser, the same kind as yours"),
+                   ("chromium", "The app's own Chromium only"), ("firefox", "The app's own Firefox only")]
+        if self.app.ctl.vpn:
+            c.note("The paired Firefox plugin is outside the VPN. The app uses its own browsers instead.")
+        else:
+            engines.insert(1, ("plugin", "Your Firefox, driven by the legalPrivacy plugin"))
+        self.f_combo(r, "engine", engines, 44).pack(side="left", padx=8)
         c.note("Your own Firefox: the Firefox installed here, with the profile it opens by default, on a private copy "
                "(settings, add-ons and bookmarks; never logins, cookies or history). Fingerprint blockers and user-agent "
                "switchers keep working. With User agent set to Mix, the part that isn't your own user agent, and phone "

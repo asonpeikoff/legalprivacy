@@ -23,7 +23,8 @@ ENV LEGALPRIVACY_HOME=/data \
     LEGALPRIVACY_NO_SANDBOX=1 \
     PYTHONUNBUFFERED=1
 
-RUN useradd --create-home legalprivacy && mkdir -p /data && chown legalprivacy /data
+RUN useradd --create-home legalprivacy \
+ && install -d -o legalprivacy -g legalprivacy -m 0700 /data /run/legalprivacy
 USER legalprivacy
 VOLUME /data
 EXPOSE 8765

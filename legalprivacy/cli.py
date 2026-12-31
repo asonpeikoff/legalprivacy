@@ -5,6 +5,7 @@
     legalprivacy doctor [--profile P]
     legalprivacy relay gen --bandwidth 5Mbit --nickname mylegalprivacy [--bridge]
     legalprivacy relay doctor
+    legalprivacy relay serve --socket-dir DIR [--health gluetun] [--gluetun-key-file FILE]
     legalprivacy ui [--no-browser] [--port N]        dashboard (same as double-clicking)
     legalprivacy tor status|start|install|newnym
     legalprivacy relay gen-client [--type snowflake|obfs4] | bridges
@@ -13,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 
@@ -38,6 +40,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     profile = load_profile(args.profile, warn=_profile_warning)
     if any(row["enabled"] for row in profile.members):
         raise ConfigError("Use the dashboard to run a custom household. The run command only runs one person.")
+    if not args.dry_run:
+        from .vpn import Health
+        vpn = Health.dashboard()
+        if vpn and not vpn.ready():
+            raise ConfigError("The VPN is not ready. Check the VPN service before starting noise.")
+        if "LEGALPRIVACY_TOR_SIDECAR" in os.environ and profile.transports["tor"].enabled:
+            raise ConfigError("Use the dashboard for Tor noise with a VPN service. No local Tor was started.")
     rng = _init_random()
     active_wordlist = next((e.wordlist for e in profile.engines.values() if e.enabled and e.wordlist), None)
     wordlist = load_wordlist(active_wordlist)
@@ -127,6 +136,8 @@ def cmd_ui(args: argparse.Namespace) -> int:
 def cmd_tor(args: argparse.Namespace) -> int:
     from .events import EventLog
     from .tormanager import TorManager, find_tor_binary
+    if "LEGALPRIVACY_TOR_SIDECAR" in os.environ:
+        raise ConfigError("Use the dashboard's Tor tab to control the VPN service. No local Tor was started.")
     profile = load_profile(args.profile, warn=_profile_warning)
     cfg = profile.transports["tor"]
     log = EventLog()
@@ -221,12 +232,18 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     # 2. Clearnet check
     clearnet_cfg = profile.transports.get("clearnet")
     if clearnet_cfg and clearnet_cfg.enabled:
-        proxy_info = clearnet_cfg.proxy or "direct connection"
+        from .vpn import Health
+        vpn = Health.dashboard()
+        if vpn and not vpn.ready():
+            problems.append("The VPN health check failed. Check the VPN and its firewall.")
+        proxy_info = vpn.name + " network" if vpn else clearnet_cfg.proxy or "direct connection"
         print(f"  [+] Clearnet lane: enabled ({proxy_info})")
 
     # 3. Tor check with live port probing
     tor_cfg = profile.transports.get("tor")
-    if tor_cfg and tor_cfg.enabled:
+    if "LEGALPRIVACY_TOR_SIDECAR" in os.environ:
+        print("  [i] Tor: check the dashboard's Tor tab for the VPN service. Saved local addresses are not used.")
+    elif tor_cfg and tor_cfg.enabled:
         from .transports import TorTransport
         tor = TorTransport(socks=tor_cfg.socks, control=tor_cfg.control,
                            identities_per_circuit=tor_cfg.identities_per_circuit,
@@ -276,6 +293,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_relay(args: argparse.Namespace) -> int:
+    if args.relay_command == "serve":
+        if sys.platform == "win32":
+            raise ConfigError("Run the Tor service in a Linux container sharing your VPN's network.")
+        from .torservice import serve
+        return serve(args)
     if args.relay_command == "gen":
         spec = RelaySpec(mode="bridge" if args.bridge else "middle",
                          nickname=args.nickname or "legalprivacy",
@@ -376,6 +398,15 @@ def main(argv: list[str] | None = None) -> int:
     p_bridges.set_defaults(func=cmd_relay)
 
     relay_sub.add_parser("doctor").set_defaults(func=cmd_relay)
+    from pathlib import Path
+    serve = relay_sub.add_parser("serve", help="run only the dashboard's Tor client and relay inside a VPN network")
+    serve.add_argument("--socket-dir", type=Path, required=True, help="private folder shared with the dashboard")
+    serve.add_argument("--health", default="gluetun", help="gluetun or http://127.0.0.1:PORT/path (200 when up)")
+    ports = serve.add_mutually_exclusive_group()
+    ports.add_argument("--gluetun-key-file", type=Path, help="read-only Gluetun API key for GET /v1/portforward")
+    ports.add_argument("--port-file", type=Path, help="file containing one current VPN-forwarded port")
+    ports.add_argument("--port", type=int, help="fixed VPN-forwarded port instead of automatic assignment")
+    serve.set_defaults(func=cmd_relay)
 
     from . import macspoof
     macspoof.add_parser(sub)

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Run Tor over a VPN, with or without ordinary web requests and DNS.** The new Docker examples
+  use Gluetun, or you can supply another VPN with a firewall and a local health check. The Tor tab
+  shows which traffic uses which network. The public relay stays off unless you set up a dedicated
+  forwarded port and request a start. A port change restarts only the relay, not your Tor client.
+
 - **Compare today's activity for each person in a named household.** Open Activity by person on the
   web or desktop Dashboard to see page loads, desktop and mobile use, search engines, themes, DNS
   answers, data use and hits by hour. These counts stay in memory. A former member's data still

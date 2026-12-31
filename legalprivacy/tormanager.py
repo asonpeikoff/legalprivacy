@@ -226,8 +226,10 @@ class TorManager:
                  bridge_mode: str = "off", bridge_auto: bool = True,
                  auto_install: bool = True, dns_port: int = 0, dns_lan: bool = False,
                  dns_lan_addr: str = "", exclude_nodes: list[str] | None = None,
-                 share_browser: bool = False):
+                 share_browser: bool = False, socks_socket: Path | None = None):
         self.log = log
+        self.socks_socket = socks_socket
+        self._retired = False
         self.share_browser = bool(share_browser)
         self.user_socks_port = 0
         self.exclude_nodes = [e.strip() for e in (exclude_nodes or []) if e.strip()]
@@ -306,7 +308,7 @@ class TorManager:
     def start(self) -> None:
         """Begin bringing Tor up in the background (install → launch → bootstrap)."""
         with self._lock:
-            if self._worker and self._worker.is_alive():
+            if self._retired or (self._worker and self._worker.is_alive()):
                 return
             if self.state in ("starting", "bootstrapping", "ready", "installing"):
                 return
@@ -316,6 +318,12 @@ class TorManager:
             self._post_ready_issues = 0
             self._worker = threading.Thread(target=self._bring_up, daemon=True, name="tor-start")
             self._worker.start()
+
+    def retire(self) -> None:
+        """End a sidecar lease. A pending install or recovery must not bring this client back."""
+        with self._lock:
+            self._retired = True
+        self.stop()
 
     def stop(self) -> None:
         self._stop_evt.set()
@@ -592,18 +600,21 @@ class TorManager:
         env["DYLD_LIBRARY_PATH"] = libdir + os.pathsep + env.get("DYLD_LIBRARY_PATH", "")
         self.log.info("tor", f"Launching Tor ({self.binary}) SOCKS {self.socks_addr}, control {self.control_addr}")
         creation = 0x08000000 if _IS_WIN else 0     # CREATE_NO_WINDOW
-        self._proc = subprocess.Popen(
-            [self.binary, "-f", str(torrc)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace", bufsize=1, env=env, creationflags=creation)
-        self.pid = self._proc.pid
-        self.started_at = time.time()
-        self.state = "bootstrapping"
-        self.bootstrap_pct = 0
-        self._refused_since, self._refused_n, self.bridge_in_use = None, 0, None
-        threading.Thread(target=self._pump_output, args=(self._proc,), daemon=True,
-                         name="tor-log").start()
-        threading.Thread(target=self._watchdog, args=(self.started_at,), daemon=True, name="tor-watchdog").start()
-        self._start_monitor()
+        with self._lock:
+            if self._retired or self._stop_evt.is_set():
+                return
+            self._proc = subprocess.Popen(
+                [self.binary, "-f", str(torrc)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1, env=env, creationflags=creation)
+            self.pid = self._proc.pid
+            self.started_at = time.time()
+            self.state = "bootstrapping"
+            self.bootstrap_pct = 0
+            self._refused_since, self._refused_n, self.bridge_in_use = None, 0, None
+            threading.Thread(target=self._pump_output, args=(self._proc,), daemon=True,
+                             name="tor-log").start()
+            threading.Thread(target=self._watchdog, args=(self.started_at,), daemon=True, name="tor-watchdog").start()
+            self._start_monitor()
 
     @staticmethod
     def _wait_ports_free(ports: list[int], secs: float) -> None:
@@ -625,6 +636,9 @@ class TorManager:
             "ClientRejectInternalAddresses 1",
             "Log notice stdout",
         ]
+        if self.socks_socket:
+            # Across Docker networks, share only SOCKS through a private volume, never a TCP listener or control cookie.
+            lines.append(f"SocksPort unix:{_torrc_quote(self.socks_socket)} IsolateSOCKSAuth")
         if self.user_socks_port:
             lines.append(f"SocksPort 127.0.0.1:{self.user_socks_port} IsolateSOCKSAuth IsolateClientAddr "
                          "IsolateDestAddr IsolateDestPort")
@@ -860,7 +874,7 @@ class TorManager:
             self.log.warn("tor", f"Tor could not connect ({why}). Trying {how}.")
 
         def go():
-            if self._stop_evt.wait(delay) and self.state == "stopped":
+            if self._stop_evt.wait(delay) and (self._retired or self.state == "stopped"):
                 return                       # you stopped Tor meanwhile
             if self.started_at != (started or self._recovering):
                 return                       # someone else restarted it
@@ -875,12 +889,15 @@ class TorManager:
 
     def _wipe_state(self) -> None:
         """Delete Tor's data folder (guards, cached relay lists, state): the next start is like a first start."""
-        data = tor_dir() / "data"
-        try:
-            shutil.rmtree(data, ignore_errors=True)
-            self.log.info("tor", "Tor's saved state was deleted; it starts fresh.")
-        except Exception as exc:
-            self.log.info("tor", f"Could not delete Tor's saved state: {exc!r}")
+        with self._lock:
+            if self._retired:  # a later lease can already be using the same data folder
+                return
+            data = tor_dir() / "data"
+            try:
+                shutil.rmtree(data, ignore_errors=True)
+                self.log.info("tor", "Tor's saved state was deleted; it starts fresh.")
+            except Exception as exc:
+                self.log.info("tor", f"Could not delete Tor's saved state: {exc!r}")
 
     def _pt_binary(self, transport: str) -> str | None:
         pt_dir = Path(self.binary).resolve().parent / "pluggable_transports"

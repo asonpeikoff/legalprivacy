@@ -144,6 +144,7 @@ def test_fetched_bridges_are_tested_dated_and_only_working_ones_saved(bundle, mo
 
     class Ctl:
         log = EventLog()
+        sidecar = None
         get_bridges = C.Controller.get_bridges
 
         def tor_manager(self):

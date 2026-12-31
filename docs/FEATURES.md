@@ -480,6 +480,23 @@ entries from the copy. Select the themes you want before you turn rotation back 
 
 ## 7. Tor
 
+- **VPN routing** (optional, [Docker guide](DOCKER.md#vpn-routing)): the Tor client and optional relay
+  run alongside Gluetun or another VPN. Ordinary visits and DNS stay on the dashboard's network unless
+  the dashboard also joins the VPN. Ordinary noise still never goes through Tor. A VPN firewall is required;
+  the health check is not a kill switch. The Tor tab shows both routes and the health reported by the VPN.
+- **Tor service**: the dashboard renews a private Unix socket connection every two seconds. A disconnect or
+  ten seconds waiting for a renewal stops both Tor processes. If the VPN fails its local health check they
+  stop until it recovers. No fallback to saved Tor addresses or a local process. The service uses the saved
+  bridge and relay exclusions. Automatic bridge tests, Tor DNS and opening a separate Tor Browser are unavailable.
+- **VPN relay**: automatic startup is blocked by default, even with an existing profile. Only a dedicated
+  forwarded TCP port can be used, from Gluetun's read-only API, a port file or a fixed assignment. A missing
+  or ambiguous assignment stops just the relay. A new port restarts it without overwriting the saved ORPort.
+  Stop cancels retries and reconnects for that process. The relay is never an exit.
+- **All local traffic over VPN**: the dashboard checks VPN health before starting noise or a test visit and
+  on each watchdog check. It stops the noise on failure and retries when healthy if noise is still wanted.
+  Paired browser visits are disabled because the host browser is outside the container. Remote machines and
+  other devices have their own network routes.
+
 - The app runs its own private Tor (installs the official bundle by itself), with **obfs4 bridges** by default and an
   automatic fallback to bridges. Bridges switched on automatically last for that run; your saved choice never changes.
 - **Country exclusions**: Docker includes Tor's IPv4 and IPv6 country databases. With Debian's Tor package,
@@ -507,7 +524,8 @@ entries from the copy. Select the themes you want before you turn rotation back 
   A reset after an update keeps the relay's enabled setting, startup preference and checklist decision.
   The supplied Docker Compose file does not publish the relay port. See [Tor relay in Docker](DOCKER.md#public-tor-relay).
   Set `LEGALPRIVACY_RELAY_AUTOSTART=0` to prevent automatic starts without changing the saved
-  preference. Only an unset variable or `1`, `true`, `yes` or `on` permits the usual startup checks.
+  preference. `1`, `true`, `yes` or `on` permits the usual startup checks. An unset variable also permits them
+  unless the VPN service or dashboard VPN health check is configured.
   Other values, including an empty value, prevent automatic starts. Manual starts are not affected.
 - **Relay speed limit** applies in each direction. Use the same units in the Tor tab, the profile
   (`contribute.relay.bandwidth_rate`) and `legalprivacy relay gen --bandwidth`. Check the preview

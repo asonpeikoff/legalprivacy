@@ -279,6 +279,9 @@ class Controller:
     def __init__(self, profile_path: str | None = None):
         wipe_old_log_files()                      # older versions wrote cricket.log to disk
         self.log = EventLog()                     # app log is memory-only (never written to disk)
+        from .vpn import Health
+        self.vpn = Health.dashboard()
+        self.vpn_ready = self.vpn is None or self.vpn.ready()
         self._extension_queue: queue.Queue = queue.Queue()   # visits waiting for the browser plugin
         self._extension_reports: list[dict] = []             # what the plugin reported back (last 200)
         self._extension_reports_by_id: dict[str, dict] = {}  # the same reports, keyed by visit id, for waiters
@@ -357,7 +360,9 @@ class Controller:
         self.observer.baseline_fn = self._baseline
         self._feed_timer_started = False
         from .relayrun import RelayManager
-        self.relay = RelayManager(self.log)        # optional relay: its own Tor process
+        from .sidecar import Sidecar
+        self.sidecar = Sidecar.configured(self.log)
+        self.relay = self.sidecar.relay if self.sidecar else RelayManager(self.log)
         from .remoterun import RemoteManager
         self.remote = RemoteManager(self.log, pools=self._remote_pools)   # other computers you own, over SSH
         from .torbrowser import TorBrowserManager
@@ -688,6 +693,11 @@ class Controller:
             raise ConfigError("Tor DNS stays off. It sends ordinary website-name lookups through Tor exit relays. "
                               f'To turn it on anyway, type exactly: "{TOR_DNS_ACK}"')
         apply_overrides(new, raw, warn=lambda msg: self.log.warn("app", msg))
+        if self.sidecar:
+            cfg = new.transports["tor"]
+            if (("manage" in tor_raw and not cfg.manage) or ("anon_os" in tor_raw and cfg.anon_os != "off")
+                    or ("dns_port" in tor_raw and cfg.dns_port)):
+                raise ConfigError("The VPN service manages Tor. Leave the external gateway and Tor DNS off.")
         was_on = self.profile.transports["tor"].onion_browser
         self.profile = new
         if save:
@@ -761,13 +771,15 @@ class Controller:
 
     def anon_os(self) -> dict | None:
         """Whonix / Qubes-Whonix, when detected and not switched off (Tor tab); None otherwise."""
-        if self._tor_cfg().anon_os == "off":
+        if self.sidecar or self._tor_cfg().anon_os == "off":
             return None
         from . import anonos
         return anonos.current()
 
     def _tor_endpoint(self, cfg) -> tuple[str, str, str | None]:
         """(mode, socks, control): the gateway's Tor on Whonix, else what the settings say."""
+        if self.sidecar:
+            return "sidecar", cfg.socks, None
         aos = self.anon_os()
         if aos:
             return "external", aos["socks"], aos["control"]
@@ -796,13 +808,15 @@ class Controller:
                                          + ",".join(e.strip() for e in cfg.exclude_nodes if e.strip())
                                          + " / StrictNodes 1 (and GeoIPExcludeUnknown 0 if it uses Snowflake or meek "
                                            "bridges), then restart Tor on the gateway.")
-            self.tor = TorManager(self.log, mode=mode, socks=socks, control=control,
-                                  control_password=cfg.control_password,
-                                  bridges=cfg.bridges, auto_install=cfg.auto_install,
-                                  bridge_mode=cfg.bridge_mode, bridge_auto=cfg.bridge_auto,
-                                  dns_port=cfg.dns_port, dns_lan=cfg.dns_lan, dns_lan_addr=cfg.dns_lan_addr,
-                                  exclude_nodes=cfg.exclude_nodes,
-                                  share_browser=cfg.share_browser)
+            options = dict(mode=mode, socks=socks, control=control, bridges=cfg.bridges, auto_install=cfg.auto_install,
+                           bridge_mode=cfg.bridge_mode, bridge_auto=cfg.bridge_auto, exclude_nodes=cfg.exclude_nodes,
+                           dns_port=cfg.dns_port, dns_lan=cfg.dns_lan, dns_lan_addr=cfg.dns_lan_addr,
+                           share_browser=cfg.share_browser)
+            if self.sidecar:
+                from .sidecar import SidecarTor
+                self.tor = SidecarTor(self.sidecar, self.log, **options)
+            else:
+                self.tor = TorManager(self.log, control_password=cfg.control_password, **options)
             self.tor.anon_os = aos
             self.tor.on_bridges_dead = self._bridges_dead
         self.tor.geoban = bool(self.profile.extras.geoban)
@@ -922,6 +936,8 @@ class Controller:
         """Ask the Tor Project's bridge service for bridges that work in a country, TEST each one, and save the ones that
         answer, with where and when they came from (see bridgehealth.py: a bridge the service still hands out can be
         dead, as a webtunnel bridge whose certificate had expired was). keep: lines to keep after the new ones."""
+        if self.sidecar:
+            raise ConfigError("Automatic bridge tests would run outside the VPN service. Paste trusted bridge lines instead.")
         from .bridgehealth import check_bridges, describe
         from .tormanager import bridge_refusal, fetch_bridges_for_country
         got = fetch_bridges_for_country(country)
@@ -1769,6 +1785,8 @@ class Controller:
         elif action == "newnym":
             self.new_identity(spare_browser=False)           # you asked for it: sent even with Tor Browser open
         elif action == "install":
+            if self.sidecar:
+                raise ConfigError("Update Tor in the VPN service, not on the dashboard computer.")
             tm.install()
         else:
             raise ConfigError(f"unknown tor action '{action}'")
@@ -1778,6 +1796,7 @@ class Controller:
         tm = self.tor_manager()
         d = tm.snapshot()
         d["enabled"] = self._tor_cfg().enabled
+        d["vpn_note"] = self.vpn_note()
         d["circuits"] = tm.circuits()
         d["version_status"], d["alert"] = tm.version_status, tm.alert
         d["selftest"] = getattr(self, "tor_test", None)
@@ -1785,6 +1804,17 @@ class Controller:
         d["recovery"] = self._tor_fast.snapshot()
         d["proof"] = self._keepalive.proof()      # when an onion page last loaded: "ready" alone does not prove Tor works
         return d
+
+    def vpn_note(self) -> str:
+        """Report configured networks and their probes, not a claim to have verified the public IP."""
+        if not self.sidecar and not self.vpn:
+            return ""
+        normal = (self.vpn.name + (" ready" if self.vpn_ready else " not ready; noise paused")
+                  if self.vpn else "dashboard network")
+        note = f"Web requests and DNS: {normal}."
+        if self.sidecar:
+            note += " Tor client and relay: " + (self.sidecar.problem or f"{self.sidecar.status.get('vpn')} service ready.")
+        return note
 
     # ── Tor DNS (optional) ──────────────────────────────────────────────────
     def tor_dns_addresses(self) -> dict:
@@ -1926,6 +1956,8 @@ class Controller:
         return [(site_label(u), u) for u in seeds]
 
     def torbrowser_open(self) -> dict:
+        if self.sidecar:
+            raise ConfigError("A separate Tor Browser could use your home connection. Use the VPN service for onion noise.")
         from . import torbrowser
         from .torbrowser import TorBrowserError
         torbrowser.extra_bookmarks_fn = self._seed_bookmarks
@@ -1974,11 +2006,16 @@ class Controller:
         try:
             rate = self._relay_rate(body)
             rc = RelayConfig(mode=str(body.get("mode", cur.mode)), nickname=str(body.get("nickname", cur.nickname)),
-                             contact=None,
-                             bandwidth_rate=rate, or_port=int(body.get("or_port", cur.or_port)),
+                             contact=None, bandwidth_rate=rate,
+                             or_port=cur.or_port if self.sidecar else int(body.get("or_port", cur.or_port)),
                              dir_port=0,
                              private=body.get("private", cur.private) is True)
             rc.validate()
+            if self.sidecar:
+                port = self.sidecar.status.get("port")
+                if not port:
+                    return {"torrc": "", "error": None, "estimate_text": relay_estimate_text(bandwidth_bytes(rate))}
+                rc.or_port = port
             return {"torrc": generate_torrc(rc.spec(), data_dir="(the relay's own data folder)"),
                     "estimate_text": relay_estimate_text(bandwidth_bytes(rate)), "error": None}
         except (ConfigError, TypeError, ValueError) as exc:
@@ -1988,7 +2025,7 @@ class Controller:
         """What to paste into the Tor tab of the computer that should use this bridge. The address is left for
         you to fill in: the app does not look up its own public address."""
         st = self.relay.snapshot()
-        if st.get("mode") != "bridge" or not st.get("fingerprint"):
+        if st.get("mode") != "bridge" or not st.get("fingerprint") or (self.sidecar and not self.relay.running):
             return None
         return f"{{YOUR-SERVER-IP}}:{st['or_port']} {st['fingerprint']}"
 
@@ -1999,7 +2036,11 @@ class Controller:
         speed = bandwidth_bytes(rc.bandwidth_rate)
         spec = rc.spec()
         spec.dir_port = 0
-        torrc = self.relay.torrc if self.relay.running else generate_torrc(spec, data_dir="(the relay's own data folder)")
+        port = self.sidecar.status.get("port") if self.sidecar else rc.or_port
+        if port:
+            spec.or_port = port
+        torrc = self.relay.torrc if self.relay.running else (
+            generate_torrc(spec, data_dir="(the relay's own data folder)") if port else "")
         status = self.relay.snapshot()
         if not rc.enabled and status["state"] == "stopped":
             status["hint"] = "Relay disabled. To enable it, complete the checklist and start the relay."
@@ -2009,8 +2050,11 @@ class Controller:
                          "enabled": rc.enabled, "autostart": rc.autostart,
                          "acknowledged": rc.acknowledged, "private": rc.private},
             "startup_blocked": self.relay_startup_blocked(),
+            "via_vpn": bool(self.sidecar), "forwarded_port": port if self.sidecar else None,
+            "vpn_problem": self.sidecar.relay.problem if self.sidecar else "",
             "status": status, "torrc": torrc, "bridge_line": self._bridge_line(),
-            "tor_found": bool(find_tor_binary()), "estimate": monthly_estimate(speed / 1_000_000),
+            "tor_found": bool(self.sidecar.status.get("installed")) if self.sidecar else bool(find_tor_binary()),
+            "estimate": monthly_estimate(speed / 1_000_000),
             "estimate_text": relay_estimate_text(speed),
             "checklist": list(self.RELAY_CHECKLIST), "platform": sys.platform,
         }
@@ -2025,7 +2069,8 @@ class Controller:
         cur = self.profile.relay
         rate = self._relay_rate(body)
         try:
-            or_port = int(body.get("or_port", cur.or_port))
+            # The assigned VPN port is ephemeral and must not overwrite the normal ORPort.
+            or_port = cur.or_port if self.sidecar else int(body.get("or_port", cur.or_port))
         except (TypeError, ValueError):
             raise ConfigError("The relay port must be a whole number.") from None
         ticked = {str(k) for k, v in (body.get("checklist") or {}).items() if v is True} \
@@ -2119,15 +2164,16 @@ class Controller:
     @staticmethod
     def relay_startup_blocked() -> bool:
         """The environment can veto automatic starts but cannot grant consent."""
-        value = os.environ.get("LEGALPRIVACY_RELAY_AUTOSTART", "1")
+        default = "0" if ("LEGALPRIVACY_TOR_SIDECAR" in os.environ or "LEGALPRIVACY_VPN_HEALTH" in os.environ) else "1"
+        value = os.environ.get("LEGALPRIVACY_RELAY_AUTOSTART", default)
         return value.strip().lower() not in {"1", "true", "yes", "on"}
 
     def relay_autostart(self) -> None:
         """Called once when the app opens. Starts the relay if 'start with the app' is on (the default): a public
         NON-exit relay (it carries other people's Tor traffic, never exits anything). Switch it off on the Tor tab."""
         if self.relay_startup_blocked():
-            self.log.info("relay", "Relay not started: LEGALPRIVACY_RELAY_AUTOSTART prevents automatic starts. "
-                                   "Remove it or set it to 1 to use your saved setting.")
+            self.log.info("relay", "Automatic relay starts are off. Set LEGALPRIVACY_RELAY_AUTOSTART=1 to allow "
+                                   "the saved startup preference.")
             return
         rc = self.profile.relay
         if rc.enabled and rc.autostart and rc.acknowledged:
@@ -2135,6 +2181,9 @@ class Controller:
             if aos:
                 self.log.info("relay", f"Relay not started: this is {aos['name']}, whose traffic all goes through Tor, so it "
                                        "cannot be reached as a relay. Run a relay on an ordinary computer instead.")
+                return
+            if self.sidecar:
+                self.relay.start(rc.spec(), automatic=True)
                 return
             if not self.relay._find_binary():            # default-on: stay quiet until Tor has been installed once
                 self.log.info("relay", "Relay not started: Tor is not installed yet (it installs the first time you start Tor).")
@@ -2157,7 +2206,7 @@ class Controller:
                 ok, detail = systembrowser.support()
         active = cfg.browser == "on" or (cfg.browser == "auto" and ok)
         info = {"setting": cfg.browser, "available": ok, "detail": detail,
-                "active": bool(active and ok), "visible": cfg.browser_visible}
+                "active": bool(active and ok), "visible": cfg.browser_visible, "vpn": bool(self.vpn)}
         tr = getattr(self, "_browser_tr", None) if self.running else None
         if tr is not None:                     # what is really running, not just the first browser found on disk
             from .browser import browser_summary, describe_transport
@@ -2196,7 +2245,7 @@ class Controller:
         does not answer; anything else returns the usual browser directly."""
         cfg = self.profile.transports["clearnet"]
         inner = self._browser_transport_inner(stop)
-        if cfg.browser_engine != "plugin" or inner is None:
+        if cfg.browser_engine != "plugin" or inner is None or self.vpn:
             return inner
         from .plugin_transport import PluginTransport
         self.log.info("browser", "Browser visits go through the Firefox plugin (your real Firefox); "
@@ -2209,6 +2258,10 @@ class Controller:
         self._mine_skipped = ""
         if cfg.browser == "off":
             return None
+        if self.vpn and cfg.browser_engine == "plugin":
+            self._mine_skipped = "the paired browser runs outside the VPN"
+            self.log.info("browser", "The paired browser runs outside the VPN. Using the built-in browser instead.")
+            return self._own_browsers_transport(stop)
         if cfg.browser_engine in ("mine", "plugin"):      # your own Firefox, on a copy of your settings and add-ons
             # ("plugin" lands here too: the plugin is the visit path, and this — your Firefox, else the
             # app's own browsers — is the fallback for a visit the plugin does not answer.)
@@ -2415,6 +2468,8 @@ class Controller:
         return bool(self._thread and self._thread.is_alive())
 
     def start(self, reason: str = "you pressed Start") -> None:
+        if self.vpn and not self._check_vpn():
+            raise ConfigError("The VPN is not ready. Check the VPN service and its firewall.")
         old = self._thread
         if old is not None and old.is_alive() and self._stop.is_set():
             # Wait outside the lock: stopping needs it to set the event, and the dashboard reads state through it
@@ -2433,7 +2488,8 @@ class Controller:
             tm = None
             if self._tor_cfg().enabled:
                 tm = self.tor_manager()
-                tm.start()
+                if not (self.sidecar and getattr(self, "tor_user_stopped", False)):
+                    tm.start()  # reconnecting the VPN must not undo an explicit Stop Tor
             self._start_feed_timer()
             from . import browser as _bw
             _bw.MULTI_TAB = bool(getattr(prof.extras, "multi_tab", True))
@@ -2488,7 +2544,7 @@ class Controller:
             if not tm.ready:
                 return False
             lane = next((l for l in lanes if l.name == "tor"), None)
-            if lane is not None and (lane.transport.socks_port != tm.socks_port or
+            if lane is not None and (lane.transport.socks_host != tm.socks_host or lane.transport.socks_port != tm.socks_port or
                                      lane.transport.control != tm.control_addr):
                 lane.transport.set_endpoint(tm.socks_addr, tm.control_addr, tm.cookie_path)
             return True
@@ -2517,6 +2573,10 @@ class Controller:
             plain = self._plain_transport(proxy=shaped or cfg.proxy)
         lanes = build_lanes(prof, words, tor_gate=gate if tm else None, clearnet_transport=browser,
                             plain_transport=plain, tor_transport=self._tor_lane_transport(stop))
+        if self.sidecar and tm:
+            for lane in lanes:
+                if lane.name == "tor":
+                    lane.transport.set_endpoint(tm.socks_addr, None)
         if not lanes:
             raise ConfigError("Nothing to run: enable clearnet noise or Tor/onion noise in Settings.")
         runner = Runner(profile=prof, lanes=lanes, wordlist=words, log=self.log,
@@ -2626,7 +2686,7 @@ class Controller:
             done.append("noise stopped")
         else:
             done.append("noise was already stopped")
-        if self.relay.running:
+        if self.relay.running or (self.sidecar and self.relay.spec):
             self.relay.stop()
             done.append("relay stopped")
         if any(m.running for m in self.remote.machines.values()):
@@ -2797,6 +2857,21 @@ class Controller:
             except Exception as exc:
                 self.log.warn("browser", f"Could not restart after the install: {exc}")
 
+    def _check_vpn(self) -> bool:
+        """Check the local VPN health endpoint. The namespace firewall covers in-flight visits and other tools."""
+        if not self.vpn:
+            return True
+        ready = self.vpn.ready()
+        if ready != self.vpn_ready:
+            self.vpn_ready = ready
+            if ready:
+                self.log.info("app", "VPN reconnected. The noise can resume.")
+            else:
+                self.log.warn("app", "VPN unavailable. Stopping the noise until it reconnects.")
+        if not ready and self.running:
+            self.stop()
+        return ready
+
     def start_keepalive(self) -> None:
         """Run the watchdog (keepalive.py) for as long as the app is open. Front ends call this once, via start_services."""
         if self._keepalive_thread is not None and self._keepalive_thread.is_alive():
@@ -2807,7 +2882,8 @@ class Controller:
             while True:
                 time.sleep(TICK_SECONDS)
                 try:
-                    self._keepalive.tick()
+                    if self._check_vpn():
+                        self._keepalive.tick()
                 except Exception as exc:
                     self.log.warn("app", f"Keep-alive check failed: {exc!r}")
         self._keepalive_thread = threading.Thread(target=_loop, daemon=True, name="keep-alive")
@@ -2976,13 +3052,14 @@ class Controller:
             return True, True, ""
         if why:
             return True, False, why
-        try:
-            from .torcontrol import TorControl
-            with TorControl(t.control_host, t.control_port, t.control_password, t.cookie_path) as c:
-                if str(c.getinfo("status/circuit-established")).strip() == "0":
-                    return True, False, "Tor has no working circuits"
-        except Exception:
-            pass                                         # cannot ask: do not blame Tor for that
+        if not self.sidecar:  # only the VPN service has the real control socket
+            try:
+                from .torcontrol import TorControl
+                with TorControl(t.control_host, t.control_port, t.control_password, t.cookie_path) as c:
+                    if str(c.getinfo("status/circuit-established")).strip() == "0":
+                        return True, False, "Tor has no working circuits"
+            except Exception:
+                pass                                     # cannot ask: do not blame Tor for that
         r = getattr(self, "runner", None)
         now = time.time()
         faults = [x for x in (getattr(r, "door_faults", None) or []) if now - x < self._tor_fast.door_window]
@@ -3039,7 +3116,7 @@ class Controller:
         identity" walk, never calls this) — so this is the one place that counts how often Tor actually needed help,
         for the health picture and to decide whether bridges should be turned on."""
         t = self.tor
-        if t is None:
+        if t is None or getattr(self, "tor_user_stopped", False):
             return
         self._reset_tor_lanes()
         now = time.time()
@@ -3068,7 +3145,11 @@ class Controller:
         if level >= 2 and managed and tb_open:
             self.log.warn("tor", "Tor needs a restart to get the noise going again. A Tor Browser window is open on this "
                                  "Tor: its pages pause for a moment and carry on once Tor is back.")
-        if level >= 3 and managed:
+        if level >= 2 and getattr(t, "mode", "") == "sidecar":
+            # The service owns bridge recovery and Tor's data, not the dashboard.
+            self.log.warn("tor", "Onion visits keep failing: restarting Tor inside the VPN service.")
+            t.restart()
+        elif level >= 3 and managed:
             way = t.switch_way()
             self.log.warn("tor", "Nothing else worked: Tor's saved state was deleted and it is starting again "
                                  + ("connecting directly." if way == "off" else f"through its {way} bridges."))
@@ -3196,6 +3277,8 @@ class Controller:
         if stop_tor:
             self.relay.stop()                     # quitting the app also stops the relay
             self.remote.stop_all()                # ...and the noise on remote machines
+        if quitting and self.sidecar:
+            self.sidecar.close()
         wipe_old_log_files()                      # the log itself lives in memory and ends with the app
 
     def pause(self, paused: bool) -> None:
@@ -3210,6 +3293,8 @@ class Controller:
         and never falls back to the other one."""
         if lane not in ("clearnet", "tor"):
             raise ConfigError(f"a test visit can only test clearnet or Tor, not {lane!r}")
+        if self.vpn and not self._check_vpn():
+            raise ConfigError("The VPN is not ready. Wait for it to reconnect before testing.")
         lock = self.__dict__.setdefault("_test_lock", threading.Lock())
         with lock:
             cur = getattr(self, "_test", None) or {}
@@ -3455,6 +3540,8 @@ class Controller:
 
     def health_status(self) -> str:
         """Read existing signals only. No test traffic, profile dump or assumption that a visit is due."""
+        if not getattr(self, "vpn_ready", True):
+            return "degraded"
         if self._keepalive.alarm() or (self.profile.relay.enabled and self.relay.state == "error"):
             return "degraded"
         if self.resume_at > time.time():  # A short stop or pause requested by the user.
@@ -3591,6 +3678,8 @@ class Controller:
         """Queue one visit for the browser plugin: {"url", "dwell_s", "actions"}.
         The plugin polls /api/extension/next; the scheduler fills this queue in
         place of driving Playwright when the plugin is connected (Phase 2)."""
+        if self.vpn:
+            raise ConfigError("The paired browser runs outside the VPN. Use the built-in browser instead.")
         url = str(visit.get("url") or "")
         if not re.match(r"^https?://[^/]+", url):
             raise ConfigError("a plugin visit needs a full http(s) address")
@@ -3607,6 +3696,8 @@ class Controller:
     def extension_next(self) -> dict:
         """The next visit waiting for the plugin, or {"visit": None} when the queue is empty.
         Every poll — visit or not — proves the plugin is alive and listening."""
+        if self.vpn:
+            return {"visit": None}  # a browser on the host is outside the VPN namespace
         self._extension_last_poll = time.monotonic()
         try:
             return {"visit": self._extension_queue.get_nowait()}
@@ -3624,6 +3715,8 @@ class Controller:
         come back. Nothing here leaves this computer."""
         from .engines import ENGINE_NAMES, engine_defaults
         body = body if isinstance(body, dict) else {}
+        if self.vpn:
+            raise ConfigError("The paired browser is outside the VPN. Turn off its searches and use the built-in browser.")
         searching = bool(body.get("searching"))
         now = time.monotonic()
         was = self.extension_handles_searches()
@@ -3778,9 +3871,12 @@ class Controller:
                                "it is recommended: switch it on here, or on the Tor tab.",
                 {"label": "Turn on the app's private Tor", "config": {"transports": {"tor": {"enabled": True}}}})
         else:
-            binp = find_tor_binary()
-            add("Tor program", "ok" if binp else "warn",
-                binp or "not installed — it will be downloaded automatically on start")
+            if self.sidecar:
+                add("Tor service", "warn" if self.sidecar.problem else "ok", self.vpn_note())
+            else:
+                binp = find_tor_binary()
+                add("Tor program", "ok" if binp else "warn",
+                    binp or "not installed — it will be downloaded automatically on start")
             tm = self.tor_manager()
             add("Tor status", "ok" if tm.ready else "warn",
                 f"{tm.state} ({tm.bootstrap_pct}%)" + (f" — {tm.error}" if tm.error else ""))
@@ -3795,7 +3891,7 @@ class Controller:
                     {"label": "Use the built-in bridges (obfs4)", "config": {"transports": {"tor": {"bridge_mode": "obfs4"}}}})
             else:
                 add("Tor bridges", "ok", f"in use: {cfg.bridge_mode}" + (" (your own)" if cfg.bridge_mode == "custom" else " (built in)"))
-            if not cfg.dns_port:
+            if self.sidecar or not cfg.dns_port:
                 add("Tor DNS (ordinary sites)", "ok",
                     "Off, as it should be. To keep your own lookups from your internet provider, use encrypted DNS "
                     "(DNS over HTTPS or over TLS) to a resolver you trust, in your browser or system settings. Tor DNS would "

@@ -586,6 +586,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
       <button id="tExit" title="One clearnet request to check.torproject.org through a Tor exit, to show the exit address. An exit relay sees that request's destination, so this is a button you press, never automatic — it does not switch the exit check on."><svg class="ic sm" aria-hidden="true"><use href="#i-tor"/></svg>Show Tor exit IP</button>
     </div>
     <div class="small mute"><b>Restart</b> stops and starts Tor itself, reconnecting to the network from scratch (use it if Tor seems stuck). <b>New identity</b> keeps Tor running and switches to fresh circuits, so new connections take a different path. <b>Ready</b> means Tor is connected; individual .onion sites are often offline, and those show in Requests as “site offline” and are skipped for a while.</div>
+    <div class="note tor" id="tVpn" role="status" hidden></div>
     <div class="small mute" id="tInstallNote"></div>
     <label class="chk"><input type="checkbox" id="tEnable"><span><b>Use Tor</b> — turn the Tor lane on. Starting noise will automatically start (and if needed, install) Tor.</span></label>
     <label class="chk"><input type="checkbox" id="tOnion"><span><b>🧅 Visit onion sites</b> (darknet noise) — only .onion addresses, never leaves the Tor network.</span></label>
@@ -635,17 +636,17 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="small mute">Saved with the other Tor settings. Takes effect the next time Tor starts.</div>
   </div>
   <div class="card" id="relayCard"><h3><svg class="ic" aria-hidden="true"><use href="#i-tor"/></svg>Contribute to Tor: run a relay</h3>
-    <div class="note tor">A relay passes other people's encrypted Tor traffic along, which helps the network. It is <b>not an exit</b>: it never connects to websites for anyone, and legalPrivacy can never make it one. It also does <b>not</b> look up names for the open internet (only exit relays do that, and this app never runs one). <b>Serving DNS inside Tor:</b> onion addresses need no DNS, but a public middle relay that stays up for several days is given the HSDir flag by Tor, and HSDir relays store and serve the descriptors that make onion addresses findable: that is the part of Tor that plays the role of DNS for onion sites. Relay addresses are <b>public by design</b>: the Tor network publishes them in a list anyone can read. It is <b>on by default as a public middle relay</b> and starts with the app; turn it off below.</div>
+    <div class="note tor">A relay passes other people's encrypted Tor traffic along, which helps the network. It is <b>not an exit</b>: it never connects to websites for anyone, and legalPrivacy can never make it one. It also does <b>not</b> look up names for the open internet (only exit relays do that, and this app never runs one). <b>Serving DNS inside Tor:</b> onion addresses need no DNS, but a public middle relay that stays up for several days is given the HSDir flag by Tor, and HSDir relays store and serve the descriptors that make onion addresses findable: that is the part of Tor that plays the role of DNS for onion sites. Relay addresses are <b>public by design</b>: the Tor network publishes them in a list anyone can read. <span id="rDefault">It is <b>on by default as a public middle relay</b> and starts with the app; turn it off below.</span></div>
     <div class="row"><label class="opt t" style="flex:1;min-width:210px"><input type="radio" name="rmode" value="middle"> <b>Middle relay</b> <span class="mute">— listed publicly; carries traffic between other relays</span></label>
       <label class="opt t" style="flex:1;min-width:210px"><input type="radio" name="rmode" value="bridge"> <b>Bridge</b> <span class="mute">— not listed publicly; helps people whose network blocks Tor</span></label></div>
     <div class="row">Nickname <details class="why"><summary>ⓘ</summary><div>The name your relay goes by in Tor's public relay list (1 to 19 letters or digits). It is not tied to you. It starts as &ldquo;legalPrivacy&rdquo; plus four random characters so it cannot clash with another relay; change it if you like.</div></details> <input type="text" id="rNick" size="14" maxlength="19" title="1 to 19 letters or digits">
       Speed limit <details class="why"><summary>ⓘ</summary><div>Limit each direction. Use Mbps for megabits, MB/s for megabytes or MiB/s for binary megabytes. Tor reads both mb and MB as binary megabytes. A number alone means bytes per second.</div></details> <input type="text" id="rBw" placeholder="25 Mbps" style="width:130px"> e.g. 25 Mbps &nbsp;&middot;&nbsp;
-      Port (ORPort) <details class="why"><summary>ⓘ</summary><div>The port other Tor relays and Tor programs connect to on this computer (OR stands for onion router). 9001 is the usual choice. For a public relay it must be reachable from the internet, so forward it on your router and allow it in your firewall.</div></details> <input type="number" id="rPort" min="1024" max="65535" style="width:90px"></div>
+      Port (ORPort) <details class="why"><summary>ⓘ</summary><div>Other Tor programs connect here. For a local relay, forward it on your router. For a VPN relay, the service supplies the port. Do not forward it at home.</div></details> <input type="number" id="rPort" min="1024" max="65535" style="width:90px"></div>
     <div class="small mute" id="rEst"></div>
     <label class="chk"><input type="checkbox" id="rPrivate"><span><b>Private bridge (only for me)</b> <span class="mute">— for a bridge on a server you own. It is not handed out to anyone else. Once it is running and reachable, copy the line below into <b>Bridges</b> on the computer that should use it, replacing {YOUR-SERVER-IP} with the server's address, and choose "My own bridges".</span></span></label>
     <div class="row" id="rBridgeLineRow" style="display:none"><input type="text" id="rBridgeLine" readonly style="flex:1" aria-label="Bridge line to copy"><button id="rBridgeCopy">Copy</button></div>
     <div id="rCheck"><div class="small"><b>Before a public relay</b> (all ticked for you; untick any that is not true) <details class="why"><summary>ⓘ</summary><div>These are the facts that make running a public relay sensible. They are ticked by default; they only gate starting a public relay, and practice mode never needs them.</div></details></div>
-      <label class="chk"><input type="checkbox" data-ck="address" checked><span>This computer has a public IP address, or my router forwards the ORPort to it.</span></label>
+      <label class="chk"><input type="checkbox" data-ck="address" checked><span>The relay has a public address or a forwarded TCP port, and my provider permits it.</span></label>
       <label class="chk"><input type="checkbox" data-ck="always_on" checked><span>This computer stays on and connected most of the time.</span></label>
       <label class="chk"><input type="checkbox" data-ck="bandwidth" checked><span>I am happy with the speed limit above and the traffic it can use each month.</span></label>
       <label class="chk"><input type="checkbox" data-ck="not_exit" checked><span>I understand this is not an exit: it never reaches websites for anyone, and it cannot answer DNS.</span></label>
@@ -659,7 +660,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="small mute" id="rNote"></div>
     <div class="small mute" style="margin-top:6px">Relay log <span class="pill">↑ Newest first</span></div>
     <div class="scroll" style="max-height:200px;margin-top:6px"><div id="rLog" class="logbox"><span class="mute">Nothing yet. The relay's own log appears here once it starts.</span></div><div class="small mute" style="text-align:center">· oldest ·</div></div>
-    <details class="small" style="margin-top:6px"><summary>Router and firewall notes</summary><div class="mute">
+    <details class="small" id="rRouter" style="margin-top:6px"><summary>Router and firewall notes</summary><div class="mute">
       <p><b>All systems:</b> a public relay must be reachable from the internet on its ORPort (TCP). Forward that port on your router to this computer, then allow it in the computer's firewall. Router menus differ; look for "port forwarding" or "virtual server".</p>
       <p><b>Windows:</b> allow the port in Windows Defender Firewall (Inbound Rules). <b>macOS:</b> if the firewall is on, allow incoming connections for the Tor program. <b>Linux:</b> allow the TCP port in your firewall (ufw, firewalld or nftables).</p>
       <p>The status shows "reachable" only after Tor itself tests the port from outside, which can take a while for a new relay. See the Tor Project's relay documentation: <a href="https://community.torproject.org/relay/" target="_blank" rel="noopener">community.torproject.org/relay</a>.</p></div></details>
@@ -871,6 +872,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
       <option value="auto">The app's own browser, the same kind as yours (Firefox or Chromium)</option>
       <option value="chromium">The app's own Chromium only</option>
       <option value="firefox">The app's own Firefox only</option></select></div>
+    <div class="small mute" id="sVpnBrowser" hidden>The paired Firefox plugin is outside the VPN. The app uses its own browsers instead.</div>
     <div class="row">Firefox path <input type="text" id="sFxPath" size="46" placeholder="only if the app cannot find your Firefox: the full path to firefox" title="Leave empty to let the app find it"></div>
     <div class="small mute"><b>Your own Firefox</b> is the Firefox installed on this computer, with the profile it opens by default, run on a private copy: your settings, add-ons (fingerprint blockers and user-agent switchers keep working) and bookmarks, never your logins, cookies or history. Other browsers you have are not used. With User agent set to Mix, the part of the noise that doesn't use your own user agent, and phone visits, run in the app's own browsers, so the noise also looks like other machines. If Firefox can't be used, the app's own browsers take over. <b>The app's own browsers</b> are separate copies with a blank profile; they vary canvas, WebGL, audio, fonts and window size themselves. "The same kind as yours" picks Firefox or Chromium from your browser's user agent. Firefox copies need a one-time download (<code>python -m playwright install firefox</code>); without it, Chromium is used. Window size never shows your real screen: it is never maximised.</div>
     <div class="row">Browser window <select id="sWin">
@@ -978,7 +980,8 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
   </details>
   <details class="card hp"><summary>Tor</summary>
     <p>Off by default. With Tor on, legalPrivacy can visit .onion sites through its own private Tor, which it downloads, checks and starts for you. Many .onion sites are offline at any moment; those are skipped for a while, which is normal. Ordinary web noise never goes through Tor; the Tor lane visits only .onion sites.</p>
-    <p><b>Contribute to Tor.</b> The Tor tab starts a public middle relay by default. It carries encrypted traffic for others and lists your address publicly. It is never an exit. Clear “Start the relay when this app opens” to prevent automatic starts and press “Stop relay” to stop a running relay. A disabled relay stays off: to enable it, complete the checklist and start it. In Docker, publish only the relay port to the internet, not the dashboard. <code>legalprivacy relay gen</code> writes a middle relay or bridge configuration. Tor DNS is separate and off by default. If you turn it on, exit relays resolve the requested names.</p>
+    <p><b>VPN in Docker.</b> The Docker guide shows how to put Tor alone or all local requests and DNS behind Gluetun or another VPN. The VPN firewall prevents direct fallback. The VPN relay needs its own forwarded TCP port, not a home router rule. Automatic starts are off in the VPN examples.</p>
+    <p><b>Contribute to Tor.</b> Outside the VPN examples, the Tor tab starts a public middle relay by default. It carries encrypted traffic for others and lists your address publicly. It is never an exit. Clear “Start the relay when this app opens” to prevent automatic starts and press “Stop relay” to stop a running relay. A disabled relay stays off: to enable it, complete the checklist and start it. In Docker, publish only the relay port to the internet, not the dashboard. <code>legalprivacy relay gen</code> writes a middle relay or bridge configuration. Tor DNS is separate and off by default. If you turn it on, exit relays resolve the requested names.</p>
   </details>
   <details class="card hp"><summary>Antivirus</summary>
     <p>The <b>Antivirus</b> tab manages the ClamAV you installed yourself, offline-first. Only <code>freshclam</code>, the signature updater, ever contacts the internet, and only when you press Update and confirm. Scans use <code>clamscan</code> with this app's own signature folder, with the network removed where the system allows it (Linux) and the scanner watched for any connection everywhere; a connection marks the scan NOT OFFLINE and stops it. Nothing is ever deleted or moved except by your explicit Quarantine click.</p>
@@ -1687,7 +1690,7 @@ function render(){
   renderHousehold(s);
   try{renderAlarm(s)}catch(e){}
   renderNudge();
-  $('#dnsWarn').hidden=!((s.profile.transports.tor.dns_port||0)>0);
+  $('#dnsWarn').hidden=!!s.tor.sidecar||!((s.profile.transports.tor.dns_port||0)>0);
   {const t=s.profile.transports.tor,rb=$('#recBar');
     const need=t.enabled&&t.bridge_mode==='off';rb.hidden=!need;
     if(need)$('#recTx').textContent='Tor bridges are off. Strongly recommended: a bridge hides from your internet provider that you use Tor.'}
@@ -1918,24 +1921,35 @@ function renderTorStatus(){
   $('#tKv').innerHTML=[['Mode',t.anon_os?t.anon_os+' gateway':t.mode],['Bridge',t.bridge_label||'—'],...(t.bridges_source?[['Bridges from',t.bridges_source]]:[]),...((t.bridges_dead||[]).length?[['Bridges left out',t.bridges_dead.map(d=>d.bridge+': '+d.reason).join('; ')]]:[]),['Version',t.version||'—'],['SOCKS',t.socks||'—'],['Control',t.control||'—'],['PID',t.pid||'—'],['Uptime',t.uptime?fmtDur(t.uptime):'—'],['Downloaded',fmtB(t.read)],['Uploaded',fmtB(t.written)],['Program',t.binary||'not installed']].map(([k,v])=>`<b>${k}</b><span style="word-break:break-all">${esc(v)}</span>`).join('');
   $('#cCount').textContent=circuitsBuiltText(t);
   $('#cBody').innerHTML=(t.circuits||[]).map(c=>`<tr><td>${esc(c.id)}</td><td class="${c.status==='BUILT'?'ok':''}">${esc(c.status)}</td><td>${esc(c.purpose)}</td><td class="url">${esc(c.path.join(' → '))}</td></tr>`).join('')||'<tr><td colspan=4 class="mute">no circuits</td></tr>';
-  $('#tInstallNote').textContent=!t.supported_platform?'Automatic install is not available on this platform — install Tor with your package manager.':t.installed_bundle?'Official Tor bundle installed by legalPrivacy.':t.binary?'Using Tor found on this computer.':'Tor is not installed yet — it will be downloaded automatically when needed.';
+  $('#tVpn').hidden=!t.vpn_note;$('#tVpn').textContent=t.vpn_note||'';
+  if(t.sidecar){
+    ['tManage','tAnon','bGet','tbOpen','tbShare'].forEach(id=>$('#'+id).disabled=true);
+    $('#dnsCard').hidden=true;
+  }
+  $('#tInstallNote').textContent=t.sidecar?'Tor runs in the VPN service. Paste bridge lines here; automatic bridge tests, Tor DNS and a separate Tor Browser are unavailable.':!t.supported_platform?'Automatic install is not available on this platform — install Tor with your package manager.':t.installed_bundle?'Official Tor bundle installed by legalPrivacy.':t.binary?'Using Tor found on this computer.':'Tor is not installed yet — it will be downloaded automatically when needed.';
   const busy=['starting','bootstrapping','installing'].includes(t.state);
-  $('#tStart').disabled=busy||t.state==='ready';$('#tStop').disabled=t.state==='stopped';$('#tRestart').disabled=t.state==='stopped'||busy;$('#tNym').disabled=t.state!=='ready'||!t.control;$('#tInstall').disabled=busy;
+  $('#tStart').disabled=busy||t.state==='ready';$('#tStop').disabled=t.state==='stopped';$('#tRestart').disabled=t.state==='stopped'||busy;$('#tNym').disabled=t.state!=='ready'||(!t.control&&!t.sidecar);$('#tInstall').disabled=busy||!!t.sidecar;
   renderTorLog();
 }
 function fillTor(force){
   if(!S||(dirty.tor&&!force))return;const c=S.profile.transports.tor;
-  $('#tEnable').checked=c.enabled;$('#tOnion').checked=c.onion;$('#tOnionBrowser').checked=c.onion_browser!==false;$('#tManage').checked=c.manage;$('#tAnon').checked=c.anon_os!=='off';
-  $('#tSocks').value=c.socks;$('#tCtl').value=c.control||'';$('#tExt').style.display=c.manage?'none':'flex';
+  $('#tEnable').checked=c.enabled;$('#tOnion').checked=c.onion;$('#tOnionBrowser').checked=c.onion_browser!==false;$('#tManage').checked=S.tor.sidecar||c.manage;$('#tAnon').checked=!S.tor.sidecar&&c.anon_os!=='off';
+  $('#tSocks').value=c.socks;$('#tCtl').value=c.control||'';$('#tExt').style.display=$('#tManage').checked?'none':'flex';
   $('#tSeeds').value=((c.onion_seeds&&c.onion_seeds.length)?c.onion_seeds:S.builtin_onion_seeds.map(b=>b.url)).join('\n');$('#tExcl').value=(c.exclude_nodes||[]).join('\n');$('#tBridges').value=(c.bridges||[]).join('\n');
   (document.querySelector(`input[name=bmode][value=${c.bridge_mode||'off'}]`)||{}).checked=true;$('#bAuto').checked=c.bridge_auto!==false;
   $('#tBuiltin').innerHTML=S.builtin_onion_seeds.map(b=>`<div>${esc(b.name)}: <code>${esc(b.url)}</code></div>`).join('');
-  $('#dnsOn').checked=(c.dns_port||0)>0;$('#dnsLan').checked=!!c.dns_lan;fillDnsAddrs();showDns();
+  $('#dnsOn').checked=!S.tor.sidecar&&(c.dns_port||0)>0;$('#dnsLan').checked=!!c.dns_lan;fillDnsAddrs();showDns();
   dirty.tor=false;
 }
 $$('#t-tor input,#t-tor textarea').forEach(i=>i.oninput=()=>{dirty.tor=true;$('#tExt').style.display=$('#tManage').checked?'none':'flex';$('#tSaved').textContent='unsaved changes'});
 async function saveTor(auto){
-  try{await api('/api/config',{transports:{tor:{enabled:$('#tEnable').checked,onion:$('#tOnion').checked,onion_browser:$('#tOnionBrowser').checked,manage:$('#tManage').checked,anon_os:$('#tAnon').checked?'auto':'off',socks:$('#tSocks').value,control:$('#tCtl').value||null,onion_seeds:$('#tSeeds').value,bridges:$('#tBridges').value,exclude_nodes:$('#tExcl').value,bridge_mode:(document.querySelector('input[name=bmode]:checked')||{}).value||'off',bridge_auto:$('#bAuto').checked,dns_port:$('#dnsOn').checked?((S&&S.profile.transports.tor.dns_port)||19053):0,dns_lan:$('#dnsOn').checked&&$('#dnsLan').checked&&!!$('#dnsAddr').value,dns_lan_addr:$('#dnsAddr').value||'',dns_ack:dnsAck}}});dnsAck='';
+  const tor={enabled:$('#tEnable').checked,onion:$('#tOnion').checked,onion_browser:$('#tOnionBrowser').checked,
+    onion_seeds:$('#tSeeds').value,bridges:$('#tBridges').value,exclude_nodes:$('#tExcl').value,
+    bridge_mode:(document.querySelector('input[name=bmode]:checked')||{}).value||'off',bridge_auto:$('#bAuto').checked};
+  if(!S.tor.sidecar)Object.assign(tor,{manage:$('#tManage').checked,anon_os:$('#tAnon').checked?'auto':'off',
+    socks:$('#tSocks').value,control:$('#tCtl').value||null,dns_port:$('#dnsOn').checked?(S.profile.transports.tor.dns_port||19053):0,
+    dns_lan:$('#dnsOn').checked&&$('#dnsLan').checked&&!!$('#dnsAddr').value,dns_lan_addr:$('#dnsAddr').value||'',dns_ack:dnsAck});
+  try{await api('/api/config',{transports:{tor}});dnsAck='';
     dirty.tor=false;$('#tSaved').textContent='Saved ✓ '+(S&&S.running?(needApply(),'(going live…)'):'');await poll()}catch(e){$('#tSaved').textContent='Not saved: '+e.message;if(!auto)toast(e.message,1)}
 }
 $('#tSave').onclick=()=>saveTor(false);
@@ -1985,10 +1999,10 @@ function rBody(){const ck={};rCk().forEach(x=>ck[x.dataset.ck]=x.checked);
 let rEdit=0,rError='',rDirty=false;
 function rGate(){
   const st=R?R.status.state:'stopped',up=st==='starting'||st==='running',b=rBody(),all=rCk().every(x=>x.checked);
-  let why=rError;
+  let why=rError||(R&&R.vpn_problem)||'';
   if(!why&&R&&!R.tor_found)why='Tor is not installed yet. Press Start Tor above once (it installs the official bundle), then come back.';
   else if(!why&&!all)why='Tick every item on the checklist to start the relay.';
-  $('#rStart').disabled=!!why||rBusy;$('#rStop').disabled=!up;
+  $('#rStart').disabled=!!why||rBusy;$('#rStop').disabled=!up&&!(R&&R.status.requested);
   $('#rStartTx').textContent=up?'Restart with these settings':'Start relay';
   $('#rMsg').textContent=up&&!why?'Running now. Change anything above, then press Restart to apply it.':why}
 function rPreview(){
@@ -2011,8 +2025,13 @@ function renderRelay(){
       $('#rPort').value=s.or_port;$('#rPrivate').checked=!!s.private;{const bl=R.bridge_line;$('#rBridgeLineRow').style.display=bl?'':'none';$('#rBridgeLine').value=bl||''}$('#rTorrc').value=R.torrc;$('#rEst').textContent=R.estimate_text}
     $('#rAuto').disabled=!!R.startup_blocked;
     $('#rAuto').checked=!R.startup_blocked&&s.autostart;
-    if(R.startup_blocked)$('#rAutoHint').textContent='Automatic starts are off. Remove LEGALPRIVACY_RELAY_AUTOSTART to use the saved setting.';
+    if(R.startup_blocked)$('#rAutoHint').textContent='Automatic starts are off. Set LEGALPRIVACY_RELAY_AUTOSTART=1 to allow the saved setting.';
     rFilled=true}
+  if(R.via_vpn){
+    $('#rDefault').textContent='The VPN supplies the port. Do not forward a port on your home router.';
+    $('#rRouter').hidden=true;$('#rPort').disabled=true;$('#rPort').value=R.forwarded_port||'';
+    if(!rDirty)$('#rTorrc').value=R.torrc;
+  }
   const pill=$('#rPill');
   const label={stopped:'Stopped',starting:'Starting…',running:st.reachable?'Running, reachable':'Running',error:'Error'}[st.state]||st.state;
   pill.textContent=label;pill.className='pill '+({running:'ok',starting:'warn',error:'bad'}[st.state]||'');
@@ -2063,7 +2082,7 @@ async function tbRefresh(){try{const s=await api('/api/torbrowser');
   if(s.state==='launching')t=`Opening Tor Browser… ${last}`;
   if(s.state==='error')t=`Problem: ${s.error}`;
   $('#tbSig').textContent=s.signature?`Signature verified against the Tor Browser Developers key ${s.signature.fingerprint.slice(-16)} on ${new Date(s.signature.at*1000).toLocaleString([],{hour12:true})}; files re-checked at each launch.`:'';
-  $('#tbShare').checked=!!(S&&S.profile.transports.tor.share_browser);
+  $('#tbShare').checked=!!(S&&!S.tor.sidecar&&S.profile.transports.tor.share_browser);
   $('#tbStat').textContent=t;$('#tbStat').className='small'+(s.state==='error'?' warnc':'');
   $('#tbBar').style.display=s.state==='installing'?'':'none';$('#tbBar').value=Math.round(s.progress*100);
   $('#tbSteps').textContent=st.slice(-6).map(x=>new Date(x.t*1000).toLocaleTimeString([],{hour12:true})+'  '+x.text).join('\n');
@@ -2080,7 +2099,7 @@ $('#tbCheck').onclick=async()=>{try{await api('/api/torbrowser/check',{})}catch(
 $$('#nav button').forEach(b=>{if(b.dataset.t==='tor')b.addEventListener('click',()=>tbRefresh())});
 $('#rBridgeCopy').onclick=()=>{const e=$('#rBridgeLine');e.select();try{navigator.clipboard.writeText(e.value)}catch(x){document.execCommand('copy')}toast('Copied')};
 $('#rStart').onclick=async()=>{const body=rBody(),edit=rEdit;rBusy=true;rGate();
-  try{if(R&&(R.status.state==='starting'||R.status.state==='running'))await api('/api/relay/stop',{});
+  try{if(R&&(R.status.requested||R.status.state==='starting'||R.status.state==='running'))await api('/api/relay/stop',{});
     R=await api('/api/relay/start',body);if(edit===rEdit)rDirty=false;toast('Relay starting…');renderRelay()}catch(e){toast(e.message,1);$('#rMsg').textContent=e.message}
   finally{rBusy=false;rGate()}};
 $('#rStop').onclick=async()=>{try{R=await api('/api/relay/stop',{});renderRelay();toast('Relay stopped')}catch(e){toast(e.message,1)}};
@@ -2775,6 +2794,7 @@ function realDnsHtml(d,sy){
 function renderRealism(){
   renderDnsHealth();
   const b=S.browser;
+  $('#sVpnBrowser').hidden=!b.vpn;$('#sEngine option[value=plugin]').disabled=!!b.vpn;
   $('#sBrowserInfo').innerHTML=b.active?`<span class="ok">✓ ${b.summary?'in use: '+esc(b.summary):'available'}</span>`:b.setting==='off'?'<span class="mute">off</span>':`<span class="warnc">⚠ ${esc(b.detail)}</span>`;
   const label={deny:'Safety blocklist',trends:'Google Trends',wiki:'Wikipedia most-read',news:'BBC headlines',dataset:'Real past searches',tranco:'Popular sites (Tranco)',opennic:'OpenNIC resolvers',crux:'Popular sites (Chrome / CrUX)',malware:'Malware hosts (URLhaus)'};
   $('#fBody').innerHTML=S.feeds.map(f=>`<tr><td>${esc(label[f.name]||f.name)}</td><td>${f.count.toLocaleString()}</td><td class="small">${esc(f.origin||'')}</td><td>${f.updated?fmtDur(Date.now()/1000-f.updated)+' ago':'—'}</td><td class="${f.error?'warnc':f.count&&!f.stale?'ok':'mute'}">${esc(f.error?'unavailable — '+f.error.slice(0,60):f.count?(f.stale?'old — consider refreshing':'ok'):'missing')}</td></tr>`).join('');
