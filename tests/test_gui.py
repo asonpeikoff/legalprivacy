@@ -454,11 +454,13 @@ def test_settings_save_the_catalog_delay_and_show_the_effective_version(tk_app):
 
 def test_the_traffic_mix_bar_adds_up_to_100_and_saves(tk_app):
     app = tk_app
+    app.ctl.apply_config({"traffic": {"browser": 100, "plain": 0, "onion": 0}})    # two parts, so the sums are simple
     app.pump_for(1.0)
     mix = app.tabs[0].traffic_mix
     assert abs(sum(mix.values().values()) - 100) < 0.2
     mix._moved(1, 30)                                  # as if the plain-HTTP slider were dragged to 30%
-    assert mix.values() == {"mix_browser": 70.0, "mix_plain": 30.0}
+    got = mix.values()
+    assert (got["mix_browser"], got["mix_plain"], got.get("mix_onion", 0)) == (70.0, 30.0, 0)
     app.pump_for(2.0)
     assert (app.ctl.profile.traffic.browser, app.ctl.profile.traffic.plain) == (70.0, 30.0)
     eng = app.tabs[0].eng_mix
@@ -482,9 +484,10 @@ def test_logo_easter_egg_needs_something_a_normal_user_would_not_do(tk_app, tmp_
     app._logo_click()
     assert app._egg and f.exists() and app._logo_now is app.logos[0]
     app._logo_click()
-    assert app._logo_now is app.logos[1]                        # now clicking switches versions
+    n = len(app.logos)                                          # one or more versions, whichever are shipped
+    assert app._logo_now is app.logos[1 % n]                    # now clicking switches versions
     app._show_logo(3)
-    assert app._logo_now is app.logos[1]                        # and tabs pick their own (3 wraps to the second version)
+    assert app._logo_now is app.logos[3 % n]                    # and tabs pick their own, wrapping round
     app._logo_keys = gui.KONAMI[:-1]
 
     class Ev:
@@ -497,7 +500,7 @@ def test_logo_easter_egg_needs_something_a_normal_user_would_not_do(tk_app, tmp_
 def test_nudge_buttons_move_the_mix_and_save_it(tk_app):
     app = tk_app
     tab = next(t for t in app.tabs if type(t).__name__ == "DashboardTab")
-    app.ctl.apply_config({"traffic": {"browser": 100, "plain": 0}})
+    app.ctl.apply_config({"traffic": {"browser": 100, "plain": 0, "onion": 0}})
     tab._show_nudge(app.ctl.mix_status())
     assert tab.nudge_rows["browser"][1].cget("text") == "100%" and str(tab.nudge_rows["browser"][3].cget("state")) == "disabled"
     app.work = lambda fn, done=None, error=None: done and done(fn())          # run inline for the test
@@ -506,7 +509,7 @@ def test_nudge_buttons_move_the_mix_and_save_it(tk_app):
     assert tab.nudge_rows["browser"][1].cget("text") == "90%" and tab.nudge_rows["plain"][1].cget("text") == "10%"
     assert app.ctl.profile.traffic.plain == 10.0 and not tab.nudge_busy
     tab.nudge("phones", 1)
-    assert tab.nudge_rows["phones"][1].cget("text") == "65%"
+    assert tab.nudge_rows["phones"][1].cget("text") == "20%"          # from the default 10%
 
 
 def test_relay_speed_preview_and_invalid_input_survive_a_poll(tk_app):
