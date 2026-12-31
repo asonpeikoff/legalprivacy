@@ -2638,7 +2638,7 @@ class Controller:
             self.history.clear()
             done.append("graph history cleared")
             for runner in self._people():
-                runner.save_history = False      # a visit still finishing must not recreate the file
+                runner.forget_history()  # a late visit must not recreate the file or the activity counters
             try:
                 self.traffic.delete()
                 done.append("saved traffic history deleted")

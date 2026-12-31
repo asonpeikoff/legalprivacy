@@ -6,7 +6,7 @@ import math
 import re
 import secrets
 import time
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field as dc_field
 
 import yaml
 
@@ -318,6 +318,39 @@ def _combine_lane(target: dict, lane: dict) -> None:
                 target[field] = lane[field]
 
 
+@dataclass
+class DailyActivity:
+    """One runner's counters, updated under its record lock. No request log, even temporarily."""
+    pages: dict[str, int] = dc_field(default_factory=lambda: {"Browser": 0, "Plain": 0, "Tor": 0})
+    devices: dict[str, int] = dc_field(default_factory=lambda: {"Desktop": 0, "Mobile": 0})
+    searches: dict[str, int] = dc_field(default_factory=dict)
+    themes: dict[str, int] = dc_field(default_factory=dict)
+    hourly: list[int] = dc_field(default_factory=lambda: [0] * 24)
+    dns: int = 0
+
+    def hit(self, hour: int, lane, identity, target, result, extras) -> None:
+        """Count successful actions by local hour. Only loaded web pages have a web identity or theme."""
+        self.hourly[hour] += 1
+        if target.kind == "dns":
+            self.dns += 1 + getattr(result, "burst_answers", 0)
+            return
+        if target.kind != "html":
+            return
+        if lane.name == "tor":
+            self.pages["Tor"] += 1
+            return
+        browser = getattr(getattr(lane, "transport", None), "is_browser", False)
+        self.pages["Browser" if browser else "Plain"] += 1
+        if identity is not None:
+            self.devices["Mobile" if getattr(identity, "mobile", False) else "Desktop"] += 1
+        if target.role == "search":
+            from .engines import search_name
+            name = search_name(target.url, extras)
+            self.searches[name] = self.searches.get(name, 0) + 1
+        if target.theme:
+            self.themes[target.theme] = self.themes.get(target.theme, 0) + 1
+
+
 def dashboard(owner: Profile, primary, stats: dict) -> list[dict]:
     """Per-person totals plus combined counts for the existing dashboard. Don't start a second controller."""
     people = []
@@ -328,7 +361,9 @@ def dashboard(owner: Profile, primary, stats: dict) -> list[dict]:
         state = "Off" if not row["enabled"] else ("Pending" if primary else "Stopped")
         hits = 0
         active = []
+        today = None
         if r:
+            today = r.activity_today()
             hits = sum(l.hits_total for l in r.lanes)
             state = ("Data cap" if r._data_capped() else "Paused" if r.paused else
                      "Quiet hours" if not r._active_hour(time.localtime().tm_hour) else
@@ -336,6 +371,7 @@ def dashboard(owner: Profile, primary, stats: dict) -> list[dict]:
             it = getattr(r.domains, "interests", None)
             if it:
                 active = it.active()
+            today["theme_share"] = r.domains.interest_share if it else 0.0
             if r is not primary:
                 other = r.stats()
                 stats["bytes_today"] += other["bytes_today"]
@@ -348,7 +384,7 @@ def dashboard(owner: Profile, primary, stats: dict) -> list[dict]:
                     else:
                         _combine_lane(target, lane)
         people.append({"id": row["id"], "name": row["name"], "state": state, "hits": hits,
-                       "bytes": r.bytes_today if r else 0, "active": active})
+                       "bytes": r.personal_bytes if r else 0, "active": active, "today": today})
     if primary and stats["current_all"]:
         stats["current_all"].sort(key=lambda item: item.get("started", 0))
         stats["current"] = stats["current_all"][-1]

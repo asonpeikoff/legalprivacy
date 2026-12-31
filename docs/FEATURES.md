@@ -291,6 +291,27 @@ You can still use the random household if all the additional people are off.
 - The configuration stores additional people in `profile.members`. Use the web or desktop dashboard to
   run them. The single-person `run` command reports an error if an additional person is on.
 
+#### Activity by person
+
+On the web or desktop **Dashboard**, open **Activity by person**. Each person has a separate count.
+A request from another person can appear in the same **Requests** list, but does not count twice.
+
+- **Pages loaded** shows successful page loads in a browser, without a browser (Plain), or on Tor.
+  **Web identities** compares desktop and mobile identities on non-Tor pages. **Search engines**
+  counts successful web searches by engine. A click on a result is a page load, not another search.
+- **Active themes** shows the current selection and how often the person tries to use a theme for a
+  new choice. **Web pages by theme** shows what loaded, as a share of all non-Tor pages. Searches and
+  visits keep the theme that led to them, including clicks on results and links they follow. A theme
+  can still appear here after a rotation. **No theme** means no theme led directly to the visit.
+  The app does not try to identify a theme from the site name or search text.
+- **Data and DNS** shows estimated data use and the number of DNS names that got an answer. Extra
+  names in a page-load burst count here, but the burst is one hit. The shared Spray and Pray stream
+  does not belong to any person. **Hits by hour** counts all successful actions by local time on the
+  computer that runs legalPrivacy. All charts use the same scale.
+- The counters do not keep addresses or searches. They stay in memory when you apply settings to
+  a running person. They reset at local midnight or when you quit. Disabling or removing a person
+  clears their breakdown, but does not give back their share of the household data cap.
+
 ### Check a profile offline
 
 Run `legalprivacy check-config --profile config.yaml` with the path to the file you edited.

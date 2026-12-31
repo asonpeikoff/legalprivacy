@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import random
 import sys
@@ -9,7 +10,7 @@ import threading
 import time
 import urllib.parse
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from collections.abc import Callable
 
 from . import core_logic as core
@@ -17,6 +18,7 @@ from .config import Profile
 from .identity import Identity, make_identity
 from .useragents import UaChooser
 from .events import EventLog
+from .members import DailyActivity
 from .mixturn import MixTurn
 from .pacing import Budget, Pacer, SessionPacer, ShapingProfile
 from .transports import ClearnetTransport, HitResult, Target, TorTransport, Transport
@@ -208,6 +210,8 @@ class Runner:
         if self.clock is None:
             self.clock = time.time
         self.hit_log: deque[dict] = deque(maxlen=500)
+        self._activity = DailyActivity()
+        self._former_member_bytes = 0
         self.save_history = True        # Panic turns this off so late visits are not written back to disk
         self.started_at = time.time()
         self.day = time.localtime().tm_yday
@@ -316,6 +320,20 @@ class Runner:
     def current(self) -> dict | None:
         """Backwards-compatible view of the visit in progress (single-threaded callers)."""
         return self._current_snapshot()
+
+    @property
+    def personal_bytes(self) -> int:
+        # A former member still uses part of the household cap, not part of the first person's own total.
+        return self.bytes_today - self._former_member_bytes
+
+    def activity_today(self) -> dict:
+        with self._rec_lock:
+            return asdict(self._activity)
+
+    def forget_history(self) -> None:
+        with self._rec_lock:
+            self.save_history = False
+            self._activity = DailyActivity()
 
     def stats(self) -> dict:
         """Snapshot for the UI: per-lane and per-engine budgets and health."""
@@ -715,7 +733,9 @@ class Runner:
             lane.hits_by_identity = lane.consecutive_failures = 0
             lane.hits_total = lane.failures_total = 0          # "Hits today" and "Failures" start again at midnight
         self.day_failures = self.day_onion_failures = 0
-        self.bytes_today = 0
+        with self._rec_lock:
+            self.bytes_today = self._former_member_bytes = 0
+            self._activity = DailyActivity()
         self._emit("info", "scheduler", "New day — daily budgets reset.")
 
     def _probe(self, lane: Lane, identity: Identity, target: Target) -> HitResult:
@@ -762,6 +782,7 @@ class Runner:
             if DnsNoise.resolve_system(domain, timeout=target.timeout):
                 res = HitResult(200, "")
                 burst = self._dns_burst(server, domain, None)
+                res.burst_answers = len(burst)
                 res.bytes, res.detail = 100 * (1 + len(burst)), self._burst_text(burst)
                 return res
             return HitResult(None, error="lookup via your normal DNS failed")
@@ -772,6 +793,7 @@ class Runner:
                     noise.fire(build_dns_query(domain, self.rng.randint(0, 0xFFFF), qtype), server, timeout=1.5)
             res = HitResult(200, "")
             burst = self._dns_burst(server, domain, noise)
+            res.burst_answers = len(burst)
             res.bytes = (300 if ex is not None and ex.browser_dns else 100) * (1 + len(burst))
             res.detail = self._burst_text(burst)
             return res
@@ -1332,8 +1354,10 @@ class Runner:
             if prev.day != self.day:
                 return                                  # a new day: today's counts start at zero, as they should
             # Disabling/removing someone must not refund their use against the shared daily cap.
-            self.bytes_today = prev.bytes_today + sum(r.bytes_today for k, r in prev.members.items()
-                                                     if k not in self.members)
+            former = sum(r.bytes_today for k, r in prev.members.items() if k not in self.members)
+            self.bytes_today = prev.bytes_today + former
+            self._former_member_bytes = prev._former_member_bytes + former
+            self._activity = copy.deepcopy(prev._activity)
             if self._lane_base() == prev._lane_base():       # a changed mix is measured afresh
                 self.turns.copy_recent(prev.turns)
             self.day_failures, self.day_onion_failures = prev.day_failures, prev.day_onion_failures
@@ -1378,6 +1402,10 @@ class Runner:
             rec["member"] = self.profile.name
         # Publish in order so a dashboard polling after a sequence number cannot miss a slower lane.
         with self._rec_lock:
+            # Do not count adopted child hits or manual test visits from the shared Requests list.
+            if result.ok and self.save_history:
+                self._activity.hit(time.localtime(rec["ts"]).tm_hour, lane, identity, target, result,
+                                   self.profile.extras)
             self._hit_seq += 1
             rec["seq"] = self._hit_seq
             self.hit_log.append(rec)
@@ -1447,6 +1475,8 @@ class Runner:
                     from .engines import CrawlTargetFactory
                     lane.follow_next = CrawlTargetFactory(rng=self.rng, seeds=[]).next_from(
                         result.html, target.url)
+                if lane.follow_next is not None:
+                    lane.follow_next.theme = target.theme
             return
         if eng_name != "crawl" or not result.html:
             return
@@ -1454,6 +1484,7 @@ class Runner:
             if lane.crawl_factory is not None else None
         max_depth = self.profile.engines["crawl"].max_depth
         if nxt is not None and lane.crawl_depth < max_depth:
+            nxt.theme = target.theme
             lane.crawl_next = nxt
             lane.crawl_depth += 1
         else:
@@ -1594,6 +1625,8 @@ class Runner:
                 html_mode=not getattr(lane.transport, "is_browser", False))
         search = lane.search_factory.for_query(query, note=f"looking for {url.netloc}", identity=lane.identity)
         lane.pending_visit = visit if search else None
+        if search:
+            search.theme = visit.theme
         return search
 
     def _follow_due(self, options, only: Lane | None = None):
@@ -1795,7 +1828,8 @@ class Runner:
             if lg["engine"] == "onion":
                 return lane, "onion", self._onion_session_target(lg, scale)
             return lane, lg["engine"], Target(url=lg["url"], timeout=25.0,
-                                              note=note, role="linger", dwell=self.rng.uniform(60, 300) * scale)
+                                              note=note, role="linger", theme=lg.get("theme"),
+                                              dwell=self.rng.uniform(60, 300) * scale)
         return None
 
     # An onion site that takes searches the way its own search box does: an onion session there types queries.
@@ -1852,6 +1886,7 @@ class Runner:
             hours = self.rng.uniform(0.5, 2.0)
             excl = self._exclusive()
             lane.linger = {"mode": "away", "url": target.url, "engine": eng_name, "exclusive": excl, "chat": chat,
+                           "theme": target.theme,
                            "started": now,
                            "until": now + hours * 3600 * scale, "next_at": 0.0,
                            "other_at": now + self._away_detour_gap()}
@@ -1862,6 +1897,7 @@ class Runner:
             minutes = min(self.MAX_SESSION_S / 60, max(15.0, self.rng.lognormvariate(3.7, 0.6)))   # typically ~40; never over 2 h
             excl = self._exclusive()
             lane.linger = {"mode": "work", "url": target.url, "engine": eng_name, "exclusive": excl, "chat": chat,
+                           "theme": target.theme,
                            "started": now,
                            "until": now + minutes * 60 * scale, "next_at": now + self.rng.uniform(120, 600) * scale,
                            "other_at": now + self._other_site_gap()}

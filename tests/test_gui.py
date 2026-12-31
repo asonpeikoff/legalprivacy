@@ -416,6 +416,30 @@ def test_named_household_editor_saves_a_distinct_person(tk_app):
     assert "Extra person" in _tab(app, "Dashboard").people.cget("text")
 
 
+def test_dashboard_compares_people_and_updates_the_open_panel(tk_app):
+    from dataclasses import asdict
+    from legalprivacy.members import DailyActivity
+
+    dash = _tab(tk_app, "Dashboard")
+    data = DailyActivity()
+    data.pages["Plain"] = data.devices["Mobile"] = data.hourly[14] = 2
+    data.searches["Bing"] = data.themes["News"] = 1
+    person = {"id": "", "name": "One", "state": "Running", "hits": 2, "bytes": 123, "active": ["Birding"],
+              "today": dict(asdict(data), theme_share=0.5)}
+    off = dict(person, id="two", name="Two", state="Off", today=None, hits=0, bytes=0, active=[])
+    state = dict(tk_app.ctl.state(), household=[person, off])
+    dash.update_state(state)
+    dash.people_toggle.invoke()
+    a, b = dash.people_activity.cards
+    text = a.details.cget("text")
+    assert "News 1 (50%)" in text and "Birding" in text and "2 PM: 2" in text
+    assert "123 B" in text and "Mobile 2 (100%)" in text and "Bing 1 (100%)" in text
+    assert not b.details.cget("text") and a.chart.data[1] == 2
+    dash.update_state(dict(state, household=[off]))
+    assert len(dash.people_activity.cards) == 1
+    assert not dash.people_activity.cards[0].details.cget("text")
+
+
 def test_settings_save_the_catalog_delay_and_show_the_effective_version(tk_app):
     app = tk_app
     settings = _tab(app, "Settings")

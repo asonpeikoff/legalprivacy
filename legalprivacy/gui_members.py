@@ -4,8 +4,63 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from .gui_theme import ScrollFrame
+from .gui_charts import MemberChart
+from .gui_logic import member_activity
+from .gui_theme import Card, ScrollFrame
 from .members import MAX_IMPORT
+
+
+class ActivityByPerson(ttk.Frame):
+    """Dashboard comparison. Update values in place so the view stays open while the noise runs."""
+
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.people = []
+        self.cards = []
+        self.columns = 1
+        self.bind("<Configure>", self._layout)
+
+    def _layout(self, event=None):
+        columns = 2 if self.winfo_width() >= 700 and len(self.cards) > 1 else 1
+        if event and columns == self.columns:
+            return
+        self.columns = columns
+        self.columnconfigure(0, weight=1, uniform="people")
+        self.columnconfigure(1, weight=columns - 1, uniform="people" if columns == 2 else "")
+        for i, card in enumerate(self.cards):
+            card.grid(row=i // columns, column=i % columns, sticky="nsew", padx=3, pady=4)
+
+    def retheme(self) -> None:
+        for card in self.cards:
+            card.chart.set_palette(self.app.pal)
+
+    def show(self, people: list[dict]) -> None:
+        if self.people == people:
+            return
+        self.people = people
+        if len(self.cards) != len(people):
+            for card in self.cards:
+                card.destroy()
+            self.cards = []
+            for _ in people:
+                card = Card(self, self.app, "Today")
+                card.person = card.note("", muted=False)
+                card.person.configure(font=self.app.fonts["bold"])
+                card.details = card.note("", muted=False)
+                card.chart = MemberChart(card.body, self.app.pal, height=95, width=1)
+                self.cards.append(card)
+            self._layout()
+        peak = max([1] + [max(p["today"]["hourly"]) for p in people if p["today"]])
+        for p, card in zip(people, self.cards):
+            card.person.configure(text=f"{p['name']} · {p['state']}")
+            card.details.configure(text="\n\n".join(f"{k}   {v}" for k, v in member_activity(p)))
+            if p["today"]:
+                card.chart.update_data((p["today"]["hourly"], peak))
+                card.chart.pack(side="bottom", fill="x")
+            else:
+                card.chart.update_data(None)
+                card.chart.pack_forget()
 
 
 class Household:

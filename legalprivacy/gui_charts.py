@@ -1,4 +1,4 @@
-"""The Proof tab's three activity graphs, drawn on tk.Canvas from the data `Controller.activity_state()` returns."""
+"""Activity charts for the Proof and Dashboard tabs, drawn on tk.Canvas."""
 from __future__ import annotations
 
 import tkinter as tk
@@ -74,6 +74,22 @@ class Chart(tk.Canvas):
 
     def _plot(self, data) -> None:               # pragma: no cover - overridden
         raise NotImplementedError
+
+
+class MemberChart(Chart):
+    """All people use the same scale, even when one has much less traffic."""
+
+    def _plot(self, data) -> None:
+        hours, peak = data
+        self.y_axis(peak)
+        self.hour_axis()
+        left, top, right, base = self.box()
+        width = (right - left) / 24
+        for h, n in enumerate(hours):
+            if n:
+                x = left + h * width
+                self.create_rectangle(x + 1, scale(n, 0, peak, base, top), x + width, base,
+                                      fill=self.pal["accent"], outline="")
 
 
 class IntendedChart(Chart):

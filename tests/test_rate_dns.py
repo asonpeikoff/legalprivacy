@@ -329,7 +329,7 @@ def test_a_visit_to_a_persona_site_starts_with_a_search_that_leads_there():
     lane = next(ln for ln in r.lanes if "search" in ln.engines and "crawl" in ln.engines)
     for b in lane.budgets.values():
         b.per_day, b.spent = 1000, 0
-    visit = Target(url="https://www.geeksforgeeks.org/", note="popular site")
+    visit = Target(url="https://www.geeksforgeeks.org/", note="popular site", theme="Data science")
     led = None
     for _ in range(40):
         led = r._search_led(lane, visit)
@@ -343,6 +343,7 @@ def test_a_visit_to_a_persona_site_starts_with_a_search_that_leads_there():
     assert lane.follow_next is not None and "geeksforgeeks" in lane.follow_next.url and lane.follow_next.role == "result"
     forced = r._follow_due([])
     assert forced and forced[1] == "search" and forced[2].referer == led.url and lane.follow_next is None
+    assert forced[2].theme == led.theme == visit.theme
     assert query_for_site(random.Random(1), "en.wikipedia.org/wiki/Aristotle") in (
         "Aristotle wikipedia", "Aristotle", "what is Aristotle", "Aristotle history")
     assert query_for_site(random.Random(1), "no-such-site.example") is None

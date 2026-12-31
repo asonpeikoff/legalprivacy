@@ -426,6 +426,15 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
 #memberFields :is(select,input:not([type=checkbox])){width:44%;min-width:7em}
 #memberError{color:var(--bad);overflow-wrap:anywhere}
 #memberList,#memberSummary,#memberNote{overflow-wrap:anywhere}
+#memberSummary summary{cursor:pointer}
+#memberActivity{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:16px}
+#memberActivity article{display:flex;flex-direction:column;min-width:0;border-top:2px solid var(--acc);padding-top:8px}
+#memberActivity dl{flex:1;margin:10px 0;font-variant-numeric:tabular-nums}
+#memberActivity dt{margin-top:7px;color:var(--mute);font-size:12px}
+#memberActivity dd{margin:0}
+#memberActivity dd span{display:inline-block;max-width:100%}
+.memberHours{display:flex;align-items:end;gap:2px;height:40px;border-bottom:1px solid var(--line);margin:6px 0}
+.memberHours span{flex:1;background:var(--acc);border-radius:2px 2px 0 0}
 </style>
 </head>
 <body class="loading">
@@ -487,7 +496,13 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="card" title="How long ago the most recent request worked."><h3>Last hit</h3><div class="big" id="kLast">—</div><div class="small mute" id="kLastSub"></div></div>
     <div class="card" title="About how much internet data noise has used today."><h3>Data today</h3><div class="big" id="kData">—</div><div class="small mute" id="kDataSub">approximate</div></div>
   </div>
-  <div class="card" id="memberSummary" hidden></div>
+  <details class="card" id="memberSummary" hidden>
+    <summary><b>Activity by person</b> · Today &nbsp; <span id="memberTotals" class="small mute"></span></summary>
+    <p class="small mute">Each person's successful requests, by local time on the computer running legalPrivacy.
+      A theme setting affects new choices, not the final share of pages. DNS includes extra names that answered
+      in a burst, not the shared Spray and Pray stream.</p>
+    <div id="memberActivity"></div>
+  </details>
   <div class="card" id="quick">
     <h3>Quick controls</h3>
     <div class="row">
@@ -946,6 +961,8 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <p>In Settings, under Household, edit the first person or import their config.yaml. Import person adds another.
     Review the settings before saving. People share custom themes, Tor and the first person’s data cap, but not
     hours, activity, searches or browser sessions. Pause and Stop affect everyone. Use nicknames in Requests.</p>
+    <p>On the Dashboard, open <b>Activity by person</b> to compare today's page loads, web identities,
+    searches, themes, data, DNS and hits by hour. These counts stay in memory until midnight or you quit.</p>
   </details>
   <details class="card hp"><summary>Custom search engines</summary>
     <p>Stop the app. In <code>config.yaml</code>, add a name and HTTPS address under <code>profile.extras.custom_search_engines</code>, for example <code>Example: 'https://search.example.org/?q={query}'</code>. Use only public search pages without access keys. Restart the app and set a share in <b>Settings</b>, <b>Search engines</b>.</p>
@@ -2200,6 +2217,58 @@ $('#uDetect').onclick=async()=>{$('#uNote').textContent='Starting your browser b
 // settings
 // A draft never changes the household until Save. All imported labels and values are text, not markup.
 const memberDialog=$('#memberDialog'), memberFile=$('#memberFile');
+// Keep the disclosure open as the dashboard refreshes. User-supplied names only go into text nodes.
+function memberActivityCard(p,peak){
+  const d=p.today, box=document.createElement('article'), head=document.createElement('b');
+  head.textContent=p.name+' · '+p.state;
+  box.append(head);
+  if(!d)return box;
+  const list=document.createElement('dl');
+  function row(label,value){
+    const term=document.createElement('dt'), detail=document.createElement('dd');
+    term.textContent=label;
+    if(Array.isArray(value)){
+      value.forEach((entry,i)=>{
+        const item=document.createElement('span');
+        item.textContent=entry;
+        if(i)detail.append(' · ');
+        detail.append(item);
+      });
+    }else detail.textContent=value;
+    list.append(term,detail);
+  }
+  function mix(entries){
+    const total=entries.reduce((sum,[,n])=>sum+n,0);
+    if(!total)return 'None yet';
+    return entries.map(([k,n])=>k+' '+n+' ('+Math.round(1000*n/total)/10+'%)');
+  }
+  const themes=Object.entries(d.themes);
+  const untagged=d.pages.Browser+d.pages.Plain-themes.reduce((sum,[,n])=>sum+n,0);
+  if(untagged)themes.push(['No theme:',untagged]);
+  row('Data and DNS','About '+fmtB(p.bytes)+' · DNS answers: '+d.dns);
+  row('Pages loaded',mix(Object.entries(d.pages)));
+  row('Web identities',mix(Object.entries(d.devices)));
+  row('Search engines',mix(Object.entries(d.searches)));
+  row('Active themes · '+Math.round(100*d.theme_share)+'% setting',p.active.join(', ')||'Off');
+  row('Web pages by theme',mix(themes));
+  const hours=d.hourly.map((n,h)=>n?h12(h)+': '+n:'').filter(Boolean);
+  row('Hits by hour',hours.length?hours:'None yet');
+  const bars=document.createElement('div');
+  bars.className='memberHours';bars.setAttribute('aria-hidden','true');
+  d.hourly.forEach((n,h)=>{
+    const bar=document.createElement('span');
+    bar.title=h12(h)+': '+n;bar.style.height=100*n/peak+'%';
+    bars.append(bar);
+  });
+  box.append(list,bars);
+  const axis=document.createElement('div');axis.className='row small mute';
+  [0,6,12,18,24].forEach(h=>{
+    const tick=document.createElement('span');tick.textContent=h12(h);axis.append(tick);
+  });
+  axis.style.justifyContent='space-between';
+  box.append(axis);
+  return box;
+}
 let householdSignature='';
 function renderHousehold(s){
   const people=s.household||[], rows=$('#memberList'), summary=$('#memberSummary');
@@ -2208,7 +2277,9 @@ function renderHousehold(s){
   householdSignature=sig;
   rows.replaceChildren();
   summary.hidden=!people.length;
-  summary.textContent=people.map(p=>p.name+' · '+p.state+' · '+p.hits+' hits').join('   /   ');
+  $('#memberTotals').textContent=people.map(p=>p.name+' · '+p.state+' · '+p.hits+' hits').join('   /   ');
+  const peak=Math.max(1,...people.flatMap(p=>p.today?.hourly||[]));
+  $('#memberActivity').replaceChildren(...people.map(p=>memberActivityCard(p,peak)));
   const list=people.length?people:[{id:'',name:s.profile.name}];
   for(const p of list){
     const line=document.createElement('div'), label=document.createElement('span');

@@ -74,16 +74,15 @@ class DomainPool:
         self._recent: deque[str] = deque(maxlen=60)
         self._seen_good: deque[str] = deque(maxlen=300)    # sites reached by clicking search results
 
-    def _themed(self, with_path: bool = False) -> str | None:
+    def _themed(self, with_path: bool = False) -> tuple[str | None, str | None]:
         """A site from the persona or interests. Some are a section of a site ("reddit.com/r/datascience/");
         with_path=False gives just the site's name (for DNS lookups)."""
         if self.interests is not None and self.rng.random() < self.interest_share:
-            s = self.interests.site()
+            s, theme = self.interests.site_with_theme()
             host = s.split("/", 1)[0]
-            if not safe_domain(host):
-                return None
-            return s if with_path else host
-        return None
+            if safe_domain(host):
+                return (s if with_path else host), theme
+        return None, None
 
     def remember(self, host: str) -> None:
         """Record a site the user persona actually reached organically (used as a later start point)."""
@@ -124,10 +123,14 @@ class DomainPool:
     def pick(self, browsable: bool = False) -> str:
         """Zipf-weighted draw: popular sites dominate, like real browsing, but the tail still appears.
         browsable=True restricts to things people open in a browser (DNS lookups use everything)."""
-        mine = self._themed() or self._mine()
+        return self._pick(browsable)[0]
+
+    def _pick(self, browsable: bool) -> tuple[str, str | None]:
+        themed, theme = self._themed()
+        mine = themed or self._mine()
         if mine:
             self._recent.append(mine)
-            return mine
+            return mine, theme
         ranked = self._ranked()
         if browsable:
             ranked = [x for x in ranked[:1500] if looks_browsable(x)] or FALLBACK_DOMAINS
@@ -138,7 +141,7 @@ class DomainPool:
             if d not in self._recent:
                 break
         self._recent.append(d)
-        return d
+        return d, None
 
     def hostname(self) -> str:
         d = self.pick()
@@ -146,13 +149,17 @@ class DomainPool:
 
     def visit_host(self) -> str:
         """A site to open: My List first (if set), else one reached earlier via search, else a popular site."""
-        themed = self._themed(with_path=True)
+        return self.visit_with_theme()[0]
+
+    def visit_with_theme(self) -> tuple[str, str | None]:
+        themed, theme = self._themed(with_path=True)
         if themed and ("/" in themed or themed.startswith("www.")):
-            return themed                                   # exactly as listed
-        mine = themed or self._mine()
-        if mine:
-            return f"www.{mine}" if mine.count(".") == 1 and self.rng.random() < 0.6 else mine
-        if self._seen_good and self.rng.random() < 0.5:
-            return self.rng.choice(list(self._seen_good))
-        d = self.pick(browsable=True)
-        return f"www.{d}" if d.count(".") == 1 and self.rng.random() < 0.6 else d
+            return themed, theme                            # exactly as listed
+        site = themed or self._mine()
+        if not site:
+            if self._seen_good and self.rng.random() < 0.5:
+                return self.rng.choice(list(self._seen_good)), None
+            site, theme = self._pick(browsable=True)
+        if site.count(".") == 1 and self.rng.random() < 0.6:
+            site = f"www.{site}"
+        return site, theme
