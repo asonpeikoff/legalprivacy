@@ -59,6 +59,9 @@ DATASETS = [  # (dataset, config, split, field, conservative max row index)
 # A shipped snapshot (data/feeds/snapshot.json.gz) means users never need to fetch these.
 # If they opt in to auto-refresh, sources are re-fetched only this rarely.
 TTL = {k: 90 * 86400 for k in ("trends", "wiki", "news", "dataset", "tranco", "deny", "opennic", "crux", "spray")}
+# Where each list comes from, for the button that refreshes just that one (nobody should contact a site without knowing which).
+SITES = {"trends": "Google", "wiki": "Wikipedia", "news": "the BBC", "dataset": "Hugging Face", "tranco": "tranco-list.eu",
+         "deny": "GitHub", "opennic": "OpenNIC", "crux": "GitHub", "spray": "GitHub", "malware": "GitLab"}
 TTL["malware"] = 7 * 86400          # malware hosts change quickly: a week-old copy is the oldest worth keeping
 _SKIP_WIKI = re.compile(r"^(Main_Page|Special:|Wikipedia:|Portal:|File:|Help:|Category:|Template:|Talk:|User:|-$)")
 
@@ -135,7 +138,8 @@ class FeedStore:
         return self._deny_set
 
     def malware_hosts(self) -> set[str]:
-        """Hosts spreading malware right now (URLhaus), for the noise browser to refuse. Empty until fetched."""
+        """Hosts spreading malware right now (URLhaus), for the noise browser to refuse. Until you refresh, the copy
+        shipped with the app, which covers the hosts that were spreading malware when that version was made."""
         ent = self._entry("malware")
         key = (id(ent), ent.get("ts"))
         if getattr(self, "_mal_key", None) != key:
@@ -275,17 +279,18 @@ class FeedStore:
         raw = _gz.decompress(_get(CRUX_URL, timeout=120).content).decode("utf-8", "replace")
         return parse_crux(raw, self.denylist())
 
-    def _fetch_spray(self, tail_keep: int = 90_000, common_top: int = 30_000) -> list[str]:
+    def _fetch_spray(self, tail_keep: int = 90_000, common_top: int = 30_000, million_list: bool = True) -> list[str]:
         """Domains for Spray and Pray: 'c|name' (common: OpenDNS top 10,000 and the first 30,000 of a top-million list) and
         't|name' (a long tail: OpenDNS random 10,000 and a random sample of the rest of the million). Same safety filter as
-        every other list."""
+        every other list. The copy shipped with the app has only the OpenDNS lists, which are in the public domain (the
+        top-million list states no licence): million_list=False."""
         import random as _r
         deny = self.denylist()
 
         def lines(key: str, timeout: int = 120) -> list[str]:
             return [ln.strip().lower() for ln in _get(SPRAY_URLS[key], timeout=timeout).text.splitlines() if ln.strip()]
         common = [d for d in lines("opendns_top") if safe_domain(d, deny)]
-        million = lines("top_million")
+        million = lines("top_million") if million_list else []
         common += [d for d in million[:common_top] if safe_domain(d, deny)]
         tail = [d for d in lines("opendns_random") if safe_domain(d, deny)]
         rest = million[common_top:]

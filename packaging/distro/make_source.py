@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # yoyo.org: none stated) or from no source any more. Mostly ad servers; every adult, gambling and fake-news source is free.
 NOT_FREE = Path(__file__).with_name("deny-not-free.txt.gz")
 KEEP = {"deny": "MIT, CC-BY and CC-BY-SA-4.0 sources of StevenBlack/hosts", "crux": "CC-BY-4.0 (Chrome UX Report)", "wiki": "CC0-1.0 (Wikimedia pageviews)",
-        "opennic": "facts (server addresses)"}
+        "opennic": "facts (server addresses)", "malware": "CC0-1.0 (abuse.ch URLhaus) and MIT (malware-filter)",
+        "spray": "public domain (OpenDNS public-domain-lists)"}
 DROP = re.compile(r"^(android/|browser-extension/|docs/screenshots/|legalprivacy/web/logos/|packaging/|\.github/|data/themes/"
                   r"|data/wordlists/words\.txt$|AGENTS\.md$|CLAUDE\.md$|Dockerfile$|docker-compose\.yml$|\.dockerignore$"
                   r"|legalprivacy\.spec$|legalprivacy_entry\.py$|Start-legalPrivacy\.bat$|start-legalprivacy\.)")

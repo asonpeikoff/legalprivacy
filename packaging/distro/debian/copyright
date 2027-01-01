@@ -22,6 +22,8 @@ Copyright: Google LLC (key "crux", from the Chrome UX Report)
            Tiuxo, brijrajparmar27 (key "deny", CC-BY-4.0)
            KADhosts, FiltersHeroes (key "deny", CC-BY-SA-4.0)
            Wikimedia Foundation (key "wiki", CC0-1.0)
+           abuse.ch URLhaus (key "malware", CC0-1.0), malware-filter (Expat)
+           none (key "spray", OpenDNS public-domain-lists, public domain)
 License: Expat and CC-BY-3.0 and CC-BY-4.0 and CC-BY-SA-4.0 and CC0-1.0
 Comment: Lists of host names and article titles. Key "opennic" holds the
  addresses of public DNS servers.

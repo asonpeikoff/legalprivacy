@@ -1,7 +1,7 @@
 # Bundled source snapshot
 
 `snapshot.json.gz` is fetched **once by the maintainer** with
-`python3 tools/build_feed_snapshot.py`, so users never have to contact these
+`python3 tools/build_feed_snapshot.py` (or only some: `… malware spray`), so users never have to contact these
 sites themselves. Refresh it every few months and commit it.
 
 | Key | Source | Notes |
@@ -12,6 +12,8 @@ sites themselves. Refresh it every few months and commit it.
 | `dataset` | MS MARCO v2.1 queries (Microsoft) and GooAQ questions (AI2), via the Hugging Face datasets-server | random sample of real search queries, safety-filtered |
 | `tranco` | Tranco top-sites list | top 4,000 after safety/infrastructure filtering |
 | `deny` | StevenBlack hosts, `fakenews-gambling-porn` variant | used only as a filter |
+| `malware` | abuse.ch URLhaus (CC0), from the malware-filter project's copy (MIT) | hosts the noise browser refuses; changes daily, so refresh it for every release |
+| `spray` | OpenDNS top and random 10,000 domains (public domain) | for Spray and Pray; a refresh in the app adds a top-million list, which states no licence and so is not shipped |
 
 Each source has its own terms; check them before reusing this data elsewhere.
 MS MARCO, for example, is published by Microsoft for non-commercial research use.

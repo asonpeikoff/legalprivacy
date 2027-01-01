@@ -5,6 +5,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ.setdefault("LEGALPRIVACY_HOME", tempfile.mkdtemp(prefix="legalprivacy-test-"))
 
@@ -123,6 +125,31 @@ def test_shipped_snapshot_works_offline_without_fetching():
     assert all(s["origin"] == "shipped snapshot" for s in st.status())
 
 
+def test_every_source_ships_with_the_app_so_health_never_shows_an_empty_one():
+    st = FeedStore(None, path=Path(tempfile.mkdtemp()) / "f.json")          # the real list of sources, nothing fetched
+    empty = [s["name"] for s in st.status() if not s["count"]]
+    assert empty == []
+    assert len(st.malware_hosts()) > 100                                     # so the noise browser really refuses some
+    assert {i[:2] for i in st.items("spray")} == {"c|", "t|"}
+
+
+def test_health_offers_to_download_a_missing_list_and_the_button_works(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
+    from legalprivacy.config import ConfigError
+    from legalprivacy.controller import Controller
+    c = Controller(config_path=str(tmp_path / "c.yaml"))
+    c.feeds = FeedStore(None, path=tmp_path / "f.json", bundled=False,
+                        fetchers={"malware": lambda: ["bad.example"], "spray": lambda: []})
+    row = {r["name"]: r for r in c.doctor()}["Source: malware"]
+    assert row["status"] == "warn" and row["fix"] == {"label": "Download it now from GitLab", "refresh": "malware"}
+    assert c.refresh_feed("malware")["count"] == 1 and c.feeds.malware_hosts() == {"bad.example"}
+    after = {r["name"]: r for r in c.doctor()}["Source: malware"]
+    assert after["status"] == "ok" and "fix" not in after
+    for name, why in (("spray", "could not be downloaded"), ("nope", "no source")):
+        with pytest.raises(ConfigError, match=why):
+            c.refresh_feed(name)
+
+
 def test_the_header_logo_is_the_red_white_and_blue_one_and_the_egg_is_a_triple_click():
     import re
     from pathlib import Path
@@ -153,7 +180,6 @@ def test_nudges_keep_the_mix_at_100_and_never_go_negative():
 
 
 def test_nudge_mix_saves_and_refuses_onion_without_tor(tmp_path, monkeypatch):
-    import pytest
     from legalprivacy.config import ConfigError
     from legalprivacy.controller import Controller
     monkeypatch.setenv("HOME", str(tmp_path))

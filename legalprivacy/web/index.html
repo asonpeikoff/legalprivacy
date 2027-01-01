@@ -2798,7 +2798,7 @@ function renderRealism(){
   const b=S.browser;
   $('#sVpnBrowser').hidden=!b.vpn;$('#sEngine option[value=plugin]').disabled=!!b.vpn;
   $('#sBrowserInfo').innerHTML=b.active?`<span class="ok">✓ ${b.summary?'in use: '+esc(b.summary):'available'}</span>`:b.setting==='off'?'<span class="mute">off</span>':`<span class="warnc">⚠ ${esc(b.detail)}</span>`;
-  const label={deny:'Safety blocklist',trends:'Google Trends',wiki:'Wikipedia most-read',news:'BBC headlines',dataset:'Real past searches',tranco:'Popular sites (Tranco)',opennic:'OpenNIC resolvers',crux:'Popular sites (Chrome / CrUX)',malware:'Malware hosts (URLhaus)'};
+  const label={deny:'Safety blocklist',trends:'Google Trends',wiki:'Wikipedia most-read',news:'BBC headlines',dataset:'Real past searches',tranco:'Popular sites (Tranco)',opennic:'OpenNIC resolvers',crux:'Popular sites (Chrome / CrUX)',malware:'Malware hosts (URLhaus)',spray:'Domains for Spray and Pray'};
   $('#fBody').innerHTML=S.feeds.map(f=>`<tr><td>${esc(label[f.name]||f.name)}</td><td>${f.count.toLocaleString()}</td><td class="small">${esc(f.origin||'')}</td><td>${f.updated?fmtDur(Date.now()/1000-f.updated)+' ago':'—'}</td><td class="${f.error?'warnc':f.count&&!f.stale?'ok':'mute'}">${esc(f.error?'unavailable — '+f.error.slice(0,60):f.count?(f.stale?'old — consider refreshing':'ok'):'missing')}</td></tr>`).join('');
   $('#fNote').textContent=S.feeds_refreshing?'refreshing…':'';
   if(document.activeElement!==$('#fAuto'))$('#fAuto').checked=!!S.app.auto_refresh_sources;
@@ -2813,7 +2813,9 @@ $('#upgKeep').onclick=()=>upgAnswer(true);$('#upgReset').onclick=()=>upgAnswer(f
 $('#dnsWarnOff').onclick=async()=>{try{await api('/api/config',{transports:{tor:{dns_port:0,dns_lan:false}}});toast('Tor DNS is off. Restart Tor to apply.');await poll()}catch(e){toast(e.message,1)}};
 $('#recGo').onclick=async()=>{try{await api('/api/config',{transports:{tor:{bridge_mode:'obfs4'}}});toast('Bridges on (obfs4). Restart Tor to apply.');await poll()}catch(e){toast(e.message,1)}};
 $('#hBody').onclick=async e=>{const b=e.target.closest('button[data-fix]');if(!b)return;const f=(window._hFix||[])[+b.dataset.fix];if(!f)return;
-  b.disabled=true;try{await api('/api/config',f.config);toast(f.label+': done'+(S&&S.running?'. Restart the noise or Tor to apply.':''));await poll();$('#hRun').onclick()}catch(err){toast(err.message,1);b.disabled=false}};
+  b.disabled=true;
+  if(f.refresh){try{const r=await api('/api/feeds/refresh',{only:f.refresh});toast(r.count.toLocaleString()+' items downloaded'+(S&&S.running?'. The running noise uses them from its next start.':'.'));await poll();$('#hRun').onclick()}catch(err){toast(err.message,1);b.disabled=false}return}
+  try{await api('/api/config',f.config);toast(f.label+': done'+(S&&S.running?'. Restart the noise or Tor to apply.':''));await poll();$('#hRun').onclick()}catch(err){toast(err.message,1);b.disabled=false}};
 // wizard
 let wizShown=false,wStep=1;
 let wizRerun=false;

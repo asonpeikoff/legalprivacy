@@ -4,6 +4,11 @@
 
 - **The Nudge the mix buttons line up.** The phone row has no measured share, so its minus button sat further right than the
   others. Every row now has the same columns, on the web page and in the desktop app.
+- **The Health check no longer shows "0 items" for the malware and Spray and Pray lists.** Both were missing from the lists
+  shipped with the app, and were only filled if you refreshed the sources yourself. So the noise browser was not
+  refusing any malware hosts either. Both now ship with the app. The malware list changes daily, so Health shows it as
+  stale after a week. Any source that is empty, stale or failed now has a button in Health that downloads only that list
+  and says which site it comes from.
 
 ## v2.31.1
 

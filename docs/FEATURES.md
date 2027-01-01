@@ -436,6 +436,8 @@ entries from the copy. Select the themes you want before you turn rotation back 
 
 ## 6. DNS
 
+- **Source lists ship with the app**, all ten of them, so nothing has to be downloaded. Health shows the size and age of
+  each. One that is empty, stale or failed gets a button that downloads only that list (`controller.refresh_feed`).
 - **Spray and Pray** is off by default. It adds DNS lookups without loading pages. The household
   shares one stream, even when active hours overlap. It waits if nobody is within their active hours,
   everyone is paused or at their data cap, or the noise has stopped. It does not make up missed lookups.
