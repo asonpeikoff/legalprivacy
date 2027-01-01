@@ -376,6 +376,8 @@ class UIServer:
                         return self._json(ctl.test_once(str(body.get("lane", "clearnet"))))
                     elif path == "/api/dns/check":
                         ctl.check_dns()
+                    elif path == "/api/screen":
+                        return self._json(ctl.learn_screen(body))
                     elif path == "/api/feeds/refresh":
                         if body.get("only"):
                             return self._json(ctl.refresh_feed(str(body["only"])))

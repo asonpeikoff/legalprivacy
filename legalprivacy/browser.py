@@ -141,7 +141,8 @@ def browser_summary(now: dict) -> str:
     if not eng:
         return "no real browser (pages are fetched without one)"
     names = eng[0] if len(eng) == 1 else ", ".join(eng[:-1]) + " and " + eng[-1]
-    where = "in a hidden window (headless: nothing shows on screen)" if now.get("hidden") else "in a window you can see"
+    where = ("in a hidden window (headless: nothing shows on screen)" if now.get("hidden")
+             else "in a real window kept off the screen" if now.get("offscreen") else "in a window you can see")
     note = f". Note: {now['note']}" if now.get("note") else ""
     return f"{names}, {where}{note}"
 

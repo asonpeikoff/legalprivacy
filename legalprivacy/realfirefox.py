@@ -220,6 +220,11 @@ def copy_profile(src: Path, dst: Path) -> list[str]:
     return done
 
 
+LOOK_PREFS = {"accent": "ui.accentcolor", "accent_text": "ui.accentcolortext", "font": "ui.font.menu", "font_size": "ui.font.menu.size"}
+READABLE = 200               # characters on a page that is still loading, for it to count as a page you can read
+MAX_DEATHS = 3               # after closing by itself this often without a page in between, Firefox is given up on
+
+
 class SeleniumActuator:
     """Adapts a Selenium Firefox to HumanDriver's Actuator protocol (a desktop browser)."""
     mobile = False
@@ -282,7 +287,8 @@ class RealFirefoxTransport:
     def __init__(self, firefox: str, profile: Path, proxy: str | None = None, headless: bool = True,
                  stop_event: threading.Event | None = None, scale: Callable[[], float] = lambda: 1.0,
                  on_event: Callable[[str, str], None] | None = None, rng: random.Random | None = None,
-                 cookie_hours: float = 1.0, driver_factory=None, alt_factory=None):
+                 cookie_hours: float = 1.0, driver_factory=None, alt_factory=None, deny_hosts=None,
+                 screen: Callable[[], dict] | None = None, offscreen: bool = False):
         self.firefox, self.profile_src, self.proxy, self.headless = firefox, Path(profile), proxy, headless
         self.stop_event, self.scale, self.cookie_hours = stop_event, scale, max(0.0, float(cookie_hours or 0))
         self.on_event = on_event or (lambda level, msg: None)
@@ -299,6 +305,11 @@ class RealFirefoxTransport:
         self._alt_factory, self._alt = alt_factory, None       # the app's own browser, if yours can't be started
         self._other = None       # the app's own browsers for identities that are not "you" (another UA, a phone)
         self.start_error = ""    # why your Firefox could not be started, if it couldn't
+        self.deny_hosts = deny_hosts                            # hosts spreading malware: refused in every page and frame
+        self.screen = screen                                    # your screen, for a hidden window (see screeninfo.py)
+        self.offscreen = offscreen and not headless             # a real window, moved to where no screen is
+        self.window_note = ""    # why it is hidden although a window was asked for
+        self._deaths = 0         # how often it closed by itself without a page in between
 
     # ── lifecycle ──────────────────────────────────────────────────────────
     def _ensure(self) -> None:
@@ -310,35 +321,22 @@ class RealFirefoxTransport:
         if self._factory is not None:
             self._driver = self._factory(self._copy)
         else:
-            from selenium import webdriver
-            from selenium.webdriver.firefox.options import Options
-            opts = Options()
-            opts.binary_location = self.firefox
-            opts.add_argument("--no-remote")          # no desktop-bus "remote" listener (it complains when stopped)
-            opts.set_capability("webSocketUrl", True)             # needed to hide that it is driven (_hide_driving)
-            opts.set_preference("dom.disable_open_during_load", True)      # pop-ups blocked, as in your own Firefox
-            if self.silent:
-                opts.set_preference("media.volume_scale", "0.0")
-            if self.headless:
-                opts.add_argument("-headless")
-            opts.profile = webdriver.FirefoxProfile(str(self._copy))
-            for k, v in proxy_prefs(self.proxy).items():
-                opts.set_preference(k, v)
-            self._driver = webdriver.Firefox(options=opts)
             try:
-                self._hide_driving(self._driver)
+                self._driver = self._launch(self.headless)
             except Exception as exc:
-                d, self._driver = self._driver, None
-                try:
-                    d.quit()
-                except Exception:
-                    pass
-                raise RuntimeError("it can't be kept from telling sites it is automated: "
-                                   + (str(exc).splitlines() or [repr(exc)])[0][:90]) from exc
-        try:                                          # never maximised and never your real screen size
+                if self.headless:
+                    raise
+                self._go_hidden(f"no screen to show it on ({(str(exc).splitlines() or [repr(exc)])[0][:90]})")
+                self._driver = self._launch(True)
+            if self.offscreen and not self._move_away(self._driver):
+                self._go_hidden("a window can't be kept off the screen here")
+                self._quit(self._driver)
+                self._driver = self._launch(True)
+        try:                                          # never maximised
             from . import fingerprint
-            w, h = fingerprint.window_size(fingerprint.seed_state()["seed"])
-            self._driver.set_window_size(w, h)
+            sc = self.screen() if self.screen else None
+            css = (int(sc["size"][0] / sc["scale"]), int(sc["size"][1] / sc["scale"])) if sc else None
+            self._driver.set_window_size(*fingerprint.window_size(fingerprint.seed_state()["seed"], css))
         except Exception:
             pass
         try:
@@ -348,7 +346,132 @@ class RealFirefoxTransport:
         self.on_event("info", f"Your Firefox started on a private copy of your profile ({', '.join(done) or 'no settings found'}). "
                               f"Logins, cookies and history were not copied.")
 
-    # Firefox tells every page navigator.webdriver = true while a program drives it, and no longer has a setting for that.
+    def _go_hidden(self, why: str) -> None:
+        self.headless, self.offscreen, self.window_note = True, False, why
+        self.on_event("warn", f"Your Firefox runs hidden instead of in a window: {why}.")
+
+    def _options(self, headless: bool):
+        from selenium import webdriver
+        from selenium.webdriver.firefox.options import Options
+        opts = Options()
+        opts.binary_location = self.firefox
+        # A page is there once it can be read. Waiting for everything on it meant that one advert that never finished
+        # turned a page anyone could read into a failed visit.
+        opts.page_load_strategy = "eager"
+        opts.add_argument("--no-remote")          # no desktop-bus "remote" listener (it complains when stopped)
+        opts.set_capability("webSocketUrl", True)             # needed by the second way to hide that it is driven
+        opts.set_preference("dom.disable_open_during_load", True)      # pop-ups blocked, as in your own Firefox
+        if self.silent:
+            opts.set_preference("media.volume_scale", "0.0")
+        if headless:
+            opts.add_argument("-headless")
+            sc = self.screen() if self.screen else {}
+            if sc.get("dark") is not None:
+                opts.set_preference("ui.systemUsesDarkTheme", int(sc["dark"]))
+            if sc.get("scale", 1.0) != 1.0:
+                opts.set_preference("layout.css.devPixelsPerPx", str(float(sc["scale"])))
+            for key, pref in LOOK_PREFS.items():
+                if key in (sc.get("look") or {}):
+                    opts.set_preference(pref, sc["look"][key])
+        opts.profile = webdriver.FirefoxProfile(str(self._copy))
+        for k, v in proxy_prefs(self.proxy).items():
+            opts.set_preference(k, v)
+        return opts
+
+    def _environment(self, headless: bool) -> dict[str, str]:
+        """A hidden Firefox says its screen is 1366 x 768 unless it is told yours."""
+        env = dict(os.environ)
+        if headless and self.screen:
+            w, h = self.screen()["size"]
+            env |= {"MOZ_HEADLESS_WIDTH": str(w), "MOZ_HEADLESS_HEIGHT": str(h)}
+        return env
+
+    def _launch(self, headless: bool):
+        from selenium import webdriver
+        from selenium.webdriver.firefox.service import Service
+
+        from . import drivers
+        driver = drivers.geckodriver(self.firefox, self.proxy, self.on_event)
+
+        def start(path: str):
+            full = drivers.allows_system_access(path)
+            return full, webdriver.Firefox(options=self._options(headless), service=Service(
+                executable_path=path, service_args=["--allow-system-access"] if full else [], env=self._environment(headless)))
+        try:
+            full, d = start(driver)
+        except Exception:
+            newer = ""
+            if "selenium" in driver and headless:          # one fetched long ago may be too old for today's Firefox
+                try:
+                    newer = drivers.fetch(self.firefox, self.proxy)
+                except Exception:
+                    pass
+            if not newer or newer == driver:
+                raise
+            full, d = start(newer)
+        try:
+            if not (full and self._leave_no_trace(d)):
+                self._hide_driving(d)
+        except Exception as exc:
+            self._quit(d)
+            raise RuntimeError("it can't be kept from telling sites it is automated: "
+                               + (str(exc).splitlines() or [repr(exc)])[0][:90]) from exc
+        if self.deny_hosts and not (full and self._refuse_hosts(d)):
+            self.on_event("warn", "Your Firefox would not take the list of malware hosts, so only visits that go straight to "
+                                  "one are refused.")
+        return d
+
+    @staticmethod
+    def _quit(d) -> None:
+        try:
+            d.quit()
+        except Exception:
+            pass
+
+    def _move_away(self, d) -> bool:
+        """Put the window where no screen is. False when the system won't have it there (Wayland and macOS never do)."""
+        if sys.platform == "darwin" or os.environ.get("WAYLAND_DISPLAY"):
+            return False
+        try:
+            d.set_window_position(-20000, -20000)
+            time.sleep(0.3)                                       # a window manager may move it back
+            r = d.get_window_rect()
+            return r["x"] + r["width"] <= 0 or r["y"] + r["height"] <= 0
+        except Exception:
+            return False
+
+    # While a program drives it, Firefox tells its page processes so in four shared flags, and navigator.webdriver reads
+    # them. With the flags off, the browser answers for itself and nothing on the page was changed.
+    _NO_TRACE_JS = """for (const n of ['Marionette:Active', 'RemoteAgent:Active', 'Marionette:IsBrowserAutomationRunning',
+        'RemoteAgent:IsBrowserAutomationRunning']) Services.ppmm.sharedData.set(n, false);
+        Services.ppmm.sharedData.flush();"""
+    _REFUSE_JS = """const deny = new Set(arguments[0]);
+        window.__refuse = {observe(s) { try {
+            const c = s.QueryInterface(Ci.nsIHttpChannel);
+            for (let h = c.URI.host; ;) {
+                if (deny.has(h)) { c.cancel(Cr.NS_ERROR_ABORT); return; }
+                const i = h.indexOf('.'); if (i < 0) return; h = h.slice(i + 1); }
+        } catch (e) {} }};
+        Services.obs.addObserver(window.__refuse, 'http-on-modify-request'); return deny.size;"""
+
+    @classmethod
+    def _leave_no_trace(cls, d) -> bool:
+        try:
+            with d.context("chrome"):
+                d.execute_script(cls._NO_TRACE_JS)
+            d.get("about:blank")
+            return d.execute_script("return navigator.webdriver") is False
+        except Exception:
+            return False
+
+    def _refuse_hosts(self, d) -> bool:
+        try:
+            with d.context("chrome"):
+                return bool(d.execute_script(self._REFUSE_JS, sorted(self.deny_hosts or ())))
+        except Exception:
+            return False
+
+    # The second way, for a geckodriver older than 0.36. Firefox tells every page navigator.webdriver = true while a program drives it, and no longer has a setting for that.
     # The real getter is kept and only its answer changes, in every page and frame, before any of their scripts run.
     _NOT_DRIVEN_JS = """() => {
         const d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'webdriver');
@@ -372,26 +495,26 @@ class RealFirefoxTransport:
         if self._alt is not None:
             alt = describe_transport(self._alt)
             return {"engines": alt["engines"], "hidden": alt["hidden"],
-                    "note": f"your Firefox could not be started ({self.start_error or 'unknown reason'})"}
+                    "note": f"your Firefox could not be used ({self.start_error or 'unknown reason'})"}
         engines = ["your own Firefox"]
         if self._other is not None:
             engines += describe_transport(self._other)["engines"]
-        return {"engines": engines, "hidden": bool(self.headless), "note": ""}
+        return {"engines": engines, "hidden": bool(self.headless), "offscreen": self.offscreen, "note": self.window_note}
+
+    def _forget_browser(self) -> None:
+        d, self._driver = self._driver, None
+        if d is not None:
+            self._quit(d)
+        if self._copy is not None:
+            shutil.rmtree(self._copy, ignore_errors=True)                    # the copy never outlives the browser
+            self._copy = None
 
     def close(self) -> None:
         if self._alt is not None and hasattr(self._alt, "close"):
             self._alt.close()
         if self._other is not None and hasattr(self._other, "close"):
             self._other.close()
-        d, self._driver = self._driver, None
-        if d is not None:
-            try:
-                d.quit()
-            except Exception:
-                pass
-        if self._copy is not None:
-            shutil.rmtree(self._copy, ignore_errors=True)                    # the copy never outlives the browser
-            self._copy = None
+        self._forget_browser()
 
     # ── a hit ──────────────────────────────────────────────────────────────
     @staticmethod
@@ -427,9 +550,49 @@ class RealFirefoxTransport:
         return bool(getattr(identity, "mobile", False)) or not (
             getattr(identity, "own", False) or getattr(identity, "persona", "own") in ("own", "", None))
 
+    @staticmethod
+    def _page_now(d) -> tuple[float, int]:
+        """(when the page on screen was opened, how much text it has)."""
+        try:
+            at, text = d.execute_script("return [performance.timeOrigin, document.body ? document.body.innerText.length : 0]")
+            return float(at), int(text)
+        except Exception:
+            return 0.0, 0
+
+    def _open(self, d, url: str) -> None:
+        """Open an address. When its time is up but there is a new page with something to read on it, loading is stopped
+        there, as with the Stop button, and the visit goes on."""
+        from selenium.common.exceptions import TimeoutException
+        before = self._page_now(d)[0]
+        try:
+            d.get(url)
+        except TimeoutException:
+            at, text = self._page_now(d)
+            if at == before or text < READABLE:
+                raise
+            d.execute_script("window.stop()")
+
+    def _gone(self) -> bool:
+        """Has the browser itself crashed or been closed?"""
+        try:
+            self._driver.execute_script("return 1")
+            return False
+        except Exception:
+            return True
+
+    def _use_alt(self, reason: str) -> bool:
+        self.start_error = reason
+        if self._alt_factory is None:
+            return False
+        self._alt = self._alt_factory()
+        return self._alt is not None
+
     def hit(self, identity, target: Target) -> HitResult:
         if target.kind != "html":
             return self.fallback.hit(identity, target)
+        from .browser import host_listed
+        if host_listed(urllib.parse.urlparse(target.url).hostname or "", self.deny_hosts):
+            return HitResult(None, error="blocked: a host on the malware list")
         if self._alt is not None:
             return self._alt.hit(identity, target)
         if self._alt_factory is not None and self._not_you(identity):
@@ -443,13 +606,33 @@ class RealFirefoxTransport:
             self._ensure()
         except Exception as exc:
             reason = str(exc).splitlines()[0][:150] if str(exc) else repr(exc)
-            self.start_error = reason
+            self._forget_browser()
             if self._alt_factory is not None:                    # don't fail forever: use the app's own browser
                 self.on_event("warn", f"Your Firefox could not be started ({reason}). Using the app's own browsers instead.")
-                self._alt = self._alt_factory()
-                if self._alt is not None:
-                    return self._alt.hit(identity, target)
+            if self._use_alt(reason):
+                return self._alt.hit(identity, target)
             return HitResult(None, error=f"{self.label} unavailable: {reason}")
+        res = self._visit(target)
+        if res.ok or not self._gone():
+            self._deaths = 0 if res.ok else self._deaths
+            return res
+        # It crashed, or its window was closed. It used to stay that way, and every visit after it failed until the app
+        # was started again.
+        self._deaths += 1
+        self._forget_browser()
+        if self._deaths >= MAX_DEATHS:
+            why = f"it closed by itself {self._deaths} times in a row"
+            if self._alt_factory is not None:
+                self.on_event("warn", f"{self.label[:1].upper() + self.label[1:]} is not used any more: {why}. "
+                                      "Using the app's own browsers instead.")
+            if self._use_alt(why):
+                return self._alt.hit(identity, target)
+        elif self._deaths == 1:
+            self.on_event("info", f"{self.label[:1].upper() + self.label[1:]} had closed, so it is started again.")
+            return self.hit(identity, target)
+        return HitResult(None, error=f"{self.label} closed during the visit")
+
+    def _visit(self, target: Target) -> HitResult:
         d = self._driver
         if self.cookie_hours and time.time() - self._cookies_at > self.cookie_hours * 3600 * self.rng.uniform(.6, 1.4):
             try:
@@ -465,7 +648,7 @@ class RealFirefoxTransport:
             if target.role == "result" and target.referer and d.current_url == target.referer:
                 clicked = self._click_through(d, hd, target)
             if not clicked:
-                d.get(target.url)
+                self._open(d, target.url)
             load_ms = (time.time() - t0) * 1000.0
             status = self._status(d)
             html = d.page_source or ""
@@ -478,6 +661,10 @@ class RealFirefoxTransport:
                     pass
             stats = hd.serp() if target.role == "search" else hd.watch(target.dwell or 60.0) if target.watch \
                 else hd.browse(dwell=target.dwell)
+            try:                             # results that arrived while reading (a page is opened before all of it is there)
+                html = d.page_source or html
+            except Exception:
+                pass
             res = HitResult(status, html[:400_000])
             res.load_ms, res.final_url = load_ms, d.current_url
             res.on_page_s = float(stats.get("seconds", 0) or 0)
@@ -496,7 +683,7 @@ class RealFirefoxTransport:
             return res
         except Exception as exc:
             msg = str(exc).splitlines()[0][:200] if str(exc) else repr(exc)
-            if "timeout" in msg.lower():
+            if "timeout" in msg.lower() or "timed out" in msg.lower():
                 msg = "page took too long to load"
             return HitResult(None, error=msg)
 

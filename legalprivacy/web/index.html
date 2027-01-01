@@ -2803,6 +2803,12 @@ function renderRealism(){
   $('#fNote').textContent=S.feeds_refreshing?'refreshing…':'';
   if(document.activeElement!==$('#fAuto'))$('#fAuto').checked=!!S.app.auto_refresh_sources;
 }
+// The noise browser should say it is on the same screen as the browser it copies. Only Firefox's answer is kept, on this computer.
+function tellScreen(){if(!/Firefox\//.test(navigator.userAgent))return;
+  const e=document.createElement('span');e.style.cssText='position:absolute;visibility:hidden;font:menu;color:AccentColor';document.body.append(e);
+  const s=getComputedStyle(e),z=devicePixelRatio,font=s.fontFamily+' '+s.fontSize,accent=s.color;e.style.color='AccentColorText';const accent_text=s.color;e.remove();
+  api('/api/screen',{ua:navigator.userAgent,w:screen.width,h:screen.height,dpr:z,dark:matchMedia('(prefers-color-scheme: dark)').matches,font,accent,accent_text}).catch(()=>{})}
+setTimeout(tellScreen,4000);
 // health
 $('#hRun').onclick=async()=>{$('#hBody').innerHTML='<tr><td class="mute">Checking…</td></tr>';
   try{const r=await api('/api/doctor');const ic={ok:'✓',warn:'⚠',fail:'✗',info:'ℹ'},cl={ok:'ok',warn:'warnc',fail:'bad',info:'mute'};

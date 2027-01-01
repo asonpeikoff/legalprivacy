@@ -54,6 +54,7 @@ def wipe_old_log_files() -> None:
 
 
 APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": False, "migrated_tb_lane": False, "migrated_cookie_day": False, "observe": True, "update_check": True, "auto_update": True, "autostart": True, "open_browser": True, "port": 8765, "intensity": "normal",
+                "own_screen": None,             # your screen, as the dashboard saw it in your Firefox (screeninfo.py)
                 "auto_refresh_sources": False,   # off: use the snapshot shipped with the app (no lookups)
                 "ml_auto": False, "ml_history": [],
                 "clear_logs_on_restart": True,   # on start, clear App log and Requests entries older than…
@@ -1750,6 +1751,23 @@ class Controller:
             self.log.warn("app", "Couldn't read your browser's user agent (" + res.get("error", "?") + "). "
                                  "Noise rotates browsers until you paste it in Settings → User agent.")
 
+    def learn_screen(self, body: dict) -> dict:
+        """The dashboard, opened in your Firefox, says what screen it is on. A hidden noise browser then says the same.
+        Kept on this computer with the other settings; used from the next start of the noise browser."""
+        from .screeninfo import from_page
+        seen = from_page(body)
+        if seen and seen != self.app.get("own_screen"):
+            self.app["own_screen"] = seen
+            self.__dict__.pop("_screen", None)
+            self._save()
+        return {"ok": bool(seen)}
+
+    def your_screen(self) -> dict:
+        from . import screeninfo
+        if "_screen" not in self.__dict__:
+            self._screen = screeninfo.yours(self.app.get("own_screen"))
+        return self._screen
+
     def _own_firefox(self) -> str:
         """Your Firefox's program when the noise is set to browse with it and it can be; else ""."""
         cfg = self.profile.transports["clearnet"]
@@ -2272,8 +2290,13 @@ class Controller:
                 _ua.set_firefox_engine(None)
                 self.log.info("browser", "Browsing with your own Firefox, on a private copy of your settings, add-ons and "
                                          "bookmarks (no logins, cookies or history).")
+                try:
+                    deny = self.feeds.malware_hosts() or None
+                except Exception:
+                    deny = None
                 rf = RF.RealFirefoxTransport(
-                    firefox=why, profile=RF.default_profile(), proxy=cfg.proxy, headless=not cfg.browser_visible,
+                    firefox=why, profile=RF.default_profile(), proxy=cfg.proxy, headless=cfg.browser_window == "hidden",
+                    offscreen=cfg.browser_window == "offscreen", deny_hosts=deny, screen=self.your_screen,
                     stop_event=stop, scale=lambda: self.profile.realtime_scale, cookie_hours=cfg.cookie_hours,
                     on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg),
                     alt_factory=lambda: self._own_browsers_transport(stop))

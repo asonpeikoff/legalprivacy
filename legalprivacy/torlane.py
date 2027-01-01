@@ -167,8 +167,11 @@ class TorBrowserTransport:
         from selenium import webdriver
         from selenium.webdriver.firefox.service import Service
 
+        from . import drivers
         from .realfirefox import RealFirefoxTransport
-        d = webdriver.Firefox(options=self._options(), service=Service(env=env))
+        # An installed geckodriver is used as it is. One that has to be fetched comes from GitHub, outside Tor, once.
+        driver = drivers.geckodriver(str(browser_path()), None, self.on_event)
+        d = webdriver.Firefox(options=self._options(), service=Service(executable_path=driver, env=env))
         try:
             RealFirefoxTransport._hide_driving(d)
         except Exception as exc:                                 # then the plain lane takes over, and the log says why
