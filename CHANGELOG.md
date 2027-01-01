@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The Nudge the mix buttons line up.** The phone row has no measured share, so its minus button sat further right than the
+  others. Every row now has the same columns, on the web page and in the desktop app.
+
 ## v2.31.1
 
 - **The Debian package builds reliably.** Two of its tests could fail at random when earlier tests had used up the

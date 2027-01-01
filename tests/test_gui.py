@@ -512,6 +512,14 @@ def test_nudge_buttons_move_the_mix_and_save_it(tk_app):
     assert tab.nudge_rows["phones"][1].cget("text") == "20%"          # from the default 10%
 
 
+def test_the_nudge_buttons_line_up_when_only_some_rows_have_a_measured_share(tk_app):
+    tab = next(t for t in tk_app.tabs if type(t).__name__ == "DashboardTab")
+    mix = {"shares": {"browser": 90.0, "plain": 10.0, "onion": 0.0}, "phones": 10.0, "tor": True, "pages": 0, "why": ""}
+    for actual in (None, {"browser": 88.0, "plain": 12.0, "onion": 0.0}):             # the phone row never has one
+        tab._show_nudge({**mix, "actual": actual})
+        assert len({str(row[1].cget("width")) for row in tab.nudge_rows.values()}) == 1
+
+
 def test_relay_speed_preview_and_invalid_input_survive_a_poll(tk_app):
     tab = _tab(tk_app, "Tor")
     tab._update_relay()
