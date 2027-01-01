@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v2.31.1
+
+- **The Debian package builds reliably.** Two of its tests could fail at random when earlier tests had used up the
+  hourly search limit, and it now points to Debian's own copies of the Creative Commons licences. The app itself is
+  unchanged since v2.31.0.
+
 ## v2.31.0
 
 - **Run Tor over a VPN, with or without ordinary web requests and DNS.** The new Docker examples

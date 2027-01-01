@@ -2,7 +2,7 @@
 # older spec for the bundled program.) Source0 is made by packaging/distro/make_source.py from the release tag; the script
 # lists what it leaves out and why.
 Name:           legalprivacy
-Version:        2.31.0
+Version:        2.31.1
 Release:        1%{?dist}
 Summary:        Believable background browsing, searches and DNS lookups
 License:        GPL-3.0-only AND MIT AND CC-BY-3.0 AND CC-BY-4.0 AND CC-BY-SA-4.0 AND CC0-1.0 AND LicenseRef-Fedora-Public-Domain
@@ -77,5 +77,5 @@ PYTHONPATH=%{buildroot}%{_datadir}/legalprivacy %{python3} -B -m legalprivacy.la
 %{_datadir}/polkit-1/rules.d/49-legalprivacy.rules
 
 %changelog
-* Fri Jan 01 2027 @MAINTAINER@ - 2.31.0-1
+* Fri Jan 01 2027 @MAINTAINER@ - 2.31.1-1
 - Initial package

@@ -88,7 +88,7 @@ The older `packaging/fedora/legalprivacy.spec` is for COPR and builds the bundle
 
 ## 3. Submitting to Debian and Fedora
 
-Build: `MAINT="Name <address>" packaging/distro/build_deb.sh v2.31.0` (Debian); `make_source.py` and
+Build: `MAINT="Name <address>" packaging/distro/build_deb.sh v2.31.1` (Debian); `make_source.py` and
 `packaging/distro/fedora/legalprivacy.spec` (Fedora). The name and address are published for good.
 
 | | Debian | Fedora |
