@@ -32,7 +32,7 @@ volumes:
 ```
 
 `latest` follows the latest stable GitHub release with a published image. To stay on one release,
-replace `latest` with its full tag, for example `v2.30.0`. To update, run `docker compose pull`,
+replace `latest` with its full tag, for example `v2.31.0`. To update, run `docker compose pull`,
 then `docker compose up -d`.
 
 **Local build.** The project's `docker-compose.yml` still builds the image from the source tree.

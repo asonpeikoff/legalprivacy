@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.31.0
+
 - **Run Tor over a VPN, with or without ordinary web requests and DNS.** The new Docker examples
   use Gluetun, or you can supply another VPN with a firewall and a local health check. The Tor tab
   shows which traffic uses which network. The public relay stays off unless you set up a dedicated
@@ -11,12 +13,10 @@
   counted as unanswered, and kept it at 5% for good. Now a connection left unused too long is replaced before use
   (after a random 4 to 9 seconds, drawn for each connection), and if a reused connection turns out to be closed, the
   lookup is sent once more on a new one.
-
 - **Compare today's activity for each person in a named household.** Open Activity by person on the
   web or desktop Dashboard to see page loads, desktop and mobile use, search engines, themes, DNS
   answers, data use and hits by hour. These counts stay in memory. A former member's data still
   counts toward the household cap but no longer appears as the first person's data.
-
 - **Spray and Pray respects quiet hours and slows down when DNS replies drop.** One stream
   follows the household's active hours. It now waits longer between bursts instead of trying
   to shrink a burst that is already one lookup.
