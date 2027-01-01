@@ -22,3 +22,10 @@ def _own_search_allowance(monkeypatch):
     the searches of earlier tests now and then leave a later one with every engine resting, and it fails at random."""
     import legalprivacy.engines as e
     monkeypatch.setattr(e, "_ENGINE_HITS", {})
+
+
+@pytest.fixture(autouse=True)
+def _no_internet_archive(monkeypatch):
+    """The "getting files" activity asks archive.org for something to download. Tests never do, unless one brings its own."""
+    from legalprivacy.scheduler import Runner
+    monkeypatch.setattr(Runner, "_file_item", lambda self, lane, n: None)

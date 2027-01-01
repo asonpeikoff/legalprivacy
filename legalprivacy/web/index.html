@@ -793,6 +793,14 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <p class="mute">Always on: noise, free proxies and load tests never use an address in a US Department of Defense block, and Tor never uses a relay in one or in Virginia (best-guess geolocation by DB-IP, db-ip.com, CC BY 4.0).</p>
     <div class="small"><b>Never stops</b> <span class="mute">— while the app is open the noise always runs. If it stops, pauses itself, gets stuck, goes quiet or loses Tor, it is brought back by itself (trying again and again, waiting a little longer each time), and the page flashes red and whines until it is back. Stop and Pause last 3 seconds. Only your daily data limit (if you set one) holds it until midnight.</span></div>
     <label class="chk"><input type="checkbox" id="eFiles"><span><b>File transfers</b> <span class="mute">(on by default) — now and then the noise downloads a real public file and throws it away (mostly photos; sometimes a video, a zip, a document or a track) from the Internet Archive's free collections, or uploads a random-sized block of random bytes to a speed-test server (never anything of yours). Sizes vary a lot and each download is capped at 20 MB. Skipped in low-data mode; with Tor on, it also takes files that onion pages offer.</span></span></label>
+    <div class="small" style="margin-top:6px"><b>Everyday activities</b> <span class="mute">(on by default) — whole tasks with a beginning and an end, mixed in with the other visits. The traffic amount sets how often; your persona sets what about. No new video or download activity starts after 10 GB in a day.</span></div>
+    <div style="margin-left:26px">
+      <label class="chk"><input type="checkbox" id="eActShop"><span><b>Shopping</b> <span class="mute">— searches for something, opens a few products, compares them, leaves, and sometimes comes back to one later. Never a cart, a checkout or a sign-in.</span></span></label>
+      <label class="chk"><input type="checkbox" id="eActRead"><span><b>Reading up</b> <span class="mute">— searches, opens several results, and goes back to the best one.</span></span></label>
+      <label class="chk"><input type="checkbox" id="eActWatch"><span><b>Watching videos</b> <span class="mute">— plays videos without sound, for a moment or up to 45 minutes, while other pages are opened in the next tab. Uses by far the most data; off in low-data mode. Needs a real browser.</span></span></label>
+      <label class="chk"><input type="checkbox" id="eActFiles"><span><b>Getting files</b> <span class="mute">— reads a page of the Internet Archive, then downloads one or several files and throws them away. Needs File transfers (above).</span></span></label>
+      <label class="chk"><input type="checkbox" id="eActOnion"><span><b>On .onion sites</b> <span class="mute">— stays on one site, page after page, then downloads a few of its files if it has any.</span></span></label>
+    </div>
     <label class="chk"><input type="checkbox" id="eDuckChat"><span><b>Chat noise on duck.ai</b> <span class="mute">(on by default) — often, in a long session, the real-browser lane has a made-up chat there: one topic, one to four messages of different lengths, typed like a person, with its reply read, and several chats in a long session. The questions come from the same topics as the searches and never from you. <b>This accepts duck.ai's terms screen for you</b> (its Privacy Policy and Terms of Service), and duck.ai may limit or block automated use. Switch it off here if you do not want that.</span></span></label>
     <label class="chk"><input type="checkbox" id="eDuckImg"><span><b>Pictures in the duck.ai chats</b> <span class="mute">(on by default) — in some chats a made-up picture is attached through the page's own file button and asked about. The picture is built in memory (a gradient with shapes and grain); nothing of yours is read or sent. If the page has no file button, no picture is sent.</span></span></label>
     <label class="chk"><input type="checkbox" id="eLong"><span><b>Long sessions</b> <span class="mute">(on by default) — now and then the noise keeps going back to one page for half an hour or more, or leaves it open for a few hours as if you stepped away, then comes back to it. People do this with things they care about.</span></span></label>
@@ -1742,7 +1750,7 @@ function render(){
   if(false);
   else if(torCfg.enabled&&tor.state!=='ready'&&tor.state!=='error')note=`<div class="note tor">🧅 Tor is ${esc(tor.state)}${tor.bootstrap_pct?' ('+tor.bootstrap_pct+'%)':''}. Clearnet noise is already running; onion noise starts when Tor is ready.</div>`;
   else if(tor.state==='error'&&torCfg.enabled)note=`<div class="note bad"><b>Tor problem:</b> ${esc(tor.error)} — see the 🧅 Tor tab.</div>`;
-  if(s.running&&!note)note=s.browser.active?`<div class="note small">🖥 Browsing with ${esc(s.browser.summary||'a real browser')}: scrolling, reading and clicking like a person.</div>`:'<div class="note warn small">No real browser is running, so pages are fetched without one (still over HTTPS). Install Firefox, Chrome or Chromium for far more human-looking traffic: see Health.</div>';
+  if(s.running&&!note)note=s.browser.active?`<div class="note small">🖥 Browsing with ${esc(s.browser.summary||'a real browser')}: scrolling, reading and clicking like a person.${(s.activities||[]).length?`<br>In the middle of: ${s.activities.map(a=>esc((a.member?a.member+', ':'')+a.what)+(a.lane==='tor'?' 🧅':'')).join(' · ')}`:''}</div>`:'<div class="note warn small">No real browser is running, so pages are fetched without one (still over HTTPS). Install Firefox, Chrome or Chromium for far more human-looking traffic: see Health.</div>';
   $('#dashNote').innerHTML=note;
   {const b=$('#banner');let cls='',ic='⏹',tx='Protection is off.',sub='Nothing is being sent. Press Start to begin.';
    if(s.running&&s.paused){cls='warn';ic='⏸';tx='Paused.';sub='Nothing is being sent until you press Resume.'}
@@ -2419,6 +2427,7 @@ memberFile.onchange=()=>{
 $('#memberCancel').onclick=()=>memberDialog.close();
 memberDialog.onclose=()=>{$('#memberFields').replaceChildren();$('#memberForm').onsubmit=null};
 
+const ACTS=[['eActShop','act_shopping'],['eActRead','act_reading'],['eActWatch','act_watching'],['eActFiles','act_files'],['eActOnion','act_onion']];   // the activity switches: checkbox, setting
 function fillSettings(force){
   if(!S||(dirty.set&&!force))return;const p=S.profile;
   const torOn=!!(p.transports.tor&&p.transports.tor.enabled);
@@ -2441,7 +2450,7 @@ function fillSettings(force){
   $('#sClear').checked=p.transports.clearnet.enabled;loadUA();
   const ex=p.extras||{};const hrs=[...Array(24).keys()].map(h=>`<option value="${h}">${h12(h)}</option>`).join('');
   $('#eFrom').innerHTML=hrs;$('#eTo').innerHTML=hrs;$('#eFrom').value=ex.active_from??8;$('#eTo').value=ex.active_to??23;
-  $('#eHours').checked=!!ex.active_hours;$('#eDuckChat').checked=ex.duck_chat!==false;$('#eDuckImg').checked=ex.duck_images!==false;$('#eFiles').checked=ex.file_transfers!==false;$('#eSpray').checked=!!ex.spray;$('#eSprayLvl').value=ex.spray_level||'medium';$('#eDns').checked=ex.browser_dns!==false;$('#eDnsBurst').checked=ex.dns_bursts!==false;$('#eTypos').checked=!!ex.typos;$('#eAdult').checked=!!ex.adult;$('#eLong').checked=ex.long_sessions!==false;
+  $('#eHours').checked=!!ex.active_hours;$('#eDuckChat').checked=ex.duck_chat!==false;$('#eDuckImg').checked=ex.duck_images!==false;$('#eFiles').checked=ex.file_transfers!==false;for(const [id,k] of ACTS)$('#'+id).checked=ex[k]!==false;$('#eSpray').checked=!!ex.spray;$('#eSprayLvl').value=ex.spray_level||'medium';$('#eDns').checked=ex.browser_dns!==false;$('#eDnsBurst').checked=ex.dns_bursts!==false;$('#eTypos').checked=!!ex.typos;$('#eAdult').checked=!!ex.adult;$('#eLong').checked=ex.long_sessions!==false;
   $('#ePolite').checked=!!ex.polite;$('#eLow').checked=!!ex.low_data;$('#eCap').value=ex.daily_data_mb||0;
   renderEngines(ex.search_engines||{});
   $('#ePkg').value=ex.packages||'auto';
@@ -2496,7 +2505,7 @@ async function saveSettings(auto){
       traffic:{pattern:(document.querySelector('input[name=xpat]:checked')||{}).value||'drift',...(()=>{const m=window._trMix.values();return {browser:m.browser,plain:m.plain,onion:m.onion??window._trOnion}})(),
                mobile_share:parseInt($('#xMobile').value||0)/100,device:$('#xDevice').value},
       extras:{active_hours:$('#eHours').checked,active_from:parseInt($('#eFrom').value),active_to:parseInt($('#eTo').value),
-              browser_dns:$('#eDns').checked,duck_chat:$('#eDuckChat').checked,duck_images:$('#eDuckImg').checked,file_transfers:$('#eFiles').checked,spray:$('#eSpray').checked,spray_level:$('#eSprayLvl').value,dns_bursts:$('#eDnsBurst').checked,typos:$('#eTypos').checked,adult:$('#eAdult').checked,long_sessions:$('#eLong').checked,polite:$('#ePolite').checked,low_data:$('#eLow').checked,
+              browser_dns:$('#eDns').checked,duck_chat:$('#eDuckChat').checked,duck_images:$('#eDuckImg').checked,file_transfers:$('#eFiles').checked,...Object.fromEntries(ACTS.map(([id,k])=>[k,$('#'+id).checked])),spray:$('#eSpray').checked,spray_level:$('#eSprayLvl').value,dns_bursts:$('#eDnsBurst').checked,typos:$('#eTypos').checked,adult:$('#eAdult').checked,long_sessions:$('#eLong').checked,polite:$('#ePolite').checked,low_data:$('#eLow').checked,
               daily_data_mb:parseFloat($('#eCap').value||0),search_engines:engWeights(),
               interests:$('#iOn').checked,interest_rotate_days:parseInt($('#iDays').value||10),
               interest_share:parseInt($('#iShare').value||30)/100,

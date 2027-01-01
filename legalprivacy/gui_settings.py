@@ -381,6 +381,21 @@ class SettingsTab(Tab):
                      "a video, zip, document or track) from the Internet Archive's free collections, or uploads a random-sized "
                      "block of random bytes to a speed-test server (never anything of yours). Each download is capped at 20 MB. "
                      "Skipped in low-data mode.")
+        c.note("Everyday activities, on by default: whole tasks with a beginning and an end, mixed in with the other visits. The "
+               "traffic amount sets how often; your persona sets what about. No new video or download activity starts after 10 GB in a day.")
+        self.f_check(c, "act_shopping", "Activity: Shopping",
+                     "Searches for something, opens a few products, compares them, leaves, and sometimes comes back "
+                     "to one later. Never a cart, a checkout or a sign-in.")
+        self.f_check(c, "act_reading", "Activity: Reading up",
+                     "Searches, opens several results, and goes back to the best one.")
+        self.f_check(c, "act_watching", "Activity: Watching videos",
+                     "Plays videos without sound, for a moment or up to 45 minutes, while other pages are opened in "
+                     "the next tab. Uses by far the most data; off in low-data mode. Needs a real browser.")
+        self.f_check(c, "act_files", "Activity: Getting files",
+                     "Reads a page of the Internet Archive, then downloads one or several files and throws them "
+                     "away. Needs File transfers (above).")
+        self.f_check(c, "act_onion", "Activity: On .onion sites",
+                     "Stays on one site, page after page, then downloads a few of its files if it has any.")
         self.f_check(c, "duck_chat", "Chat noise on duck.ai",
                      "On by default. Often, in a long session, the real-browser lane has a made-up chat on duck.ai (one topic, "
                      "one to four messages of different lengths, typed like a person; several chats in a long session). The "

@@ -261,6 +261,11 @@ class OnionTargetFactory:
         return Target(url=self._pick_seed(), timeout=self.timeout, dwell=self._dwell())
 
     def next_from(self, html: str, current_url: str) -> Target | None:
+        links = self.links_from(html, current_url)
+        return Target(url=self.rng.choice(links), timeout=self.timeout, dwell=self._dwell()) if links else None
+
+    def links_from(self, html: str, current_url: str) -> list[str]:
+        """The onion pages this one links to: on the same site, or on another site of the list (`follow_offsite`)."""
         parser = _LinkExtractor()
         try:
             parser.feed(html)
@@ -277,4 +282,4 @@ class OnionTargetFactory:
             if host != base_host and not (self.follow_offsite and host in self.allowed_hosts):
                 continue
             links.append(absu)
-        return Target(url=self.rng.choice(links), timeout=self.timeout, dwell=self._dwell()) if links else None
+        return links

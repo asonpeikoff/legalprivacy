@@ -70,6 +70,8 @@ def member_profile(owner: Profile, row: dict) -> Profile:
     p.extras.custom_interests = owner.extras.custom_interests
     p.extras.browser_dns, p.extras.dns_bursts = owner.extras.browser_dns, owner.extras.dns_bursts
     p.extras.duck_chat = p.extras.duck_images = p.extras.file_transfers = False
+    for k in ("act_shopping", "act_reading", "act_watching", "act_files", "act_onion"):      # the switches are for everyone
+        setattr(p.extras, k, getattr(owner.extras, k))
     p.extras.packages = "off"
     p.relay.enabled = p.relay.autostart = p.relay.acknowledged = False
     data = portable(row)

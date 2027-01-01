@@ -213,6 +213,25 @@ visits (section 3b) are part of the same extension.
   ~15 minutes to 2 hours alongside everything else; rarely a page is left open for 0.5 to 2 hours and returned to.
   For the default persona, many are duck.ai chats. On Tor, about one onion visit in seven becomes a 20 to 30 minute
   session (searching on DuckDuckGo's onion, or reading page after page).
+- **Everyday activities** (`activities.py`, `scheduler._activity_due`; each has its own switch, all **on**): whole tasks with a
+  beginning and an end, mixed in with the other visits. About three in ten ordinary page visits are followed by the start of
+  one, and while it lasts about three in four visits belong to it, so the traffic amount sets how often. Each lane can be in
+  the middle of its own. The persona's themes decide what it shops for; subjects come from the same sources as the searches. The Dashboard says what it
+  is in the middle of.
+  - **Shopping** (`act_shopping`): often asks a search engine first, then searches one of 7 shops, opens 3 to 8 products from the
+    list, and may go back to the best one. About a third are picked up again 2 to 40 hours later (remembered in memory only, and
+    forgotten when the app closes). Never a cart, a checkout or a sign-in.
+  - **Reading up** (`act_reading`): a search, 3 to 6 results, perhaps a second search, then back to the best one.
+  - **Watching videos** (`act_watching`): YouTube or TED, without sound. Three in ten are left within 90 seconds; most others last 3
+    to 45 minutes. A long one plays on in its own tab while other pages are opened in the next, so it does not hold up the
+    mix, and stops by itself. Needs a real browser; off in low-data mode.
+  - **Getting files** (`act_files`): an Internet Archive collection, an item's page, then 1 to 5 of its files (20 MB each at most,
+    thrown away). Needs File transfers.
+  - **On .onion sites** (`act_onion`): 4 to 12 pages of one listed site, then up to 4 files that its pages offered. Over Tor it only
+    ever opens `.onion` addresses and never uploads.
+  - After 10 GB in a day no new video or download activity starts. Your own daily limit still applies to everything.
+  - In a real browser each step is a click on the link in the list, as a person gets there: some shops show an almost empty page when a
+    product's address is opened directly. A step on a site you really visit is skipped, and two failed pages in a row end it.
 - **Adult** (`extras.adult`, **off**; `adult.py`, `scheduler._adult_due`): only when ticked. The first sitting comes 0.5 to 3
   hours after the noise starts, then one every 12 to 36 hours; one that falls between 6:00 and 19:00 is usually put off. A
   sitting is 15 to 75 minutes on one of 20 sites (13 video sites, 4 live, 3 older-style link lists, galleries and stories),

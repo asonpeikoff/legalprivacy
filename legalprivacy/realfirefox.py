@@ -282,6 +282,9 @@ class RealFirefoxTransport:
     """The clearnet lane's browser: your own Firefox, started on a copy of your profile."""
     is_browser = True
     silent = False               # see BrowserTransport.silent
+    can_watch = True             # see BrowserTransport.can_watch
+    _clicked: tuple | None = None    # (the page with the link, the page it opened): Back leads there
+    _video: tuple | None = None  # the tab a video is playing in, and until when
     label = "your Firefox"
 
     def __init__(self, firefox: str, profile: Path, proxy: str | None = None, headless: bool = True,
@@ -504,7 +507,7 @@ class RealFirefoxTransport:
         return {"engines": engines, "hidden": bool(self.headless), "offscreen": self.offscreen, "note": self.window_note}
 
     def _forget_browser(self) -> None:
-        d, self._driver = self._driver, None
+        d, self._driver, self._video = self._driver, None, None
         if d is not None:
             self._quit(d)
         if self._copy is not None:
@@ -545,6 +548,53 @@ class RealFirefoxTransport:
         except Exception:
             return False
 
+    def _activity_click(self, d, hd: HumanDriver, target: Target) -> bool:
+        """A step of an activity: back to the list it was on and a click on the link, as a person gets there. Shops show a page
+        that was opened by its address alone as an empty one."""
+        from selenium.webdriver import ActionChains
+
+        from .browser import LINK_TO_JS, link_path
+        want, came_from, self._clicked = link_path(target.url), self._clicked, None
+        try:
+            if d.current_url != target.referer:
+                if came_from == (target.referer, d.current_url):
+                    d.back()
+                elif target.role == "result" and \
+                        urllib.parse.urlparse(target.referer).hostname == urllib.parse.urlparse(target.url).hostname:
+                    self._open(d, target.referer)
+                hd.pause(hd.rng.uniform(0.8, 4.0))
+            before = d.current_url
+            link = d.execute_script(f"return ({LINK_TO_JS})(arguments[0])", want) if want and before == target.referer else None
+            if link is None:
+                return False
+            d.execute_script("arguments[0].removeAttribute('target'); arguments[0].scrollIntoView({block:'center'})", link)
+            hd.pause(hd.rng.uniform(0.4, 1.4))
+            try:
+                ActionChains(d).move_to_element(link).pause(hd.rng.uniform(0.08, 0.3)).click().perform()
+            except Exception:
+                pass
+            if not self._moved(d, before, 4.0):               # a banner lay over the link: press it as the keyboard would
+                d.execute_script("arguments[0].click()", link)
+                if not self._moved(d, before, 8.0):
+                    return False
+            self._clicked = (target.referer, d.current_url)
+            return True
+        except Exception:
+            return False
+
+    @staticmethod
+    def _moved(d, before: str, within: float) -> bool:
+        """Wait for a click to open another page, and for that page to be there."""
+        end = time.time() + within
+        while time.time() < end and d.current_url == before:
+            time.sleep(0.1)
+        if d.current_url == before:
+            return False
+        end = time.time() + 10
+        while time.time() < end and d.execute_script("return document.readyState") == "loading":
+            time.sleep(0.1)
+        return True
+
     @staticmethod
     def _not_you(identity) -> bool:
         """Not your own browser. (It went by the persona's name, but your own browser's persona is "desktop-firefox" or the
@@ -573,6 +623,22 @@ class RealFirefoxTransport:
             if at == before or text < READABLE:
                 raise
             d.execute_script("window.stop()")
+
+    def _end_video(self, d, only_if_over: bool = True) -> None:
+        """Close the tab a video was playing in, once its time is up or another one is about to start."""
+        if self._video is None or (only_if_over and time.time() < self._video[1]):
+            return
+        tab, self._video = self._video[0], None
+        try:
+            here = d.current_window_handle
+            d.switch_to.window(tab)
+            d.close()
+            d.switch_to.window(here)
+        except Exception:
+            try:
+                d.switch_to.window(d.window_handles[-1])
+            except Exception:
+                pass                                     # the browser itself is gone: the visit finds out and starts it again
 
     def _gone(self) -> bool:
         """Has the browser itself crashed or been closed?"""
@@ -643,12 +709,13 @@ class RealFirefoxTransport:
             except Exception:
                 pass
             self._cookies_at = time.time()
+        self._end_video(d, only_if_over=not target.watch)
         hd = HumanDriver(self.rng, SeleniumActuator(d, self.stop_event), scale=self.scale())
         t0 = time.time()
         try:
             d.set_page_load_timeout(max(10.0, float(target.timeout)))
-            clicked = False
-            if target.role == "result" and target.referer and d.current_url == target.referer:
+            clicked = bool(target.activity and target.referer) and self._activity_click(d, hd, target)
+            if not target.activity and target.role == "result" and target.referer and d.current_url == target.referer:
                 clicked = self._click_through(d, hd, target)
             if not clicked:
                 self._open(d, target.url)
@@ -662,13 +729,18 @@ class RealFirefoxTransport:
                     d.execute_script(f"({ADULT_PAGE_JS})(arguments[0])", bool(target.watch))
                 except Exception:
                     pass
-            stats = hd.serp() if target.role == "search" else hd.watch(target.dwell or 60.0) if target.watch \
-                else hd.browse(dwell=target.dwell)
+            left, watch = 0.0, target.watch and target.role != "adult"
+            if watch:
+                from .browser import WATCH_BYTES_PER_S, video_note, watch_video
+                stats, left = watch_video(hd, lambda js: d.execute_script(f"return ({js})()"), target.dwell or 60.0)
+            else:
+                stats = hd.serp() if target.role == "search" else hd.watch(target.dwell or 60.0) if target.watch \
+                    else hd.browse(dwell=target.dwell)
             try:                             # results that arrived while reading (a page is opened before all of it is there)
                 html = d.page_source or html
             except Exception:
                 pass
-            res = HitResult(status, html[:400_000])
+            res = HitResult(status, html[:4_000_000 if target.activity else 400_000])     # (shops' lists of products are long pages)
             res.load_ms, res.final_url = load_ms, d.current_url
             res.on_page_s = float(stats.get("seconds", 0) or 0)
             res.bytes = len(html)
@@ -683,6 +755,14 @@ class RealFirefoxTransport:
                 parts.append(f"{stats['selections']} text selected")
             res.detail = ", ".join(parts)                 # the same behaviour notes the app's own browsers give
             res.login_wall = res.foreign = False
+            if watch:
+                res.detail += f", {video_note(left, stats)}"
+                if stats.get("playing"):
+                    res.bytes += int((float(stats.get("seconds", 0) or 0) + left) * WATCH_BYTES_PER_S)
+                if left:                                 # it goes on in this tab; the next pages open in a new one
+                    tab = d.current_window_handle
+                    d.switch_to.new_window("tab")
+                    self._video = (tab, time.time() + left)
             return res
         except Exception as exc:
             msg = str(exc).splitlines()[0][:200] if str(exc) else repr(exc)

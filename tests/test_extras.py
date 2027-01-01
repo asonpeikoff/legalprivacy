@@ -104,6 +104,7 @@ def test_polite_mode_avoids_the_same_site_within_a_minute():
     got = []
     r = _runner({"polite": True}, lambda lane, ident, target: (got.append(target.url), HitResult(200, ""))[1])
     r.plan_hour(12)
+    r.ACTIVITY_START = 0
     r.clock = lambda: 1000.0
     r._host_last["same.example"] = 990.0                     # visited 10 s ago
     queue = [Target(url="https://same.example/a"), Target(url="https://other.example/b")]
@@ -116,6 +117,7 @@ def test_polite_mode_avoids_the_same_site_within_a_minute():
     assert got == ["https://other.example/b"]
     r2 = _runner({"polite": False}, lambda lane, ident, target: (got.append(target.url), HitResult(200, ""))[1])
     r2.plan_hour(12)
+    r2.ACTIVITY_START = 0                                     # (shopping or reading up would come first now and then)
     r2._host_last["same.example"] = r2.clock() - 10
     r2._make_target = lambda lane, eng, ident: Target(url="https://same.example/a")
     got.clear()
@@ -353,6 +355,7 @@ def test_a_login_wall_is_not_a_failure_and_the_site_rests():
     r = _runner({}, lambda lane, ident, target: (seen.append(target.url),
                 HitResult(200, wall if "walled" in target.url else "<p>" + "ok " * 900 + "</p>"))[1])
     r.profile.extras.long_sessions = False                       # a random long session would revisit the first page
+    r.ACTIVITY_START = 0                                         # and a random activity would open pages of its own
     r.plan_hour(12)
     queue = [Target(url="https://walled.example.com/a"), Target(url="https://walled.example.com/b"),
              Target(url="https://open.example.org/c")]
