@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.33.0
+
 - **The noise now does whole tasks, over the web and over Tor.** It shops (searches, opens a few products, compares, leaves, and
   sometimes comes back hours later), reads up on something, watches videos without sound for a moment or up to 45 minutes, and gets one or several
   files. On `.onion` sites it reads page after page and then downloads. Before, it mostly went from page to page. About a third of the
