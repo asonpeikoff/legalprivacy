@@ -97,6 +97,7 @@ class Lane:
     parent: "Lane | None" = None              # a helper's main lane: its visits are counted there (see _helper_loop)
     adult: object | None = None               # an adult.Session this lane is in the middle of (only when the user ticked Adult)
     linger: dict | None = None                # a long session on one page: {mode, url, engine, until, next_at}
+    activity: object | None = None            # an activities.Activity this lane is in the middle of (shopping, reading up...)
 
     def note_result(self, ok: bool, error: str | None = None) -> None:
         now = time.time()
@@ -881,7 +882,9 @@ class Runner:
         if aged:
             lane.linger = None            # a session ends with its identity: nothing goes on for more than two hours
             lane.adult = None
-        if lane.identity is None or (lane.hits_by_identity >= limit and lane.adult is None) or aged:
+            lane.activity = None
+        busy = lane.adult is not None or lane.activity is not None      # the same person finishes what they are doing
+        if lane.identity is None or (lane.hits_by_identity >= limit and not busy) or aged:
             # A new identity after a random number of visits, usually a handful and now and then more (log-normal, median
             # about 40% of the configured number), instead of every Nth visit exactly: a fixed count is itself a pattern.
             lane.ident_limit = max(1, round(base * self.rng.lognormvariate(-0.9, 0.7)))
@@ -932,7 +935,8 @@ class Runner:
             and not self._lane_away(lane) and not self._staying_on_page(lane, eng_name)
             and not (eng_name == "search" and self._searching_elsewhere())
         ]
-        forced = self._follow_due(options) or self._adult_due() or self._linger_due(options) or self._habit_due(options)
+        forced = self._follow_due(options) or self._adult_due() or self._linger_due(options) \
+            or self._activity_due(options) or self._habit_due(options)
         if not options and forced is None:
             return False
         if forced is not None:
@@ -960,7 +964,8 @@ class Runner:
             and not self._lane_away(lane) and not self._staying_on_page(lane, eng_name)
             and not (eng_name == "search" and self._searching_elsewhere())
         ]
-        forced = self._follow_due(options, lane) or self._adult_due(lane) or self._linger_due(options, lane) or self._habit_due(options)
+        forced = self._follow_due(options, lane) or self._adult_due(lane) or self._linger_due(options, lane) \
+            or self._activity_due(options) or self._habit_due(options)
         if not options and forced is None:
             return False
         if forced is not None:
@@ -1110,6 +1115,7 @@ class Runner:
         if target is None:  # every selected search engine is resting
             return False
         hour = self._local_hour()
+        step = target if target.activity else None
         ex = getattr(self.profile, "extras", None)
         if ex is not None and getattr(ex, "geoban", True) and target.kind == "html" and target.role != "search":
             import urllib.parse as _up
@@ -1165,9 +1171,13 @@ class Runner:
                 cool_down_engine(target.url, 900, mix=self.search_mix)
                 self._emit("warn", lane.name, f"Skipped {host}: {why}. Waiting 15 minutes before trying again.")
                 lane.pending_visit = None
+                if step is not None and lane.activity is not None:
+                    lane.activity.skipped()
                 return False
         if lane.adult is not None and target.role != "adult":
             lane.adult = None                       # one of the checks above sent the visit elsewhere: the sitting is over
+        if step is not None and target is not step and lane.activity is not None:
+            lane.activity.skipped()                 # the same for a step of an activity: it goes on with the next one
         if target.role == "search" and eng_name != "search":           # a visit that starts with a search
             eng_name = "search"
         if lane.linger and lane.linger["mode"] == "work" and lane.linger["engine"] == eng_name \
@@ -1263,6 +1273,8 @@ class Runner:
                 self.turns.failed(lane.name)
             if target.role == "adult":
                 lane.adult = None                       # the site does not answer: another day
+            if target.activity and lane.activity is not None:
+                lane.activity.seen(target, result)      # it may try another page, or give up after two
             tally.failures_total += 1
             tally.last_error = result.error or f"HTTP {result.status}"
             tally.note_result(False, tally.last_error)
@@ -1377,7 +1389,7 @@ class Runner:
             self.onion_streak, self.nodesc_streak = prev.onion_streak, prev.nodesc_streak
             self._nodesc_fix_at, self._tor_fix_at = prev._nodesc_fix_at, list(prev._tor_fix_at)
             self.door_faults = list(getattr(prev, "door_faults", []))
-            for k in ("_onion_dead", "_tor_recover_at", "_tor_state", "_adult_next"):
+            for k in ("_onion_dead", "_tor_recover_at", "_tor_state", "_adult_next", "_activity_later"):
                 if k in prev.__dict__:
                     self.__dict__[k] = prev.__dict__[k]
             if prev.day != self.day:
@@ -1471,6 +1483,12 @@ class Runner:
             elif lane.adult is not None:
                 lane.adult.seen(target, result)
             return
+        if target.activity:
+            if eng_name == "onion" and result.html and target.kind == "html":
+                self._harvest_onion_files(result.html, getattr(result, "final_url", "") or target.url)
+            if lane.activity is not None:
+                lane.activity.seen(target, result)
+            return
         if eng_name == "onion":
             if result.html and target.kind == "html":
                 self._harvest_onion_files(result.html, target.url)
@@ -1540,18 +1558,29 @@ class Runner:
         """A download of a real public file (most often a photo), or now and then an upload of random bytes. Sizes vary a lot.
         Never over Tor: these are ordinary websites, and the Tor lane only visits .onion sites."""
         from . import files as F
-        cat = self.__dict__.get("_catalog")
-        if cat is None:
-            cat = self.__dict__["_catalog"] = F.FileCatalog(self.rng)
-        from .transports import proxy_map
-        px = getattr(lane.transport, "proxy", None) if lane is not None else None
-        cat.headers, cat.proxies = F.file_headers(lane.identity if lane is not None else None), proxy_map(px if isinstance(px, str) else None)
+        cat = self._file_catalog(lane)
         pick = None if self.rng.random() < F.UPLOAD_SHARE else cat.pick(F.DEFAULT_CAP)
         if pick is None:
             n = F.upload_size(self.rng)
             return Target(url=F.UP_URL, kind="upload", size=n, timeout=120.0, note=f"upload {F.human(n)} of random bytes")
         return Target(url=pick.url, kind="download", size=pick.size, timeout=300.0,
                       note=f"download {pick.kind} {F.human(pick.size)}")
+
+    def _file_catalog(self, lane: Lane | None, name: str = "_catalog"):
+        from . import files as F
+        from .transports import proxy_map
+        cat = self.__dict__.get(name)
+        if cat is None:
+            cat = self.__dict__[name] = F.FileCatalog(self.rng)
+        px = getattr(lane.transport, "proxy", None) if lane is not None else None
+        cat.headers = F.file_headers(lane.identity if lane is not None else None)
+        cat.proxies = proxy_map(px if isinstance(px, str) else None)
+        return cat
+
+    def _file_item(self, lane: Lane, n: int) -> dict | None:
+        """For "getting files": an item, the pages someone reads on the way to it, and up to `n` of its files."""
+        from . import files as F
+        return self._file_catalog(lane, f"_catalog_{lane.name}").item(F.DEFAULT_CAP, n)      # (each lane has its own thread)
 
     def _make_target(self, lane: Lane, eng_name: str, identity: Identity) -> Target | None:
         from .engines import CrawlTargetFactory, DnsNoise, SearchTargetFactory
@@ -1729,6 +1758,141 @@ class Runner:
         self._emit("info", lane.name, f"Adult: a sitting on {s.host.removeprefix('www.')} (you switched this on in Settings).")
         return s
 
+    # ── activities: shopping, reading up, watching, getting files, and sittings on .onion sites (activities.py) ───
+    ACTIVITY_START = 0.30           # per ordinary visit, so the traffic slider sets how often; one ends before the next starts
+    ACTIVITY_STEP = 0.72            # how often the next visit belongs to it; the rest are ordinary visits in between
+
+    def _activity_due(self, options) -> tuple | None:
+        """The next step of what a lane is in the middle of, or the start of something new: (lane, engine, target)."""
+        if self.rate is None:
+            return None
+        for lane, eng in options:
+            if eng not in ("crawl", "onion") or lane.linger or lane.adult is not None or lane.parent is not None:
+                continue
+            if lane.activity is None:
+                if self.rng.random() >= self.ACTIVITY_START:
+                    continue
+                lane.activity = self._new_activity(lane, eng)
+                if lane.activity is None:
+                    continue
+            elif self.rng.random() >= self.ACTIVITY_STEP:
+                continue
+            target = self._activity_step(lane, eng)
+            if target is not None:
+                return lane, eng, target
+        return None
+
+    def _activity_step(self, lane: Lane, eng: str) -> Target | None:
+        import urllib.parse as _up
+        ex = self.profile.extras
+        for _ in range(4):
+            act = lane.activity
+            target = act.next_step()
+            if target is None:                                     # done, or given up
+                if act.later():
+                    due = self.clock() + self.rng.uniform(2, 40) * 3600 * self.profile.realtime_scale
+                    with self._rec_lock:
+                        later = self.__dict__.setdefault("_activity_later", [])
+                        later.append((due, act))
+                        del later[:-5]
+                lane.activity = None
+                return None
+            host = _up.urlparse(target.url).hostname or ""
+            if eng != "onion" and target.role != "search" and (
+                    self._host_rested(target.url) or (self.guard is not None and self.guard.blocks(host))):
+                act.skipped()
+                continue
+            if getattr(ex, "polite", False) and target.kind == "html" \
+                    and self.clock() - self._host_last.get(host, -1e9) < 60:
+                return None                                        # polite: not the same site within a minute; an ordinary visit now
+            if target.dwell:
+                target.dwell *= self.profile.realtime_scale
+            return target
+        return None
+
+    def _new_activity(self, lane: Lane, eng: str):
+        from . import activities as A
+        ex = self.profile.extras
+        on = {k for k in A.SWITCHES if getattr(ex, k, False)}
+        files_ok = ex.file_transfers and not ex.low_data and self.bytes_today < A.DATA_PER_DAY
+        if eng == "onion":
+            if "act_onion" not in on:
+                return None
+            act = A.OnionSitting(self._activity_world(lane, files_ok))
+        else:
+            transport = lane.transport
+            if not getattr(transport, "is_browser", False):
+                on -= {"act_shopping", "act_watching"}             # shops turn plain fetches away, and video needs a browser
+            if not getattr(transport, "can_watch", False) or ex.low_data or self.bytes_today >= A.DATA_PER_DAY:
+                on.discard("act_watching")
+            if not files_ok:
+                on.discard("act_files")
+            if not self.profile.engines["search"].enabled:
+                on.discard("act_reading")
+            world = self._activity_world(lane, files_ok)
+            with self._rec_lock:                                   # (every lane has its own thread)
+                later, now = self.__dict__.get("_activity_later", []), self.clock()
+                due = next((x for x in later if x[0] <= now), None) if "act_shopping" in on else None
+                if due is not None:
+                    later.remove(due)
+            if due is not None:
+                act = A.Shopping(world, again=due[1])
+            else:
+                act = A.draw(world, on, self._local_hour() if self._local_hour() is not None else 12.0)
+        if act is None or act.next_step() is None:
+            return None
+        self._emit("info", lane.name, f"Started {act.label}.")
+        return act
+
+    def _activity_world(self, lane: Lane, files_ok: bool):
+        from .activities import World
+        from .engines import SearchTargetFactory, extract_result_links
+        from .interests import PERSONAS
+        ex = self.profile.extras
+
+        def search(words: str):
+            if not self.profile.engines["search"].enabled or lane.budgets.get("search") is None \
+                    or lane.budgets["search"].exhausted or self._searching_elsewhere():
+                return None
+            return SearchTargetFactory(rng=self.rng, words=self.wordlist, queries=self.queries,
+                                       html_mode=not getattr(lane.transport, "is_browser", False),
+                                       mix=self.search_mix).for_query(words, identity=lane.identity)
+
+        def onion_site():
+            factory = lane.onion_factory
+            for _ in range(8 if factory is not None else 0):
+                url = factory.make(lane.identity).url
+                if not self._onion_is_dead(url):
+                    return url
+            return None
+
+        def onion_links(html: str, url: str) -> list[str]:
+            factory = lane.onion_factory
+            return factory.links_from(html, url) if factory is not None else []
+
+        def onion_files(host: str) -> list[str]:
+            pool = self.__dict__.get("_onion_files") or []
+            mine = [f for f in pool if host in f] if files_ok else []
+            pool[:] = [f for f in pool if f not in mine]
+            self.rng.shuffle(mine)
+            return mine
+
+        return World(rng=self.rng, topic=self._chat_topic, search=search, results=extract_result_links,
+                     blocked=lambda h: self._host_rested(f"https://{h}/") or bool(self.guard is not None and self.guard.blocks(h)),
+                     themes=dict(PERSONAS.get(getattr(ex, "persona", ""), {})), files=lambda n: self._file_item(lane, n),
+                     onion_site=onion_site, onion_links=onion_links, onion_files=onion_files)
+
+    def activities_now(self) -> list[dict]:
+        """What the lanes are in the middle of, for the dashboard."""
+        out = []
+        for lane in self.lanes:
+            act = lane.activity
+            if act is not None:
+                out.append({"lane": lane.name, "what": act.label})
+        for r in list(self.members.values()):
+            out += [{**a, "member": r.profile.name} for a in r.activities_now()]
+        return out
+
     # ── browsing habits (clearnet): going back to sites, switching between a few, or staying on one ─────────
     # People don't visit a site once and never again. Each clearnet lane takes on a habit for a stretch of 5 to 25
     # minutes, then picks again: "wander" (mostly new sites, now and then back to one from earlier), "multitask" (2 or 3
@@ -1901,7 +2065,8 @@ class Runner:
         """Now and then a page becomes something you work on for a long time, or leave open for hours."""
         ex = getattr(self.profile, "extras", None)
         if (self.rate is None or ex is None or not getattr(ex, "long_sessions", False) or lane.linger or getattr(lane, "parent", None)
-                or target.kind != "html" or target.role in ("search", "linger", "adult") or eng_name not in ("crawl", "onion")):
+                or target.kind != "html" or target.role in ("search", "linger", "adult") or eng_name not in ("crawl", "onion")
+                or target.activity):
             return
         r, now, scale = self.rng.random(), self.clock(), self.profile.realtime_scale
         chat = False

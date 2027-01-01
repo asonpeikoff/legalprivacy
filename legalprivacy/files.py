@@ -24,6 +24,7 @@ from .transports import HitResult, Target
 
 IA_SEARCH = "https://archive.org/advancedsearch.php"
 IA_META = "https://archive.org/metadata/{id}"
+IA_ITEM = "https://archive.org/details/{id}"
 IA_FILE = "https://archive.org/download/{id}/{name}"
 UP_URL = "https://speed.cloudflare.com/__up"
 
@@ -108,8 +109,37 @@ class FileCatalog:
             if not files:
                 continue
             f = min(files, key=lambda x: abs(math.log(int(x["size"])) - math.log(want)) + self.rng.random() * 0.3)
-            return Pick(IA_FILE.format(id=urllib.parse.quote(ident), name=urllib.parse.quote(f["name"])), kind,
-                        int(f["size"]), f["name"])
+            return self._picked(ident, kind, f)
+        return None
+
+    @staticmethod
+    def _picked(ident: str, kind: str, f: dict) -> Pick:
+        return Pick(IA_FILE.format(id=urllib.parse.quote(ident), name=urllib.parse.quote(f["name"])), kind, int(f["size"]), f["name"])
+
+    def item(self, cap: int = DEFAULT_CAP, n: int = 1) -> dict | None:
+        """An item with up to `n` of its files, and the pages a person passes on the way: the collection, then the item."""
+        kinds = list(KINDS)
+        kind = self.rng.choices(kinds, weights=[KINDS[k][2] for k in kinds])[0]
+        coll, formats, _w = KINDS[kind]
+        for _ in range(4):
+            try:
+                if not self.pools.get(kind):
+                    self._refill(kind)
+                if not self.pools.get(kind):
+                    return None
+                ident = self.pools[kind].pop()
+                meta = self.get_json(IA_META.format(id=urllib.parse.quote(ident)))
+            except Exception:
+                return None
+            files = [f for f in meta.get("files", []) if f.get("format") in formats and "/" not in f.get("name", "/")
+                     and str(f.get("size", "")).isdigit() and 5_000 <= int(f["size"]) <= cap]
+            if not files:
+                continue
+            self.rng.shuffle(files)
+            title = (meta.get("metadata") or {}).get("title")
+            return {"about": ("audio" if kind == "audio" else f"{kind}s") + " from the Internet Archive", "title": str(title or ident),
+                    "pages": [IA_ITEM.format(id=coll), IA_ITEM.format(id=urllib.parse.quote(ident))],
+                    "files": [self._picked(ident, kind, f) for f in files[:max(1, n)]]}
         return None
 
 

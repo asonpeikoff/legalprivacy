@@ -1248,6 +1248,8 @@ class Controller:
         page_mb = 0.4 if ex.low_data else 2.5            # a real-browser page with images vs without
         b_share = (tc.browser / ((tc.browser + tc.plain) or 1)) if self.browser_info()["active"] else 0.0
         per_page = b_share * page_mb + (1 - b_share) * 0.15
+        if ex.act_watching and not ex.low_data:
+            per_page += b_share * 2.75                   # videos: about one watching activity per 100 browser pages (activities.py)
         per = {"search": per_page, "crawl": per_page, "dns": 0.0003, "onion": 0.4}
         mb_h = actions_h * sum(eng[n] / tot * per.get(n, 0.2) for n in eng)
         day = mb_h * hours
@@ -2316,7 +2318,7 @@ class Controller:
                     stop_event=stop, scale=lambda: self.profile.realtime_scale, cookie_hours=cfg.cookie_hours,
                     on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg),
                     alt_factory=lambda: self._own_browsers_transport(stop))
-                rf.silent = bool(self.profile.extras.adult)
+                rf.silent = bool(self.profile.extras.adult or self.profile.extras.act_watching)
                 return rf
             self._mine_skipped = why
             self.log.info("browser", f"Using the app's own browsers instead of your Firefox: {why}.")
@@ -2365,7 +2367,7 @@ class Controller:
                                   stop_event=stop, scale=lambda: profile.realtime_scale,
                                   on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
             bt.deny_hosts = deny
-            bt.silent = bool(profile.extras.adult)
+            bt.silent = bool(profile.extras.adult or profile.extras.act_watching)
             bt.member_id = member_id
             return bt
         if ff_only:                                   # no Chromium-family browser here, but the app's Firefox is
@@ -2410,7 +2412,7 @@ class Controller:
             support()[1], deny_hosts=deny, low_data=profile.extras.low_data, proxy=cfg.proxy,
             headless=not cfg.browser_visible, stop_event=stop, scale=lambda: self.profile.realtime_scale,
             cookie_hours=cfg.cookie_hours, on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg))
-        t.silent = bool(profile.extras.adult)
+        t.silent = bool(profile.extras.adult or profile.extras.act_watching)
         self.log.info("browser", f"Browsing with {t.label} through ChromeDriver. {why}.")
         return t
 
@@ -3708,6 +3710,7 @@ class Controller:
             "settings": self.settings_status(),
             "accounts": self.accounts.status(),
             "mix": self.mix_status(),
+            "activities": self.runner.activities_now() if self.running and self.runner else [],
             "update": self.update_state(),
             "max_traffic": self.max_traffic_status(),
         }

@@ -329,8 +329,60 @@ ADULT_PAGE_JS = """(play) => {
 }"""
 
 
+# The link on this page that leads to an address (its path, so a tracking tail does not matter), if one can be seen.
+LINK_TO_JS = """(want) => [...document.links].find(a => a.href.includes(want) && a.getClientRects().length) || null"""
+PLAY_VIDEO_JS = """() => {
+  const v = [...document.querySelectorAll('video')].sort((a, b) => b.clientWidth - a.clientWidth)[0];
+  if (!v) return false;
+  v.muted = true;
+  if (v.paused) { const p = v.play(); if (p) p.catch(() => {}); }
+  return !v.paused && v.readyState > 1 && v.currentTime > 0;
+}"""
+# Nobody is there to close a tab at the right second: the page stops its own video, so nothing plays on for hours.
+PAUSE_LATER_JS = """() => { setTimeout(() => { for (const v of document.querySelectorAll('video')) v.pause(); }, %d); }"""
+WATCH_BYTES_PER_S = 250_000            # what a playing video is counted as (about 2 Mbit/s): browsers don't tell
+
+
+def link_path(url: str) -> str:
+    """What to look for in the links of a page that leads to `url` ("" = nothing to go by: a site's front page)."""
+    p = urllib.parse.urlparse(url)
+    path = p.path + (f"?{p.query}" if p.query else "")
+    return path if len(path) > 3 else ""
+
+
+def watch_video(driver: HumanDriver, run: Callable[[str], object], dwell: float) -> tuple[dict, float]:
+    """Play the page's video, muted, and look at it for a while. Returns the behaviour notes and how many seconds it goes on
+    by itself in this tab while other pages are read (0 = over, or there was no video to play)."""
+    playing = False
+    for _ in range(12):                                        # the player is often there a few seconds after the page
+        try:
+            playing = bool(run(PLAY_VIDEO_JS))
+        except Exception:
+            pass
+        if playing or driver.act.stopped():
+            break
+        driver.act.sleep(1.0)
+    if not playing:                                            # blocked, or wants an account: a look at the page, then on
+        return {**driver.browse(dwell=min(dwell, driver.rng.uniform(5, 20))), "playing": False}, 0.0
+    here = min(dwell, driver.rng.uniform(25, 110))
+    left = dwell - here if dwell - here > 30 else 0.0
+    if left:
+        try:
+            run(PAUSE_LATER_JS % int(dwell * 1000))
+        except Exception:
+            left = 0.0
+    return {**driver.watch(here), "playing": True}, left
+
+
+def video_note(left: float, stats: dict) -> str:
+    if not stats.get("playing"):
+        return "no video played"
+    return f"video goes on in its tab for {left / 60:.0f} min" if left >= 60 else "video"
+
+
 class BrowserTransport(Transport):
     is_browser = True
+    can_watch = True             # a video goes on in its own tab while the next pages are opened in another
     silent = False               # no sound from this browser (set when adult pages are on: a video may start by itself)
 
     def __init__(self, proxy: str | None = None, headless: bool = True, executable: str | None = None,
@@ -361,6 +413,7 @@ class BrowserTransport(Transport):
         self._owner_thread = None          # the thread that started the browser: only it may use it (see _ensure)
         self._ensure_lock = threading.Lock()
         self._sessions: dict[int, dict] = {}               # identity id -> {ctx, page, mobile, cdp}
+        self._video: tuple | None = None                   # the session whose tab is playing a video, and until when
         self._contexts: dict[tuple, object] = {}           # desktop / phone model -> browser context (tabs live in it)
         self._our_pages: set = set()
         self._expect_tab = False
@@ -973,6 +1026,7 @@ class BrowserTransport(Transport):
             return self.fallback.hit(identity, target)
         try:
             self._ensure()
+            self._end_video(only_if_over=not target.watch)
             s = self._session(identity)
         except Exception as exc:
             return HitResult(None, error=f"browser unavailable: {exc}")
@@ -986,7 +1040,9 @@ class BrowserTransport(Transport):
         try:
             resp = None
             t_load = time.time()
-            from_serp = target.role == "result" and target.referer and s.get("serp_ref") == target.referer
+            if target.activity and target.referer:
+                resp, how = self._activity_click(page, driver, target, mobile, s)
+            from_serp = not target.activity and target.role == "result" and target.referer and s.get("serp_ref") == target.referer
             if from_serp and not s.get("on_serp"):
                 try:                                           # back to the results, like pressing Back
                     driver.pause(lognormal_clipped(driver.rng, 1.2, 0.5, 0.4, 4))
@@ -997,7 +1053,8 @@ class BrowserTransport(Transport):
                 except Exception:
                     pass
             if (from_serp and s.get("on_serp")) or \
-                    (target.role == "result" and target.referer and s["last_url"] == target.referer):
+                    (not target.activity and target.role == "result" and target.referer
+                     and s["last_url"] == target.referer):
                 resp, how = self._click_through(page, driver, target, mobile)
             if resp is None and how == "open":
                 self._doing(page, f"noise: open ({target.role})", target.url)
@@ -1022,8 +1079,9 @@ class BrowserTransport(Transport):
                 except Exception:
                     probe = [0, ""]
                 walled = looks_like_login_wall(page.url, title, probe[1], password_fields=probe[0])
-            side, adult = None, target.role == "adult"
-            if not walled and target.role != "search" and not adult:
+            side, adult, left = None, target.role == "adult", 0.0
+            watch = target.watch and not adult and not walled
+            if not walled and target.role != "search" and not adult and not watch:
                 side = self._open_side_tab(page, mobile)            # now and then a link is opened in a second tab, as people do
             try:
                 if walled:                # needs an account: a quick glance, then elsewhere
@@ -1031,17 +1089,20 @@ class BrowserTransport(Transport):
                 elif adult:
                     self._start_video(page, target.watch)
                     stats = driver.watch(target.dwell or 60.0) if target.watch else driver.browse(dwell=target.dwell)
+                elif watch:
+                    stats, left = watch_video(driver, lambda js: page.evaluate(js), target.dwell or 60.0)
                 else:
-                    stats = driver.serp() if target.role == "search" else driver.browse()
+                    stats = driver.serp() if target.role == "search" else \
+                        driver.browse(dwell=target.dwell if target.activity else None)
             finally:
                 if side is not None:
                     self._glance_and_close(side, page, mobile)
-            downloaded = None if walled or adult else (self._maybe_download(page) or self._maybe_save_image(page))
+            downloaded = None if walled or adult or watch else (self._maybe_download(page) or self._maybe_save_image(page))
             s["last_url"] = page.url
             s["on_serp"] = target.role == "search"
             if target.role == "search":
                 s["serp_ref"] = target.url
-            html = "" if walled else page.content()[:2_000_000]   # never follow links off a login wall
+            html = "" if walled else page.content()[:4_000_000 if target.activity else 2_000_000]   # never follow links off a login wall
             parts = [f"{how} {'📱' if mobile else '🖥'}", f"{stats['scrolls']} scrolls",
                      f"{int(stats['depth'] * 100)}% depth", f"{stats['seconds']:.0f}s on page"]
             if stats.get("serp"):
@@ -1054,6 +1115,8 @@ class BrowserTransport(Transport):
                 parts.append(f"{stats['selections']} text selected")
             if downloaded:
                 parts.append(downloaded)
+            if watch:
+                parts.insert(1, video_note(left, stats))
             self.on_event("debug", f"{urllib.parse.urlparse(page.url).hostname}: " + ", ".join(parts))
             res = HitResult(status, html)
             res.detail = ", ".join(parts)
@@ -1064,6 +1127,10 @@ class BrowserTransport(Transport):
             res.on_page_s = stats["seconds"]
             # content-length is missing for some compressed responses, so this is a floor
             res.bytes = max(len(html), s.get("counter", {}).get("bytes", 0) - bytes_before)
+            if watch and stats.get("playing"):
+                res.bytes += int((stats["seconds"] + left) * WATCH_BYTES_PER_S)
+                if left > 0:                                   # it goes on in this tab; the next page gets a new one
+                    self._video = (self._sessions.pop(getattr(identity, "id", 0), s), time.time() + left)
             return res
         except Exception as exc:
             msg = str(exc).splitlines()[0][:200]
@@ -1215,6 +1282,15 @@ class BrowserTransport(Transport):
                 return
             last = n
 
+    def _end_video(self, only_if_over: bool = True) -> None:
+        """Close the tab a video was playing in, once its time is up or another one is about to start."""
+        if self._video is not None and (not only_if_over or time.time() >= self._video[1]):
+            s, self._video = self._video[0], None
+            try:
+                s["page"].close()
+            except Exception:
+                pass                                           # closed with its window already
+
     def _start_video(self, page, play: bool) -> None:
         """An adult page: answer its "I am 18 or older" question (the user said so by ticking the box) and, on a video
         page, start the video without sound. A site that wants proof of age gets none."""
@@ -1256,6 +1332,45 @@ class BrowserTransport(Transport):
                 page.bring_to_front()
             except Exception:
                 pass
+
+    def _activity_click(self, page, driver: HumanDriver, target: Target, mobile: bool, s: dict):
+        """A step of an activity: back to the list it was on and a click on the link, as a person gets there. Shops show a page
+        that was opened by its address alone as an empty one."""
+        want, cut = link_path(target.url), int(target.timeout * 1000)
+        try:
+            if page.url != target.referer:
+                if s.get("clicked_from") == target.referer and s["last_url"] == page.url:
+                    self._doing(page, "noise: back to the list")
+                    page.go_back(wait_until="domcontentloaded", timeout=cut)
+                elif target.role == "result" and \
+                        urllib.parse.urlparse(target.referer).hostname == urllib.parse.urlparse(target.url).hostname:
+                    self._doing(page, "noise: open the list again", target.referer)
+                    page.goto(target.referer, wait_until="domcontentloaded", timeout=cut)
+                driver.pause(driver.rng.uniform(0.8, 4.0))
+            s["clicked_from"] = None
+            link = page.evaluate_handle(LINK_TO_JS, want).as_element() if want and page.url == target.referer else None
+            if link is None:
+                return None, "open"
+            link.evaluate("el => el.removeAttribute('target')")
+            link.scroll_into_view_if_needed(timeout=3000)
+            box, before = link.bounding_box(), page.url
+            if not box:
+                return None, "open"
+            x = box["x"] + box["width"] * driver.rng.uniform(0.25, 0.7)
+            y = box["y"] + box["height"] * driver.rng.uniform(0.3, 0.7)
+            driver.hover_then_click_point(x, y)
+            self._doing(page, "noise: click a link", target.url)
+            with page.expect_navigation(wait_until="domcontentloaded", timeout=min(cut, 15000)) as nav:
+                if mobile:
+                    page.touchscreen.tap(x, y)
+                else:
+                    page.mouse.click(x, y, delay=int(lognormal_clipped(driver.rng, 90, 0.4, 40, 250)))
+            if page.url == before:
+                return None, "open"
+            s["clicked_from"] = target.referer
+            return nav.value, ("tap" if mobile else "click")
+        except Exception:
+            return None, "open"                            # something lay over the link: the address is opened instead
 
     def _click_through(self, page, driver: HumanDriver, target: Target, mobile: bool):
         """Find the result's link on the results page and click (or tap) it like a person."""

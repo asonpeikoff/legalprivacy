@@ -468,6 +468,8 @@ All optional:
   news), banking and payments, health information, jobs, streaming, developer docs, maps and local search, and gaming,
   alongside news, shopping, travel and the rest. Reading only: the noise never follows a link into buying, selling,
   sending money, a wallet or a sign-in
+- **Everyday activities:** shopping (search, compare a few products, sometimes come back later), reading up on something,
+  watching videos without sound, getting files, and the same on `.onion` sites. Each can be switched off. Never a cart or a sign-in
 - **Package installs:** real `pip` (and `npm`) installs, downloads and uninstalls of popular packages, in
   legalPrivacy's own separate environment, removed again afterwards. On automatically for the Data scientist and
   Developer personas

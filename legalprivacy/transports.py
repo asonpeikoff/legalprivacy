@@ -45,6 +45,7 @@ class Target:
     watch: bool = False           # a video page: start the video (silent) and stay on it for `dwell` seconds
     accept_terms: bool = False    # role 'chat': the user switched chat noise on, which accepts the site's terms
     theme: str | None = None      # theme that led to this visit, not a guess based on the URL
+    activity: bool = False        # a step of an activity (activities.py): the activity decides what comes after it
 
     @property
     def host(self) -> str:

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The noise now does whole tasks, over the web and over Tor.** It shops (searches, opens a few products, compares, leaves, and
+  sometimes comes back hours later), reads up on something, watches videos without sound for a moment or up to 45 minutes, and gets one or several
+  files. On `.onion` sites it reads page after page and then downloads. Before, it mostly went from page to page. About a third of the
+  visits now belong to such a task. Each kind has its own switch in Settings, all on, and the Dashboard says what it is in the middle of. It never
+  opens a cart, a checkout or a sign-in.
+- **Long videos do not hold up the rest.** They play on in their own tab while other pages are opened in the next one.
+- **More data.** Videos use the most: roughly 2 to 3 MB for each page opened, on average. No new video or download activity starts
+  after 10 GB in a day, low-data mode has neither, and your own daily limit still applies.
+
 ## v2.32.0
 
 - **Your Firefox keeps browsing.** If it crashed or was closed, it was never started again, and every web visit after that

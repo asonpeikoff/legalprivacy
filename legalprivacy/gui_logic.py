@@ -189,6 +189,13 @@ def now_lines(current_all: list[dict] | None, now: float | None = None) -> str:
     return "\n".join(lines)
 
 
+def activity_lines(activities: list[dict] | None) -> str:
+    """What the noise is in the middle of (shopping, reading up...), to go under the "Now" lines; "" when nothing."""
+    what = [(f"{a['member']}, " if a.get("member") else "") + a["what"] + (" (Tor)" if a.get("lane") == "tor" else "")
+            for a in activities or []]
+    return "\nIn the middle of: " + " · ".join(what) if what else ""
+
+
 def site_name(url: str) -> str:
     """Just the site (host) of an address; DNS rows and package lines are already names."""
     u = str(url or "").strip()
