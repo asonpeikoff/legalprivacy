@@ -525,12 +525,12 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
   <div class="card"><h3><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><span id="sparkTitle">Hits per minute, last 30 min</span>
     <select id="sparkRange" class="ghost" style="float:right;font-size:12px" aria-label="Time range of the graphs" title="How far back the graphs go. Longer ranges use the saved graph history (counts only, never addresses); it is kept for the number of days set in Settings.">
       <option value="0.5">30 minutes</option><option value="6">6 hours</option><option value="24">24 hours</option><option value="168">7 days</option></select></h3>
-    <div class="spark-wrap"><span id="sparkPeak" class="small"></span><svg id="spark" class="spark" viewBox="0 0 900 170" role="img" aria-label="Hits over time, regular internet and Tor, with failures"></svg><div id="sparkKey" class="small mute spark-key" hidden><span><i style="background:var(--acc)"></i>Web pages</span><span><i style="background:var(--tor)"></i>Tor pages</span><span><i style="background:var(--line-strong)"></i>DNS lookups, installs, files</span><span><i style="background:var(--bad)"></i>Failed</span></div><div id="sparkEmpty" class="empty" hidden><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><b>No hits yet</b><span>Bars appear here once the noise is running. Press Start, or send a test visit.</span></div></div>
+    <div class="spark-wrap"><span id="sparkPeak" class="small"></span><svg id="spark" class="spark" viewBox="0 0 900 170" role="img" aria-label="Hits over time, regular internet and Tor, with failures"></svg><div id="sparkKey" class="small mute spark-key" hidden><span><i style="background:var(--acc)"></i>Web pages</span><span><i style="background:var(--tor)"></i>Tor pages</span><span><i style="background:var(--line-strong)"></i>DNS lookups, installs, files</span><span><i style="background:var(--warn)"></i>Failed lookups, installs, files</span><span><i style="background:var(--bad)"></i>Failed pages</span></div><div id="sparkEmpty" class="empty" hidden><svg class="ic" aria-hidden="true"><use href="#i-act"/></svg><b>No hits yet</b><span>Bars appear here once the noise is running. Press Start, or send a test visit.</span></div></div>
     <h4 id="rateHead" class="small" style="margin:12px 0 2px">Success rate</h4><svg id="rateSpark" class="spark" viewBox="0 0 900 110" role="img" aria-label="Share of hits that succeeded over time"></svg>
     <div class="small mute" style="margin-top:6px"><span id="histNote"></span> <button id="histClear" class="ghost" style="font-size:12px" title="Delete the saved graph history now (counts only). The App log and Requests are not touched.">Clear graph history</button></div></div>
   <div class="card" id="nudge">
     <h3><svg class="ic" aria-hidden="true"><use href="#i-wave"/></svg>Nudge the mix</h3>
-    <div class="small mute">The odds for what kind of page comes next. Steer what kind of noise runs, right now. Each press moves one part up or down by 10 points and the rest give or take the difference, so the total stays 100%. It applies live and is saved. Fine control is in Settings → Traffic mix.</div>
+    <div class="small mute">The odds for what kind of page comes next. Steer what kind of noise runs, right now. Each press moves one part up or down by 10 points (5 below 10%) and the rest give or take the difference, so the total stays 100%. It applies live and is saved. Fine control is in Settings → Traffic mix.</div>
     <div id="nudgeRows" role="group" aria-label="Traffic mix"></div>
     <div id="nudgeReal" class="small mute" style="margin-top:8px"></div>
   </div>
@@ -705,7 +705,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div style="margin-top:10px"><b>Mix of activity</b> <span class="small mute">— what you "do" one thing at a time, like a person: searching, following links, .onion sites. Adds up to 100%; drag one and the others make room. 0% turns that part off</span></div>
     <div id="engines"></div>
     <div style="margin-top:10px"><b>Also running in the background</b> <span class="small mute">— these happen at the same time as the activity above and never take a share from it, just like your computer does lookups and installs while you browse.</span></div>
-    <div class="row">DNS lookups <select id="sDnsAmt" title="Name lookups that happen alongside everything else"><option value="0">Off</option><option value="1">Fewer</option><option value="2">Normal</option><option value="3">More (recommended)</option><option value="5">Lots</option></select>
+    <div class="row">DNS lookups <select id="sDnsAmt" title="Name lookups that happen alongside everything else"><option value="0">Off</option><option value="0.5">Fewer</option><option value="1">Normal (recommended)</option><option value="2">More</option><option value="3">A lot</option><option value="5">Most</option></select>
       Package installs (pip, npm) <select id="sPkgAmt" title="Real pip and npm downloads in a throwaway folder that is deleted straight after. Sometimes one package, sometimes a whole project's requirements."><option value="0">Off</option><option value="0.04">Rare</option><option value="0.075">Normal</option><option value="0.15">Often</option></select></div>
     <div class="small mute">Package installs run automatically for the Renaissance Man, Data scientist and Developer personas, one package at a time or a whole requirements file at once, and everything downloaded is deleted straight afterwards.</div>
   </div>
@@ -878,7 +878,7 @@ header h1,.wcard h2,.card h3{font-family:var(--serif)}
     <div class="small mute"><b>Your own Firefox</b> is the Firefox installed on this computer, with the profile it opens by default, run on a private copy: your settings, add-ons (fingerprint blockers and user-agent switchers keep working) and bookmarks, never your logins, cookies or history. Other browsers you have are not used. With User agent set to Mix, the part of the noise that doesn't use your own user agent, and phone visits, run in the app's own browsers, so the noise also looks like other machines. If Firefox can't be used, the app's own browsers take over. <b>The app's own browsers</b> are separate copies with a blank profile; they vary canvas, WebGL, audio, fonts and window size themselves. "The same kind as yours" picks Firefox or Chromium from your browser's user agent. Firefox copies need a one-time download (<code>python -m playwright install firefox</code>); without it, Chromium is used. Window size never shows your real screen: it is never maximised.</div>
     <div class="row">Browser window <select id="sWin">
       <option value="hidden">Hidden (recommended, default)</option>
-      <option value="offscreen">Real window, off-screen (Windows, macOS and X11 only)</option>
+      <option value="offscreen">Real window, off-screen (where the system allows it, else hidden)</option>
       <option value="visible">Visible (watch it work)</option></select></div>
     <div class="small mute">Hidden never shows a window. When visible, the noise browser uses one window and opens its pages in tabs.</div>
     <div class="row">Keep the noise browser's cookies <select id="sCookies">
@@ -1665,26 +1665,32 @@ $('#harHosts').onclick=async()=>{try{await api('/api/har/forget',{what:'hosts'})
 
 // ---------- render
 // Nudge the mix: a few buttons that move one part of the traffic mix up or down a step, live.
-const NUDGE=[['browser','Web pages in a real browser'],['plain','Web pages without a browser (HTTPS)'],['onion','Tor .onion sites'],['phones','Share that is a phone']];
-let nudging=false;
+const NUDGE=[['browser','Web pages in a real browser'],['plain','Web pages without a browser (HTTPS)'],['onion','Tor .onion sites'],['phones','Web pages opened as a phone']];
+let nudgeHtml='',nudgeWait=0,nudgeLine=Promise.resolve();
 function renderNudge(){
   const m=S&&S.mix,box=$('#nudgeRows');if(!m||!box)return;
-  box.innerHTML=NUDGE.filter(([k])=>k!=='onion'||m.tor).map(([k,label])=>{
+  const html=NUDGE.filter(([k])=>k!=='onion'||m.tor).map(([k,name])=>{
+    const label=esc(k==='browser'&&m.browser_label||name),act=k==='phones'?m.phones_actual:m.actual?m.actual[k]||0:null;
     const v=k==='phones'?m.phones:m.shares[k]||0;
     return `<div class="row" style="align-items:center;gap:8px;margin-top:6px"><span style="flex:1;min-width:170px">${label}</span>`
-      +`<button class="small" data-n="${k}" data-d="-1" aria-label="Less: ${label}" title="Less of this"${v<=0||nudging?' disabled':''}>−</button>`
+      +`<button class="small" data-n="${k}" data-d="-1" aria-label="Less: ${label}" title="Less of this"${v<=0?' disabled':''}>−</button>`
       +`<span class="bar${k==='onion'?' tor':''}" style="flex:1;min-width:90px;max-width:220px" aria-hidden="true"><i style="width:${v}%"></i></span>`
       +`<b style="min-width:3.6em;text-align:center">${Math.round(v*10)/10}%</b>`
-      +(!m.actual?'':k==='phones'?'<span class="nact" aria-hidden="true"></span>'      // keeps its buttons in line with the rows above
-        :`<span class="nact small mute" title="Share of the pages that really loaded in the last hour">actual ${Math.round(m.actual[k]||0)}%</span>`)
-      +`<button class="small" data-n="${k}" data-d="1" aria-label="More: ${label}" title="More of this"${v>=100||nudging?' disabled':''}>+</button></div>`}).join('');
-  $('#nudgeReal').textContent=!S.running?'':(m.actual?`Measured from the ${m.pages} pages that loaded in the last hour. DNS lookups, installs and files run alongside and are not part of the mix.`:'The real mix shows here once about 10 pages have loaded.')+(m.why?' '+m.why:'');
+      +(!m.actual?'':act==null?'<span class="nact" aria-hidden="true"></span>'      // keeps its buttons in line with the rows above
+        :`<span class="nact small mute" title="Share of the ${k==='phones'?'web pages':'pages'} that really loaded in the last hour">actual ${Math.round(act)}%</span>`)
+      +`<button class="small" data-n="${k}" data-d="1" aria-label="More: ${label}" title="More of this"${v>=100?' disabled':''}>+</button></div>`}).join('');
+  if(html!==nudgeHtml){                       // only when something changed: a rebuild in the middle of a click would swallow it
+    const f=box.contains(document.activeElement)?document.activeElement.dataset:null;box.innerHTML=nudgeHtml=html;
+    if(f&&f.n){const b=box.querySelector(`button[data-n="${f.n}"][data-d="${f.d}"]`);if(b)b.focus()}}
+  $('#nudgeReal').textContent=!S.running?'':(m.served?m.served+' ':'')+(m.actual?`Measured from the ${m.pages} pages that loaded in the last hour. DNS lookups, installs and files run alongside and are not part of the mix.`:'The real mix shows here once about 10 pages have loaded.')+(m.why?' '+m.why:'');
 }
-$('#nudgeRows').onclick=async e=>{const b=e.target.closest('button[data-n]');if(!b||nudging)return;
-  nudging=true;renderNudge();
-  try{S.mix=await api('/api/nudge',{what:b.dataset.n,direction:parseInt(b.dataset.d)});toast(S.mix.note||'Mix nudged',/without a browser|nothing changed/.test(S.mix.note||''));await poll();fillSettings(true)}
-  catch(err){toast(err.message||'Could not nudge the mix',true)}
-  finally{nudging=false;renderNudge()}};
+$('#nudgeRows').onclick=async e=>{const b=e.target.closest('button[data-n]');if(!b)return;
+  const what=b.dataset.n,direction=parseInt(b.dataset.d);nudgeWait++;          // every press counts: they are handled in order
+  nudgeLine=nudgeLine.then(async()=>{
+    try{const mix=await api('/api/nudge',{what,direction});S.mix=mix;renderNudge();
+      if(nudgeWait===1){toast(mix.note||'Mix nudged',/without a browser|nothing changed/.test(mix.note||''));await poll();fillSettings(true)}}
+    catch(err){toast(err.message||'Could not nudge the mix',true)}
+    finally{nudgeWait--}})};
 function render(){
   try{const ta=$('#torAlert'),al=S&&S.tor&&S.tor.alert;if(ta){ta.hidden=!al;ta.innerHTML=al?'<b>Tor problem.</b> '+esc(al)+' <span aria-hidden="true" style="float:right">⚠</span>':''}}catch(e){}
   try{const sp=(S&&S.spray)||{};const el=$('#sprayStat');if(el)el.textContent=sp.on?(sp.sent?`${sp.sent.toLocaleString()} lookups sent so far (${sp.per_second}/s on average, ${sp.answered.toLocaleString()} answered, ${sp.domains.toLocaleString()} domains${sp.slowed<1?', slowed to '+Math.round(sp.slowed*100)+'%':''})`:'waiting for the noise to run…'):''}catch(e){}
@@ -1762,15 +1768,17 @@ function laneResult(l){
   if(l.last_result)h+=`<div class="small ${l.last_result==='success'?'':'warnc'}" style="margin-top:6px">${pf?'last visit by the noise':'last result'}: <b>${l.last_result==='success'?'success':'fail'}</b> · ${esc(new Date(l.last_result_ts*1000).toLocaleTimeString())} (${agoTxt(l.last_result_ts)})</div>`;
   if(l.last_error_kept)h+=`<div class="small mute">last error: ${esc(l.last_error_kept)} · ${esc(new Date(l.last_error_ts*1000).toLocaleTimeString())} (${agoTxt(l.last_error_ts)}) · ${l.errors_last_hour||0} error${l.errors_last_hour===1?'':'s'} in the last hour</div>`;
   return h}
+const SIDE_DONE={dns:'answered',packages:'done'};          // lookups and installs are not web pages: no "HTTP 200" for them
 let sparkRange=0.5,histData=null,histAt=0,histBusy=false;
 function sparkData(){
-  const N=30,mk=()=>new Array(N).fill(0),clr=mk(),tor=mk(),bad=mk(),oth=mk(),now=Date.now()/1000;
+  const N=30,mk=()=>new Array(N).fill(0),clr=mk(),tor=mk(),bad=mk(),oth=mk(),bado=mk(),now=Date.now()/1000;
   if(sparkRange>0.5&&histData&&histData.series){
     const sr=histData.series,sz=histData.bucket_min;
-    return{clr:sr.map(r=>r[0]),tor:sr.map(r=>r[1]),bad:sr.map(r=>r[2]),oth:sr.map(r=>r[3]||0),start:histData.start,size:sz*60}}
+    return{clr:sr.map(r=>r[0]),tor:sr.map(r=>r[1]),bad:sr.map(r=>r[2]),oth:sr.map(r=>r[3]||0),bado:sr.map(r=>r[4]||0),start:histData.start,size:sz*60}}
   hits.forEach(h=>{const a=Math.floor((now-h.ts)/60);if(a<0||a>=N)return;const k=N-1-a;
-    if(!h.ok){if(!/offline/.test(h.error||''))bad[k]++}else if(/^(dns|packages|files)$/.test(h.engine))oth[k]++;else if(h.lane==='tor')tor[k]++;else clr[k]++});
-  return{clr,tor,bad,oth,start:Math.floor(now/60)*60-(N-1)*60,size:60}}
+    const side=/^(dns|packages|files)$/.test(h.engine);
+    if(!h.ok){if(!/offline/.test(h.error||''))(side?bado:bad)[k]++}else if(side)oth[k]++;else if(h.lane==='tor')tor[k]++;else clr[k]++});
+  return{clr,tor,bad,oth,bado,start:Math.floor(now/60)*60-(N-1)*60,size:60}}
 function sparkTicks(d){
   const n=d.clr.length,out=[];
   if(sparkRange<=0.5){[[0,'30 min ago'],[10,'20'],[20,'10']].forEach(([i,t])=>out.push([i,t]));out.push([n-1,'now']);return out}
@@ -1780,15 +1788,15 @@ function sparkTicks(d){
       out.push([i,sparkRange>24?dt.toLocaleDateString([],{weekday:'short'}):dt.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})])}}
   return out}
 function renderSpark(){
-  const d=sparkData(),n=d.clr.length,tot=d.clr.reduce((a,b)=>a+b,0)+d.tor.reduce((a,b)=>a+b,0)+d.oth.reduce((a,b)=>a+b,0),tb=d.bad.reduce((a,b)=>a+b,0);
+  const d=sparkData(),n=d.clr.length,tot=d.clr.reduce((a,b)=>a+b,0)+d.tor.reduce((a,b)=>a+b,0)+d.oth.reduce((a,b)=>a+b,0),tb=d.bad.reduce((a,b)=>a+b,0),to=d.bado.reduce((a,b)=>a+b,0);
   const per=sparkRange<=0.5?'minute':Math.round(d.size/60)>=60?'hour':Math.round(d.size/60)+' minutes';
   $('#sparkTitle').textContent='Hits per '+per+', last '+({'0.5':'30 minutes','6':'6 hours','24':'24 hours','168':'7 days'}[sparkRange]);
   const peak=Math.max(0,...d.clr.map((v,i)=>v+d.tor[i]+d.oth[i]));
-  const W=900,H=170,L=34,R=8,T=14,B=22,pw=W-L-R,ph=H-T-B,bw=pw/n,mx=Math.max(4,...d.clr.map((v,i)=>v+d.tor[i]+d.oth[i]+d.bad[i]));
+  const W=900,H=170,L=34,R=8,T=14,B=22,pw=W-L-R,ph=H-T-B,bw=pw/n,mx=Math.max(4,...d.clr.map((v,i)=>v+d.tor[i]+d.oth[i]+d.bad[i]+d.bado[i]));
   const step=mx<=8?2:mx<=20?5:mx<=50?10:mx<=200?25:mx<=1000?100:500,top=Math.ceil(mx/step)*step,y=v=>T+ph-ph*v/top;
-  const has=tot||tb;
+  const has=tot||tb||to,lost=[tb?tb+(tb===1?' page':' pages')+' failed':'',to?to+(to===1?' lookup or install':' lookups or installs')+' failed':''].filter(Boolean).join(' · ');
   $('#spark').style.display=has?'':'none';$('#rateSpark').style.display=has?'':'none';$('#rateHead').style.display=has?'':'none';const hk=S&&S.app?S.app.history_keep_days??7:7;$('#histNote').textContent=hk?'Graph history is saved for '+hk+' day'+(hk===1?'':'s')+' (counts only, never addresses).':'Graph history is kept in memory only: it is gone when legalPrivacy quits.';$('#sparkKey').hidden=!has;$('#sparkEmpty').hidden=!!has;
-  $('#sparkPeak').textContent=tot?'peak '+peak+' per '+per+(tb?' · '+tb+' failed':''):(tb?tb+' failed, none succeeded':'');
+  $('#sparkPeak').textContent=tot?'peak '+peak+' per '+per+(lost?' · '+lost:''):(lost?lost+', nothing succeeded':'');
   let g='';
   for(let k=0;k<=top;k+=step)g+=`<line class="${k?'gl':'base'}" x1="${L}" x2="${W-R}" y1="${y(k).toFixed(1)}" y2="${y(k).toFixed(1)}"/><text x="${L-6}" y="${(y(k)+4).toFixed(1)}" text-anchor="end">${k}</text>`;
   g+=`<rect class="now" x="${(L+(n-1)*bw).toFixed(1)}" y="${T}" width="${bw.toFixed(1)}" height="${ph}"/>`;
@@ -1796,7 +1804,7 @@ function renderSpark(){
   for(let i=0;i<n;i++){
     const x=L+i*bw+Math.min(1.5,bw*.15),w=Math.max(1,bw-2*Math.min(1.5,bw*.15));let acc=0;
     const seg=(v,c,what)=>{if(!v)return;const y0=y(acc+v),h=y(acc)-y0;g+=`<rect x="${x.toFixed(1)}" y="${y0.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="var(${c})" rx="1.5"><title>${v} ${what}, ${sparkRange<=0.5?(n-1-i?(n-1-i)+' min ago':'this minute'):when(i)}</title></rect>`;acc+=v};
-    seg(d.clr[i],'--acc','regular web page'+(d.clr[i]===1?'':'s'));seg(d.tor[i],'--tor','Tor page'+(d.tor[i]===1?'':'s'));seg(d.oth[i],'--line-strong','lookup'+(d.oth[i]===1?'':'s')+', installs or files');seg(d.bad[i],'--bad','failed');
+    seg(d.clr[i],'--acc','regular web page'+(d.clr[i]===1?'':'s'));seg(d.tor[i],'--tor','Tor page'+(d.tor[i]===1?'':'s'));seg(d.oth[i],'--line-strong','lookup'+(d.oth[i]===1?'':'s')+', installs or files');seg(d.bado[i],'--warn','failed lookup'+(d.bado[i]===1?'':'s')+', installs or files');seg(d.bad[i],'--bad','failed page'+(d.bad[i]===1?'':'s'));
   }
   sparkTicks(d).forEach(([i,t],k,a)=>g+=`<text x="${(L+(i+.5)*bw).toFixed(1)}" y="${H-6}" text-anchor="${i===n-1?'end':i===0?'start':'middle'}">${esc(t)}</text>`);
   $('#spark').innerHTML=g;
@@ -1837,7 +1845,7 @@ function renderAct(){
   $('#aCount').textContent=rows.length+' shown / '+hits.length;
   const lane=l=>l==='tor'?'🧅 tor':l==='clearnet-plain'?'no browser':'clearnet';
   const onP=s=>!s?'':s<60?Math.round(s)+' s':s<3600?Math.floor(s/60)+' m '+Math.round(s%60)+' s':'1 h+';
-  $('#aBody').innerHTML=rows.map(h=>`<tr data-seq="${h.seq}"${openHits.has(h.seq)?' class="open"':''}><td>${fmtT(h.ts)}</td><td class="acol">${h.member?esc(h.member)+' · ':''}${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${urlCell(h.url)}</td>${(b=>`<td class="small beh" title="${esc(b)}">${esc(b)}</td>`)([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}<td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error'))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
+  $('#aBody').innerHTML=rows.map(h=>`<tr data-seq="${h.seq}"${openHits.has(h.seq)?' class="open"':''}><td>${fmtT(h.ts)}</td><td class="acol">${h.member?esc(h.member)+' · ':''}${lane(h.lane)}</td><td class="acol">${esc(h.engine)}</td><td class="url" title="${esc(h.url)}">${h.site?'<b>'+esc(h.site)+'</b> · ':''}${urlCell(h.url)}</td>${(b=>`<td class="small beh" title="${esc(b)}">${esc(b)}</td>`)([h.role==='result'?'clicked result':'',h.note,h.detail].filter(Boolean).join(' · '))}<td class="${h.ok?'ok':(/offline/.test(h.error||'')?'mute':'bad')}">${esc(h.ok&&SIDE_DONE[h.engine]||(h.status?('HTTP '+h.status):/offline/.test(h.error||'')?'site offline':(h.error||'error')))}</td><td class="acol">${h.latency_ms?Math.round(h.latency_ms)+' ms':''}</td><td class="acol">${onP(h.on_page_s)}</td></tr>`).join('');
   // remembered by request number, because every new request redraws the table
   $$('#aBody tr').forEach(tr=>tr.onclick=()=>{const n=+tr.dataset.seq;tr.classList.toggle('open')?openHits.add(n):openHits.delete(n)});
 }

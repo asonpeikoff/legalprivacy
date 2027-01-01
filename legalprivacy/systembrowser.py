@@ -184,6 +184,8 @@ class SystemBrowserTransport(RealFirefoxTransport):
             ua = str(d.execute_script("return navigator.userAgent"))
         return d, ua
 
+    VIA = "app"
+
     def hit(self, identity, target):
         from .browser import host_listed
         if host_listed(urllib.parse.urlparse(target.url).hostname or "", self.deny_hosts):

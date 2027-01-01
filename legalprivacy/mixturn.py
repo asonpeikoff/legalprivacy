@@ -37,12 +37,12 @@ class MixTurn:
         self._patience = self.rng.uniform(*PATIENCE)
         self._out_until: dict[str, float] = {}  # lane -> left out of the draw until then
         self._stuck: set[str] = set()           # lanes left out until they next get a visit done
-        self._recent: deque[tuple[float, str]] = deque()      # (time, lane) of every visit that worked, last hour
+        self._recent: deque[tuple[float, str, str, bool]] = deque()  # (time, lane, which browser, phone?) of each that worked
 
     # ── what really happened ──
-    def done(self, lane: str, now: float) -> None:
+    def done(self, lane: str, now: float, via: str = "", phone: bool = False) -> None:
         with self._lock:
-            self._recent.append((now, lane))
+            self._recent.append((now, lane, via, phone))
             self._stuck.discard(lane)
             self._held_since.pop(lane, None)
             self._trim(now)
@@ -61,9 +61,27 @@ class MixTurn:
         with self._lock:
             self._trim(now)
             out: dict[str, int] = {}
-            for _t, lane in self._recent:
+            for _t, lane, *_ in self._recent:
                 out[lane] = out.get(lane, 0) + 1
             return out
+
+    def served(self, now: float) -> tuple[dict[str, int], int]:
+        """Of the web pages (not Tor) that loaded in the last hour: how many each kind of browser opened, and how many were
+        opened as a phone."""
+        with self._lock:
+            self._trim(now)
+            web = [(via, phone) for _t, lane, via, phone in self._recent if lane != "tor"]
+        out: dict[str, int] = {}
+        for via, _ in web:
+            out[via] = out.get(via, 0) + 1
+        return out, sum(phone for _, phone in web)
+
+    def new_mix(self) -> None:
+        """The mix was just changed: visits still owed under the old one are forgotten."""
+        with self._lock:
+            self.owed.clear()
+            self._held_since.clear()
+            self._clear_wait()
 
     def copy_recent(self, other: "MixTurn") -> None:
         with other._lock:

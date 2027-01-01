@@ -15,6 +15,7 @@ from collections.abc import Callable
 
 from . import core_logic as core
 from .config import Profile
+from .engines import RelatedNames
 from .identity import Identity, make_identity
 from .useragents import UaChooser
 from .events import EventLog
@@ -249,6 +250,9 @@ class Runner:
         # timing is shared between lanes: a trigger on one lane can never change another lane's rhythm.
         self._lane_threads: list[threading.Thread] = []
         self._helper_threads: list[threading.Thread] = []     # extra Tor visits alongside, when Tor is behind the mix
+        self.related = RelatedNames(random.Random())     # names on the pages that were opened, for lookups (in memory only)
+        self._related_share = random.Random().uniform(0.35, 0.65)
+        self.deny_hosts: set[str] = set()                # hosts spreading malware: not even looked up
         self.turns = MixTurn(random.Random())            # draws which kind of page visit comes next (app mode)
         self.plan_note = ""                              # why this hour's amount is lower than the level says, if it is
         self._current: dict[str, dict] = {}              # lane name -> the visit that lane is on right now
@@ -373,10 +377,6 @@ class Runner:
 
     def _update_mix(self) -> None:
         """Once an hour: move the lane shares and the phone share according to the pattern."""
-        if getattr(self, "mix_hold_until", 0) > time.time():
-            base = self._lane_base()
-            self._lane_factor = {n: 1.0 for n in base}
-            return
         tc = self.profile.traffic
         base = self._lane_base()
         # every kind of activity (searches, link-following, DNS, installs) also wanders on its own, a little, whatever
@@ -435,6 +435,15 @@ class Runner:
         tot = sum(w.values()) or 1.0
         return {k: v / tot for k, v in w.items()}
 
+    def _page_shares(self) -> dict[tuple[str, str], float]:
+        shares = self.engine_shares()
+        if self.side_streams:
+            # side streams (DNS lookups, package installs) run alongside, not instead: the main kinds share
+            # 100% between themselves, and each side stream adds its own proportional amount on top.
+            main = sum(v for (ln, e), v in shares.items() if e not in self.side_streams) or 1.0
+            shares = {k: v / main for k, v in shares.items()}
+        return shares
+
     def _next_shared_window(self) -> float:
         """The next moment every lane's new sitting starts together.
 
@@ -462,12 +471,7 @@ class Runner:
                     b.per_day, b.spent, b.failures = 0, 0, 0
             self._emit("info", "scheduler", f"Hour {hour:02d}:00 is outside your active hours: resting.")
             return 0.0
-        shares = self.engine_shares()
-        if self.side_streams:
-            # side streams (DNS lookups, package installs) run alongside, not instead: the main kinds share
-            # 100% between themselves, and each side stream adds its own proportional amount on top.
-            main = sum(v for (ln, e), v in shares.items() if e not in self.side_streams) or 1.0
-            shares = {k: v / main for k, v in shares.items()}
+        shares = self._page_shares()
         search_share = sum(v for (ln, e), v in shares.items() if e == "search") or 0.3
         total = self.rate.actions_for_hour(hour, search_share)
         onion = sum(v for (ln, e), v in shares.items() if e == "onion")
@@ -818,7 +822,7 @@ class Runner:
             return []
         from .engines import DnsNoise, build_dns_query, burst_hosts
         done: list[str] = []
-        for host in burst_hosts(self.rng, self.domains, domain):
+        for host in burst_hosts(self.rng, self.domains, domain, self.related.near(domain)):
             if self.guard is not None and self.guard.blocks(host):
                 continue                               # a site you really visit: not even in a burst
             if self._stopped():
@@ -1021,6 +1025,28 @@ class Runner:
             if not worked:
                 self.sleep_fn(2.0)
 
+    def _page_done(self, lane: Lane, identity, result: HitResult) -> None:
+        via = result.via or ("app" if getattr(lane.transport, "is_browser", False) else "")
+        phone = bool(getattr(identity, "mobile", False)) and via not in ("own", "plugin")
+        self.turns.done(lane.name, self.clock(), via, phone)
+
+    def steer(self, traffic, hold_until: float) -> None:
+        """A new traffic mix for the noise that is running: nothing is restarted and no visit is cut short. What is left of
+        this hour's pages is shared out again by the new mix."""
+        self.profile.traffic = traffic
+        self.mix_hold_until = hold_until
+        self._update_mix()
+        self.turns.new_mix()
+        if self.hour is None or not self.hour_target:
+            return
+        left = self.hour_target * min(1.0, max(0.0, self._hour_end - self.clock()) / 3600.0)
+        for (name, e), share in self._page_shares().items():
+            for lane in self.lanes:
+                if lane.name == name and e in lane.budgets:
+                    b = lane.budgets[e]
+                    x = left * share
+                    b.per_day = b.spent + int(x) + (1 if self.rng.random() < x - int(x) else 0)
+
     def _mix_shares(self) -> dict[str, float]:
         """The page lanes that could make a visit now -> their part of this hour's mix."""
         base = self._lane_base()
@@ -1206,7 +1232,7 @@ class Runner:
         tally = lane.parent or lane                 # where the counts people see are kept
         if result.ok:
             budget.record_hit(self.clock())
-            self.turns.done(lane.name, self.clock())
+            self._page_done(lane, identity, result)
             if eng_name == "onion":
                 self.onion_streak = 0
                 self.nodesc_streak = 0
@@ -1231,7 +1257,10 @@ class Runner:
             self._remember_site(lane, target, result)
         else:
             budget.record_failure(self.clock())
-            self.turns.failed(lane.name)
+            if result.status in (404, 410):          # a page that is gone still was a page: the visit took place
+                self._page_done(lane, identity, result)
+            else:
+                self.turns.failed(lane.name)
             if target.role == "adult":
                 lane.adult = None                       # the site does not answer: another day
             tally.failures_total += 1
@@ -1385,7 +1414,8 @@ class Runner:
 
     def _record_hit(self, lane: Lane, eng_name: str, identity: Identity,
                     target: Target, result: HitResult) -> dict:
-        status = f"HTTP {result.status}" if result.status else (result.error or "ERROR")
+        status = (result.ok and {"dns": "answered", "packages": "done"}.get(eng_name)) or (
+            f"HTTP {result.status}" if result.status else (result.error or "ERROR"))
         shown = _shown(target)
         rec = {
             "ts": time.time(), "lane": lane.name, "engine": eng_name,
@@ -1433,6 +1463,8 @@ class Runner:
 
     def _settle(self, lane: Lane, eng_name: str, target: Target, result: HitResult) -> None:
         """Post-hit bookkeeping: advance the crawl random-walk from fetched HTML."""
+        if target.kind == "html" and lane.name != "tor" and target.role not in ("adult", "chat"):
+            self.related.learn(target.url, result.html or "", self.deny_hosts)
         if target.role == "adult":
             if getattr(result, "login_wall", False):       # wants an account: leave it there
                 lane.adult = None
@@ -1574,8 +1606,12 @@ class Runner:
         if eng_name == "dns":
             fac = DnsNoise(rng=self.rng, words=words, domains=self.domains, plan=self.dns_plan)
             _packet, domain, server = fac.make_query()
+            linked = self.related.pick() if self.rng.random() < self._related_share else None
+            if linked:
+                domain = linked[0]
             via = "your normal DNS" if server == "system" else self._dns_label(server)
-            return Target(url=f"dns://{server}/{domain}", kind="dns", timeout=4.0, note=f"via {via}")
+            return Target(url=f"dns://{server}/{domain}", kind="dns", timeout=4.0,
+                          note=f"via {via}" + (f", named on {linked[1]}" if linked else ""))
         if eng_name == "packages":
             pk = self._packages(lane)
             action, pkg = pk.choose()
@@ -1937,7 +1973,8 @@ class Runner:
             budget = lane.budgets[eng_name]
             # spread what's left of this hour's allowance over what's left of the hour, irregularly
             seconds_left = max(30.0, self._hour_end - self.clock())
-            gap = seconds_left / max(1, budget.remaining) * self.rng.uniform(0.4, 1.6)
+            # (mostly short gaps and now and then a long one, as lookups really come, around the same average)
+            gap = seconds_left / max(1, budget.remaining) * min(5.0, self.rng.lognormvariate(-0.45, 0.95))
             self.sleep_fn(min(gap, seconds_left) * self.profile.realtime_scale)
             if eng_name == "dns":
                 self._wait_for_a_page(min(gap, 120.0))

@@ -111,9 +111,9 @@ flash red and whine (or beep) until it is back.
 | **Tools** | Data-use estimate, privacy check, DNS leak check, speed test, clear the App log |
 | **Proof** | A live EtherApe-style map of every machine this computer talks to, 6 hours of traffic per minute with the noise on/off periods shaded, and whether the noise's rhythm looks like yours |
 
-**Nudge the mix.** The Dashboard tab has a "Nudge the mix" card: minus and plus buttons for web pages in a real browser,
-web pages without a browser (still HTTPS), Tor .onion sites (when Tor is on) and the phone share. Each press moves one part by 10 points,
-the others give or take the difference so the total stays 100%, and the change is saved and applied live. Fine control
+**Nudge the mix.** The Dashboard tab has a "Nudge the mix" card: minus and plus buttons for web pages in a real browser (it says which:
+your Firefox, the app's browsers or none), web pages without a browser (still HTTPS), Tor .onion sites (when Tor is on) and web
+pages opened as a phone. Each press moves one part by 10 points (5 below 10%), the others give or take the difference so the total stays 100%, and the change is saved and applied live. Fine control
 stays in Settings → Traffic mix.
 
 <p align="center"><img src="docs/screenshots/nudge-the-mix.png" alt="The Nudge the mix card: web pages in a real browser 90%, web pages without a browser (still HTTPS) 10%, share that is a phone 65%, each with minus and plus buttons" width="900"></p>

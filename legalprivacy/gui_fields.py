@@ -285,7 +285,7 @@ def visible_engines(engines, tor_on: bool, pkg_on: bool) -> list[str]:
 # DNS lookups and package installs run alongside the activity mix (their own threads) and never take a share
 # of it, so they are set as an amount relative to searches + link-following, not as part of the 100% bar.
 BACKGROUND_ENGINES = ("dns", "packages")
-DNS_AMOUNTS = [("0", "Off"), ("1", "Fewer"), ("2", "Normal"), ("3", "More (recommended)"), ("5", "Lots")]
+DNS_AMOUNTS = [("0", "Off"), ("0.5", "Fewer"), ("1", "Normal (recommended)"), ("2", "More"), ("3", "A lot"), ("5", "Most")]
 PKG_AMOUNTS = [("0", "Off"), ("0.04", "Rare"), ("0.075", "Normal"), ("0.15", "Often")]
 
 

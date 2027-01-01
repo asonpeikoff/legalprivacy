@@ -84,6 +84,7 @@ class PluginTransport(Transport):
         res = HitResult(status, "")
         res.latency_ms = float(report.get("loaded_ms") or 0)
         res.bytes = int(report.get("bytes") or 0)
+        res.via = "plugin"
         res.detail = f"plugin, {dwell:.0f}s on page"
         res.on_page_s = dwell
         res.final_url = final_url

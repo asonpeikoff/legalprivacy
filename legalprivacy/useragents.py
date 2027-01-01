@@ -293,11 +293,18 @@ class UaChooser:
 
     def choose(self) -> dict:
         if self.cfg.ua_mode == "mix":
-            own = self._own_entry()
-            if own is not None and self.rng.random() < float(self.cfg.ua_own_share):
-                return own
+            own, mine = self._own_entry(), float(self.cfg.ua_own_share)
             share, device = self.mobile()
-            return sample_entry(self.rng, share, device)
+            if own is None or own.get("mobile"):           # nobody to share with, or your own browser is the phone
+                return own if own is not None and self.rng.random() < mine else sample_entry(self.rng, share, device)
+            # Both settings count out of all identities: 85% yours and 10% phones leave 5% for other computers. Your own
+            # browser used to be drawn first and the phones out of the rest, so "10% phones" came out as 1.5%. Where the two
+            # add up to more than everything, yours gives way, unless it is set to 100%.
+            share = 0.0 if mine >= 1 else min(1.0, max(0.0, float(share)))
+            x = self.rng.random()
+            if x < share:
+                return sample_entry(self.rng, 1.0, device)
+            return own if x < share + min(mine, 1.0 - share) else sample_entry(self.rng, 0.0, device)
         if self.cfg.ua_mode == "pin":
             e = self.pinned_entry()
             if e is not None:

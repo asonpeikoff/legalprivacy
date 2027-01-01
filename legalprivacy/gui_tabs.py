@@ -144,14 +144,17 @@ class DashboardTab(Tab):
 
         # Nudge the mix: a few buttons that steer the traffic mix live
         self.nudge_card = Card(f, app, "Nudge the mix", "act",
-                               help="Each press moves one part of the traffic mix up or down by 10 points and the rest "
-                                    "give or take the difference. It applies live and is saved. Fine control is in "
+                               help="Each press moves one part of the traffic mix up or down by 10 points (5 below 10%) and the "
+                                    "rest give or take the difference. It applies live, without a restart, and is saved. Fine control is in "
                                     "Traffic mix below.")
         self.nudge_card.grid(row=4, column=0, sticky="ew", pady=(0, GAP))
         self.nudge_rows: dict = {}
         for key, label in L.NUDGE_PARTS:
             r = self.nudge_card.row((4, 0))
-            self.nudge_card.lbl(r, label, False).pack(side="left")
+            name = self.nudge_card.lbl(r, label, False)
+            name.pack(side="left")
+            if key == "browser":
+                self.nudge_browser = name
             plus = app.btn(r, "+", None, "secondary", lambda k=key: self.nudge(k, 1), "More of this")
             plus.pack(side="right")
             pct = self.nudge_card.lbl(r, "—", False)
@@ -161,7 +164,7 @@ class DashboardTab(Tab):
             minus.pack(side="right")
             self.nudge_rows[key] = (r, pct, minus, plus)
         self.nudge_real = self.nudge_card.note("", pady=(6, 0))
-        self.nudge_busy = False
+        self.nudge_busy = 0              # presses still being handled: the buttons stay usable, each press counts
 
         # How much noise
         nc = Card(f, app, "How much noise", "set")
@@ -402,24 +405,24 @@ class DashboardTab(Tab):
         self.test_banner.grid()
 
     def nudge(self, what: str, direction: int) -> None:
-        if self.nudge_busy:
-            return
-        self.nudge_busy = True
-        self._show_nudge(self.app.ctl.mix_status())
+        self.nudge_busy += 1
 
         def done(m):
-            self.nudge_busy = False
+            self.nudge_busy -= 1
+            if self.nudge_busy:
+                return                    # a later press shows the result
             self._show_nudge(m)
             self.app.flash(m.get("note") or "Mix nudged.", 8000)
 
         def error(exc):
-            self.nudge_busy = False
+            self.nudge_busy -= 1
             self._show_nudge(self.app.ctl.mix_status())
             self.app.error("Could not nudge the mix", exc)
 
         self.app.work(lambda: self.app.ctl.nudge_mix(what, direction), done=done, error=error)
 
     def _show_nudge(self, m: dict) -> None:
+        self.nudge_browser.configure(text=m.get("browser_label") or L.NUDGE_PARTS[0][1])
         for key, (row, pct, minus, plus) in self.nudge_rows.items():
             if key == "onion":
                 if m["tor"]:
@@ -428,11 +431,11 @@ class DashboardTab(Tab):
                     row.pack_forget()
                     continue
             v = m["phones"] if key == "phones" else m["shares"].get(key, 0.0)
-            real = (m.get("actual") or {}).get(key)
+            real = m.get("phones_actual") if key == "phones" else (m.get("actual") or {}).get(key)
             pct.configure(text=f"{v:g}%" if real is None else f"{v:g}% · actual {real:.0f}%",
                           width=18 if m.get("actual") else 7)             # one width for every row, so the buttons line up
             for b, off in ((minus, v <= 0), (plus, v >= 100)):
-                b.configure(state="disabled" if off or self.nudge_busy else "normal")
+                b.configure(state="disabled" if off else "normal")
         self.nudge_real.configure(text=L.mix_real_text(m))
 
     def _show_people(self) -> None:

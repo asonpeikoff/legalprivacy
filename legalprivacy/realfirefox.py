@@ -346,6 +346,8 @@ class RealFirefoxTransport:
         self.on_event("info", f"Your Firefox started on a private copy of your profile ({', '.join(done) or 'no settings found'}). "
                               f"Logins, cookies and history were not copied.")
 
+    VIA = "own"
+
     def _go_hidden(self, why: str) -> None:
         self.headless, self.offscreen, self.window_note = True, False, why
         self.on_event("warn", f"Your Firefox runs hidden instead of in a window: {why}.")
@@ -613,6 +615,7 @@ class RealFirefoxTransport:
                 return self._alt.hit(identity, target)
             return HitResult(None, error=f"{self.label} unavailable: {reason}")
         res = self._visit(target)
+        res.via = self.VIA
         if res.ok or not self._gone():
             self._deaths = 0 if res.ok else self._deaths
             return res

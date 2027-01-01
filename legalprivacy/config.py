@@ -628,8 +628,8 @@ class Profile:
     realtime_scale: float = 1.0
     engines: dict[str, EngineConfig] = field(default_factory=lambda: {
         "search": EngineConfig(budget_per_day=120),
-        "crawl": EngineConfig(budget_per_day=40),
-        "dns": EngineConfig(budget_per_day=480),     # 3x searches + link-following ("More")
+        "crawl": EngineConfig(budget_per_day=200),   # following links: most of what people open isn't a search
+        "dns": EngineConfig(budget_per_day=320),     # one lookup on its own for every page ("Normal"); pages bring their own
         "onion": EngineConfig(budget_per_day=240, max_depth=3),   # ~10/hour on average (random pacing varies it a lot); the only Tor noise
         "packages": EngineConfig(budget_per_day=28),
         "files": EngineConfig(budget_per_day=10),

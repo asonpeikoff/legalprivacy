@@ -24,6 +24,6 @@ def test_the_menu_starts_open_for_everyone_including_people_who_had_hidden_it_be
 
 
 def test_every_nudge_row_has_the_same_columns_so_its_buttons_line_up():
-    """The phone row has no measured share. Without an empty cell in its place, its minus button sat further right."""
-    assert """k==='phones'?'<span class="nact" aria-hidden="true"></span>'""" in HTML
+    """A row with no measured share keeps an empty cell in its place. Without it, its minus button sat further right."""
+    assert """act==null?'<span class="nact" aria-hidden="true"></span>'""" in HTML
     assert "#nudgeRows .nact{flex:0 0 " in HTML and "#nudgeRows b{flex:0 0 " in HTML
