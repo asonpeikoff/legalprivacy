@@ -730,3 +730,13 @@ def test_now_lists_every_visit_running_at_once():
     out = L.now_lines(cur, now=110)
     assert len(out.splitlines()) == 2 and "a.example.com" in out and "x.onion" in out
     assert L.now_lines([]).startswith("Idle")
+
+
+def test_the_health_button_downloads_just_that_list(tk_app):
+    from types import SimpleNamespace as NS
+    from legalprivacy.gui_more import HealthTab
+    asked, said = [], []
+    app = NS(ctl=NS(refresh_feed=lambda name: asked.append(name) or {"count": 696}, apply_config=lambda c: asked.append("config")),
+             flash=said.append, error=lambda *a: said.append(a), work=lambda fn, done, error: done(fn()))
+    HealthTab.apply_fix(NS(app=app, run=lambda: said.append("checked again")), {"label": "Download it now", "refresh": "malware"})
+    assert asked == ["malware"] and said[0].startswith("696 items downloaded") and said[1] == "checked again"

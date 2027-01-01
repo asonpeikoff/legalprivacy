@@ -137,7 +137,7 @@ def test_health_offers_to_download_a_missing_list_and_the_button_works(tmp_path,
     monkeypatch.setenv("LEGALPRIVACY_HOME", str(tmp_path))
     from legalprivacy.config import ConfigError
     from legalprivacy.controller import Controller
-    c = Controller(config_path=str(tmp_path / "c.yaml"))
+    c = Controller(str(tmp_path / "c.yaml"))
     c.feeds = FeedStore(None, path=tmp_path / "f.json", bundled=False,
                         fetchers={"malware": lambda: ["bad.example"], "spray": lambda: []})
     row = {r["name"]: r for r in c.doctor()}["Source: malware"]
