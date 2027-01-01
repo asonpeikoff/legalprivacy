@@ -429,7 +429,8 @@ class DashboardTab(Tab):
                     continue
             v = m["phones"] if key == "phones" else m["shares"].get(key, 0.0)
             real = (m.get("actual") or {}).get(key)
-            pct.configure(text=f"{v:g}%" if real is None else f"{v:g}% · actual {real:.0f}%", width=7 if real is None else 18)
+            pct.configure(text=f"{v:g}%" if real is None else f"{v:g}% · actual {real:.0f}%",
+                          width=18 if m.get("actual") else 7)             # one width for every row, so the buttons line up
             for b, off in ((minus, v <= 0), (plus, v >= 100)):
                 b.configure(state="disabled" if off or self.nudge_busy else "normal")
         self.nudge_real.configure(text=L.mix_real_text(m))

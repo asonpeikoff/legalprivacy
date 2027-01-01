@@ -31,7 +31,7 @@ from .dnsplan import DnsPlan
 from .domains import DomainPool
 from .rate import RatePlanner, describe as describe_rate
 from .events import EventLog
-from .feeds import FeedStore
+from .feeds import SITES, FeedStore
 from .queries import QueryConfig, QuerySource
 from .onion import BUILTIN_ONION_SEEDS, clean_seed_list
 from .paths import app_dir, config_path, packaged, resolve_resource, write_private, write_private_bytes
@@ -2462,6 +2462,17 @@ class Controller:
     def refresh_feeds(self) -> None:
         self.feeds.refresh_async(force=True)
 
+    def refresh_feed(self, name: str) -> dict:
+        """Download one list now and wait for it (the button beside it in Health). Raises when it did not work."""
+        if name not in self.feeds.fetchers:
+            raise ConfigError(f"there is no source called {name!r}")
+        if self.feeds.refreshing:
+            raise ConfigError("The sources are already being refreshed. Try again in a moment.")
+        self.feeds.refresh(force=True, only=[name])
+        if name in self.feeds.errors:
+            raise ConfigError(f"The list could not be downloaded: {self.feeds.errors[name]}")
+        return next(s for s in self.feeds.status() if s["name"] == name)
+
     # ── run control ─────────────────────────────────────────────────────────
     @property
     def running(self) -> bool:
@@ -3922,7 +3933,8 @@ class Controller:
         for f in self.feeds.status():
             st = "ok" if f["count"] and not f["stale"] else ("warn" if f["error"] or not f["count"] else "info")
             add(f"Source: {f['name']}", st, f"{f['count']:,} items" + (" (stale)" if f["stale"] and f["count"] else "")
-                + (f" — {f['error']}" if f["error"] else ""))
+                + (f" — {f['error']}" if f["error"] else ""),
+                None if st == "ok" else {"label": f"Download it now from {SITES.get(f['name'], 'its source')}", "refresh": f["name"]})
         aos = self.anon_os()
         if aos:
             add("Whonix / Qubes", "ok", f"{aos['name']}: the gateway's Tor is used ({aos['socks']}); no second Tor is started. "

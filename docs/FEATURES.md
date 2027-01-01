@@ -102,8 +102,8 @@ Order of choice (`controller._clearnet_transport`):
 
 With user agent **Mix**, identities that don't use your own browser's user agent, and phones, browse in the app's own
 browsers, so the noise also looks like other machines. The window is **hidden (headless)**; it is never maximised and
-never your real screen size. **Hosts spreading malware are refused inside the noise browser** (`feeds.malware_hosts`, abuse.ch URLhaus data from malware-filter, refreshed
-weekly with the other sources; `BrowserTransport._guard_tab`): a page, frame or script from one never loads, which is how
+never your real screen size. **Hosts spreading malware are refused inside the noise browser** (`feeds.malware_hosts`, abuse.ch URLhaus data from malware-filter,
+shipped with the app and refreshed weekly if you let the sources refresh themselves; `BrowserTransport._guard_tab`): a page, frame or script from one never loads, which is how
 malicious ads usually arrive (Chromium engine). Ordinary ad and tracker hosts are left alone on purpose, so the noise is
 still seen by the trackers it is meant for. The app's Firefox keeps Firefox's own cryptominer, fingerprinter and pop-up
 blocking; your own Firefox keeps your add-ons. Downloads are read into memory and thrown away, never saved or opened.
@@ -436,6 +436,8 @@ entries from the copy. Select the themes you want before you turn rotation back 
 
 ## 6. DNS
 
+- **Source lists ship with the app**, all ten of them, so nothing has to be downloaded. Health shows the size and age of
+  each. One that is empty, stale or failed gets a button that downloads only that list (`controller.refresh_feed`).
 - **Spray and Pray** is off by default. It adds DNS lookups without loading pages. The household
   shares one stream, even when active hours overlap. It waits if nobody is within their active hours,
   everyone is paused or at their data cap, or the noise has stopped. It does not make up missed lookups.

@@ -864,6 +864,12 @@ class HealthTab(Tab):
 
     def apply_fix(self, fix: dict) -> None:
         """One-click change from a recommendation, then run the checks again."""
+        if fix.get("refresh"):
+            self.app.work(lambda: self.app.ctl.refresh_feed(fix["refresh"]),
+                          done=lambda r: (self.app.flash(f"{r['count']:,} items downloaded. Running noise uses them from its "
+                                                         "next start."), self.run()),
+                          error=lambda e: self.app.error("Health", e))
+            return
         self.app.work(lambda: self.app.ctl.apply_config(fix["config"]),
                       done=lambda _r: (self.app.flash(fix["label"] + ": done. Restart Tor to apply it."), self.run()),
                       error=lambda e: self.app.error("Health", e))

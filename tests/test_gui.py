@@ -512,6 +512,14 @@ def test_nudge_buttons_move_the_mix_and_save_it(tk_app):
     assert tab.nudge_rows["phones"][1].cget("text") == "20%"          # from the default 10%
 
 
+def test_the_nudge_buttons_line_up_when_only_some_rows_have_a_measured_share(tk_app):
+    tab = next(t for t in tk_app.tabs if type(t).__name__ == "DashboardTab")
+    mix = {"shares": {"browser": 90.0, "plain": 10.0, "onion": 0.0}, "phones": 10.0, "tor": True, "pages": 0, "why": ""}
+    for actual in (None, {"browser": 88.0, "plain": 12.0, "onion": 0.0}):             # the phone row never has one
+        tab._show_nudge({**mix, "actual": actual})
+        assert len({str(row[1].cget("width")) for row in tab.nudge_rows.values()}) == 1
+
+
 def test_relay_speed_preview_and_invalid_input_survive_a_poll(tk_app):
     tab = _tab(tk_app, "Tor")
     tab._update_relay()
@@ -722,3 +730,13 @@ def test_now_lists_every_visit_running_at_once():
     out = L.now_lines(cur, now=110)
     assert len(out.splitlines()) == 2 and "a.example.com" in out and "x.onion" in out
     assert L.now_lines([]).startswith("Idle")
+
+
+def test_the_health_button_downloads_just_that_list(tk_app):
+    from types import SimpleNamespace as NS
+    from legalprivacy.gui_more import HealthTab
+    asked, said = [], []
+    app = NS(ctl=NS(refresh_feed=lambda name: asked.append(name) or {"count": 696}, apply_config=lambda c: asked.append("config")),
+             flash=said.append, error=lambda *a: said.append(a), work=lambda fn, done, error: done(fn()))
+    HealthTab.apply_fix(NS(app=app, run=lambda: said.append("checked again")), {"label": "Download it now", "refresh": "malware"})
+    assert asked == ["malware"] and said[0].startswith("696 items downloaded") and said[1] == "checked again"

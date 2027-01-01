@@ -27,5 +27,6 @@ def test_only_what_may_be_shipped_is_in_the_source_archive(tmp_path):
     assert {"legalprivacy/launcher.py", "LICENSE", "data/wordlists/words.txt"} <= names
     assert not [n for n in names if n.startswith(("android/", "browser-extension/", "legalprivacy/web/logos/", "data/themes/"))]
     assert set(feeds) <= {"built", *tool.KEEP}                       # no MS MARCO, Google Trends, BBC or Tranco data
+    assert feeds["malware"]["items"] and feeds["spray"]["items"]
     bad = set(gzip.decompress(tool.NOT_FREE.read_bytes()).decode().split())
     assert len(feeds["deny"]["items"]) > 90_000 and not bad & set(feeds["deny"]["items"])

@@ -386,7 +386,7 @@ def account_note(a: dict) -> str:
 FEED_LABELS = {"deny": "Safety blocklist", "trends": "Google Trends", "wiki": "Wikipedia most-read",
                "news": "BBC headlines", "dataset": "Real past searches", "tranco": "Popular sites (Tranco)",
                "opennic": "OpenNIC resolvers", "crux": "Popular sites (Chrome / CrUX)",
-               "malware": "Malware hosts (URLhaus)"}
+               "malware": "Malware hosts (URLhaus)", "spray": "Domains for Spray and Pray"}
 
 
 def _dur(s: float) -> str:

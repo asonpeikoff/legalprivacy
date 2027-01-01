@@ -377,6 +377,8 @@ class UIServer:
                     elif path == "/api/dns/check":
                         ctl.check_dns()
                     elif path == "/api/feeds/refresh":
+                        if body.get("only"):
+                            return self._json(ctl.refresh_feed(str(body["only"])))
                         ctl.refresh_feeds()
                     elif path == "/api/tor/getbridges":
                         return self._json(ctl.get_bridges(str(body.get("country", ""))))
