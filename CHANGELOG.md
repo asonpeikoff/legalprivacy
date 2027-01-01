@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **The Nudge the mix buttons line up.** The phone row has no measured share, so its minus button sat further right than the
+  others. Every row now has the same columns, on the web page and in the desktop app.
 - **Run Tor over a VPN, with or without ordinary web requests and DNS.** The new Docker examples
   use Gluetun, or you can supply another VPN with a firewall and a local health check. The Tor tab
   shows which traffic uses which network. The public relay stays off unless you set up a dedicated
