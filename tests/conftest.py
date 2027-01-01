@@ -14,3 +14,11 @@ def _no_public_address_lookup(monkeypatch):
     import legalprivacy.nettools as n
     monkeypatch.setattr(n, "external_ip_owner", lambda timeout=6.0: {"ip": "192.0.2.10", "org": "AS64500 Example ISP",
                                                                      "hostname": "", "error": None})
+
+
+@pytest.fixture(autouse=True)
+def _own_search_allowance(monkeypatch):
+    """The app counts searches per engine for an hour, in one place for everybody. Each test starts at zero: otherwise
+    the searches of earlier tests now and then leave a later one with every engine resting, and it fails at random."""
+    import legalprivacy.engines as e
+    monkeypatch.setattr(e, "_ENGINE_HITS", {})
