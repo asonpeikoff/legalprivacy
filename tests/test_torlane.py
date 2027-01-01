@@ -162,6 +162,7 @@ def test_the_tor_browser_runs_no_scripts_and_never_says_it_is_driven(monkeypatch
         def set_window_size(self, *a):
             pass
     monkeypatch.setattr(webdriver, "Firefox", lambda **k: D())
+    monkeypatch.setattr("legalprivacy.drivers.geckodriver", lambda *a: "/geckodriver")
     monkeypatch.setattr(RealFirefoxTransport, "_hide_driving", classmethod(lambda cls, d: hidden.append(d)))
     assert t._make_driver({}) is hidden[0] and not quits
 

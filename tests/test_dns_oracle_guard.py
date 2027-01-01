@@ -97,7 +97,7 @@ def test_a_seeded_host_is_still_visited_by_the_noise():
 
 def test_a_dns_burst_never_includes_a_site_you_really_visited(monkeypatch):
     from legalprivacy import engines
-    monkeypatch.setattr(engines, "burst_hosts", lambda rng, domains, domain: ["bank.example", "fonts.example"])
+    monkeypatch.setattr(engines, "burst_hosts", lambda rng, domains, domain, near: ["bank.example", "fonts.example"])
     looked_up = []
     monkeypatch.setattr(engines.DnsNoise, "resolve_system",
                         lambda host, timeout=2.0: looked_up.append(host) or True)

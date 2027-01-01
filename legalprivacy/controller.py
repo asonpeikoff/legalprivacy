@@ -54,6 +54,7 @@ def wipe_old_log_files() -> None:
 
 
 APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": False, "migrated_tb_lane": False, "migrated_cookie_day": False, "observe": True, "update_check": True, "auto_update": True, "autostart": True, "open_browser": True, "port": 8765, "intensity": "normal",
+                "own_screen": None,             # your screen, as the dashboard saw it in your Firefox (screeninfo.py)
                 "auto_refresh_sources": False,   # off: use the snapshot shipped with the app (no lookups)
                 "ml_auto": False, "ml_history": [],
                 "clear_logs_on_restart": True,   # on start, clear App log and Requests entries older than…
@@ -61,7 +62,7 @@ APP_DEFAULTS = {"max_traffic": None, "migrated_ason": False, "migrated_share": F
                 "keep_traffic_history": False,    # off: requests are not saved to disk (trafficlog.py)
                 "traffic_keep_days": 30,
                 "history_keep_days": 7,          # the dashboard graphs' counts are kept this many days (0 = memory only, nothing on disk)
-                "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False, "migrated_defaults_v9": False,
+                "migrated_defaults_v3": False, "migrated_defaults_v4": False, "migrated_defaults_v5": False, "migrated_defaults_v6": False, "migrated_defaults_v7": False, "migrated_defaults_v9": False, "migrated_defaults_v10": False,
                 "migrated_anon_off": False, "migrated_tor_dns_off": False, "migrated_dns_secure": False, "migrated_dns_slow": False,
                 "alarm": True,                    # on: the page flashes red and whines while the noise is down when it should run
                 "tor_exit_check": False,          # off: checking the Tor exit means one clearnet request through a Tor exit
@@ -132,10 +133,23 @@ def move_old_defaults(profile, *, recovering_interests: bool = False) -> list[st
     dns = eng.get("dns")
     if dns is not None and dns.enabled:
         base = sum(eng[n].budget_per_day for n in ("search", "crawl") if n in eng and eng[n].enabled)
-        if base and dns.budget_per_day < 3 * base:
-            dns.budget_per_day = 3 * base
-            moved.append("DNS lookups: More")
+        if base and dns.budget_per_day < base:
+            dns.budget_per_day = base
+            moved.append("DNS lookups: Normal")
     return moved
+
+
+def move_old_defaults_v10(profile) -> list[str]:
+    """Twice as many web pages, and one lookup on its own for each page instead of three: nearly all of the ordinary
+    traffic used to be lookups. Only amounts still on the old defaults move."""
+    eng = profile.engines
+    search, crawl, dns = (eng.get(n) for n in ("search", "crawl", "dns"))
+    if not (search and crawl and search.enabled and crawl.enabled and (search.budget_per_day, crawl.budget_per_day) == (120, 40)):
+        return []
+    crawl.budget_per_day = 200
+    if dns is not None and dns.enabled and dns.budget_per_day in (160, 480):
+        dns.budget_per_day = 320
+    return ["twice as many web pages, and fewer lookups on their own"]
 
 
 def move_old_defaults_v6(profile) -> list[str]:
@@ -462,6 +476,9 @@ class Controller:
             if not self.app.get("migrated_defaults_v8"):
                 self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v8(self.profile)
                 self.app["migrated_defaults_v8"] = True
+            if not self.app.get("migrated_defaults_v10"):
+                self._moved_defaults = list(getattr(self, "_moved_defaults", None) or []) + move_old_defaults_v10(self.profile)
+                self.app["migrated_defaults_v10"] = True
             if not self.app.get("migrated_defaults_v9"):
                 # Deferred, not run here: moving duck.ai chats back on is an upgrade-time change, and _load runs
                 # before the after-update question is answered — running it here changed a setting with no
@@ -1750,6 +1767,23 @@ class Controller:
             self.log.warn("app", "Couldn't read your browser's user agent (" + res.get("error", "?") + "). "
                                  "Noise rotates browsers until you paste it in Settings → User agent.")
 
+    def learn_screen(self, body: dict) -> dict:
+        """The dashboard, opened in your Firefox, says what screen it is on. A hidden noise browser then says the same.
+        Kept on this computer with the other settings; used from the next start of the noise browser."""
+        from .screeninfo import from_page
+        seen = from_page(body)
+        if seen and seen != self.app.get("own_screen"):
+            self.app["own_screen"] = seen
+            self.__dict__.pop("_screen", None)
+            self._save()
+        return {"ok": bool(seen)}
+
+    def your_screen(self) -> dict:
+        from . import screeninfo
+        if "_screen" not in self.__dict__:
+            self._screen = screeninfo.yours(self.app.get("own_screen"))
+        return self._screen
+
     def _own_firefox(self) -> str:
         """Your Firefox's program when the noise is set to browse with it and it can be; else ""."""
         cfg = self.profile.transports["clearnet"]
@@ -2272,8 +2306,13 @@ class Controller:
                 _ua.set_firefox_engine(None)
                 self.log.info("browser", "Browsing with your own Firefox, on a private copy of your settings, add-ons and "
                                          "bookmarks (no logins, cookies or history).")
+                try:
+                    deny = self.feeds.malware_hosts() or None
+                except Exception:
+                    deny = None
                 rf = RF.RealFirefoxTransport(
-                    firefox=why, profile=RF.default_profile(), proxy=cfg.proxy, headless=not cfg.browser_visible,
+                    firefox=why, profile=RF.default_profile(), proxy=cfg.proxy, headless=cfg.browser_window == "hidden",
+                    offscreen=cfg.browser_window == "offscreen", deny_hosts=deny, screen=self.your_screen,
                     stop_event=stop, scale=lambda: self.profile.realtime_scale, cookie_hours=cfg.cookie_hours,
                     on_event=lambda lvl, msg: self.log.add(lvl, "browser", msg),
                     alt_factory=lambda: self._own_browsers_transport(stop))
@@ -2595,6 +2634,10 @@ class Controller:
                         queries=self._query_source(words, prof), domains=self._domain_pool(random, prof),
                         rate=self._planner(prof), dns_plan=self._fresh_dns_plan(), guard=self._oracle_guard(),
                         mix=True, side_streams=("dns",) if key else ("dns", "packages", "files"))
+        try:
+            runner.deny_hosts = self.feeds.malware_hosts() or set()
+        except Exception:
+            pass
         if not key:  # One Tor client: one recovery ladder. All members report successful visits to keep-alive.
             runner.on_tor_trouble = self._tor_trouble
             runner.searches_elsewhere = self.extension_handles_searches
@@ -3463,7 +3506,28 @@ class Controller:
         sh = shares({"browser": tc.browser, "plain": tc.plain, "onion": tc.onion}, kinds)
         sh.setdefault("onion", 0.0)
         return {"shares": {k: round(v, 1) for k, v in sh.items()}, "phones": round(tc.mobile_share * 100, 1),
-                "tor": tor_on, **self._mix_actual(sh)}
+                "tor": tor_on, "browser_label": self._browser_words()[0], **self._mix_actual(sh)}
+
+    def _browser_words(self) -> tuple[str, dict]:
+        """What "a real browser" is right now, for the Nudge row and the line under it: your Firefox, the app's own
+        browsers, both, or none; and a name for each (see HitResult.via)."""
+        from .browser import describe_transport
+        tr = getattr(self, "_browser_tr", None) if self.running else None
+        now = describe_transport(tr)
+        where = "hidden" if now["hidden"] else "off the screen" if now.get("offscreen") else "visible"
+        names = {"own": f"your Firefox ({where})", "app": "the app's browsers", "plugin": "your Firefox through the plugin",
+                 "": "no browser"}
+        info = self.browser_info()
+        if not info["active"]:
+            return "A real browser (none here)", names
+        own = "your own Firefox" in now["engines"] if tr is not None else \
+            self.profile.transports["clearnet"].browser_engine == "mine" and bool(self._own_firefox())
+        others = len(now["engines"]) > 1 if tr is not None else self.profile.identity.ua_mode == "mix"
+        if tr is None:
+            return ("Your Firefox" + (" and the app's browsers" if others else "") if own else "The app's browsers"), names
+        if not own:
+            return "The app's browsers" + (" (hidden)" if now["hidden"] else ""), names
+        return f"Your Firefox ({where})" + (" and the app's browsers" if others else ""), names
 
     def _mix_actual(self, want: dict) -> dict:
         """What the mix really was: the pages that loaded in the last hour (not lookups, installs or files), as
@@ -3471,7 +3535,7 @@ class Controller:
         from .mixturn import ENOUGH
         r = self.runner
         if r is None or not self.running:
-            return {"actual": None, "pages": 0, "why": ""}
+            return {"actual": None, "pages": 0, "why": "", "phones_actual": None, "served": ""}
         now = r.clock()
         got = r.turns.counts(now)
         main = next((ln for ln in r.lanes if ln.name == "clearnet"), None)
@@ -3494,10 +3558,48 @@ class Controller:
                    "alternate": "Your pattern runs one kind at a time, so it evens out over a day, not an hour."
                    }.get(self.profile.traffic.pattern, "") if time.time() >= r.mix_hold_until else ""
             why = why or "It is still evening out: the next visits lean towards the kind that is behind."
-        return {"actual": actual, "pages": total, "why": why or r.plan_note}
+        by, phones = r.turns.served(now)
+        web_n, served, seen = sum(by.values()), "", None
+        if web_n >= ENOUGH:
+            names = self._browser_words()[1]
+            served = "Web pages: " + ", ".join(f"{100 * by[k] / web_n:.0f}% {names[k]}" for k in names if by.get(k)) + "."
+            seen = round(100.0 * phones / web_n, 1)
+        if not why and seen is not None and self.profile.identity.ua_mode == "mix" and self.profile.traffic.mobile_share \
+                and float(self.profile.identity.ua_own_share) >= 1:
+            why = "No phones: your browser identity is set to 100% your own (Settings, Identity)."
+        return {"actual": actual, "pages": total, "why": why or r.plan_note, "phones_actual": seen, "served": served}
 
     def nudge_mix(self, what: str, direction: int) -> dict:
-        """One button press: move browser / plain / onion / phones up or down a step, save it, and apply it live."""
+        """One button press: move browser / plain / onion / phones up or down a step, save it, and apply it live.
+        Presses may come faster than they are handled: each one counts, in order."""
+        with self.__dict__.setdefault("_nudge_lock", threading.Lock()):
+            return self._nudge_mix(what, direction)
+
+    def _steer(self) -> None:
+        """Hand the saved traffic mix to the running noise. A press used to stop and restart everything, which cut off the
+        page being read and kept the buttons locked for up to 20 seconds. Only a kind of visit that isn't running yet still
+        needs that, and it happens in the background."""
+        r, tc = self.runner, copy.deepcopy(self.profile.traffic)
+        if r is None:
+            return
+        lanes = {ln.name: ln for ln in r.lanes}
+        real = getattr(getattr(lanes.get("clearnet"), "transport", None), "is_browser", False)
+        r.steer(tc, self.app["mix_hold_until"])
+        if isinstance(getattr(self, "_running_dict", None), dict):
+            self._running_dict["traffic"] = profile_to_dict(r.profile)["traffic"]
+        self._applied_at = time.time()
+        if (tc.plain > 0 and real and "clearnet-plain" not in lanes) or \
+                (tc.onion > 0 and "tor" not in lanes and self.profile.transports["tor"].enabled):
+            if not getattr(self, "_lane_coming", False):
+                self._lane_coming = True
+
+                def add_lane():
+                    time.sleep(1.5)                          # several presses in a row make one restart
+                    self._lane_coming = False
+                    self.reapply()
+                threading.Thread(target=add_lane, daemon=True, name="nudge-lane").start()
+
+    def _nudge_mix(self, what: str, direction: int) -> dict:
         from .mixnudge import KINDS, nudge_phones, nudge_shares
         d = 1 if int(direction) > 0 else -1
         tc = self.profile.traffic
@@ -3519,13 +3621,10 @@ class Controller:
         self.app["mix_hold_until"] = time.time() + MIX_HOLD_S
         self.apply_config(raw)                       # saves the app settings too
         if self.running:
-            self.reapply()
-            if self.runner is not None:
-                self.runner.mix_hold_until = self.app["mix_hold_until"]
-                self.runner._update_mix()
+            self._steer()
         after = self.mix_status()
         now = dict(after["shares"], phones=after["phones"])
-        label = {"browser": "web pages in a real browser", "plain": "web pages without a browser (still HTTPS)",
+        label = {"browser": after["browser_label"][0].lower() + after["browser_label"][1:], "plain": "web pages without a browser (still HTTPS)",
                  "onion": ".onion sites", "phones": "phones"}[what]
         notes = []
         if all(abs(now.get(k, 0) - before.get(k, 0)) < 0.05 for k in now):

@@ -9,9 +9,12 @@ from __future__ import annotations
 import ipaddress
 import math
 import random
+import re
 import socket
 import struct
+import threading
 import urllib.parse
+from collections import deque
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING
@@ -625,7 +628,47 @@ PAGE_ASSET_HOSTS = [
 ]
 
 
-def burst_hosts(rng: random.Random, pool=None, first: str = "") -> list[str]:
+class RelatedNames:
+    """Names found on the pages the noise really opened: the sites they link to and load things from. Lookups drawn from
+    them belong together, the way a browser's do, instead of each being a popular site picked on its own. Kept in memory
+    only, for the last pages, and gone when the noise stops."""
+
+    _HOST = re.compile(r"""(?:src|href)\s*=\s*["']?(?:https?:)?//([a-z0-9][a-z0-9.-]{2,80}\.[a-z]{2,18})(?=[/"'?#:\s>])""", re.I)
+
+    def __init__(self, rng: random.Random, pages: int = 60):
+        self.rng = rng
+        self._pages: deque[tuple[str, list[str]]] = deque(maxlen=pages)
+        self._lock = threading.Lock()
+
+    def learn(self, url: str, html: str, deny=None) -> None:
+        from .browser import host_listed
+        site = (urllib.parse.urlparse(url).hostname or "").lower().removeprefix("www.")
+        names: dict[str, None] = {}
+        for h in self._HOST.findall(html[:400_000]):
+            h = h.lower()
+            if h.removeprefix("www.") != site and ".." not in h and not h.endswith((".onion", ".local", ".internal", ".test")) \
+                    and not host_listed(h, deny):
+                names[h] = None
+        if site and names:
+            with self._lock:
+                self._pages.append((site, list(names)[:80]))
+
+    def pick(self) -> tuple[str, str] | None:
+        """(a name, the site it was found on), or None when no page has been opened yet."""
+        with self._lock:
+            if not self._pages:
+                return None
+            site, names = self.rng.choice(self._pages)
+        return self.rng.choice(names), site
+
+    def near(self, host: str) -> list[str]:
+        """The names on the page that `host` is, or is named on."""
+        h = host.lower().removeprefix("www.")
+        with self._lock:
+            return next((names for site, names in reversed(self._pages) if site == h or host in names), [])
+
+
+def burst_hosts(rng: random.Random, pool=None, first: str = "", near: list[str] | None = None) -> list[str]:
     """The names a page load asks for right after the site's own: about 2 to 14 (usually 3 or 4), mostly shared
     asset hosts and the rest other popular sites (embeds, links). Never the site itself, never repeated."""
     k = max(2, min(14, round(rng.lognormvariate(1.3, 0.55))))
@@ -634,7 +677,9 @@ def burst_hosts(rng: random.Random, pool=None, first: str = "") -> list[str]:
     for _ in range(k * 3):
         if len(out) >= k:
             break
-        if pool is not None and rng.random() < 0.35:
+        if near and rng.random() < 0.6:
+            h = rng.choice(near)                        # from the very page that named this site
+        elif pool is not None and rng.random() < 0.35:
             h = (pool.hostname() or "").removeprefix("www.")
         else:
             h = rng.choices(hosts, weights=weights)[0]

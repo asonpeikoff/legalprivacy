@@ -87,7 +87,7 @@ Order of choice (`controller._clearnet_transport`):
    browsers**: Playwright's Firefox and a Chromium-family browser (Chrome, Edge, Brave, Chromium) mixed, one engine per
    identity (`MixedBrowserTransport`). The mix is drawn where user agents are drawn (`useragents.UaChooser`, mix mode):
    each identity uses your own browser's user agent with the share the setting says (85% by default) — each identity
-   draws its own browser against that share, so which browser any one identity gets is never fixed — and a random
+   draws its own browser against that share, and the phone share is counted out of all identities in the same draw — so which browser any one identity gets is never fixed — and a random
    library entry otherwise (Firefox leads the library when installed). The engine then follows the identity's user
    agent: Firefox user agents go to Firefox, the rest to
    Chromium — so a visit never claims one browser while running in another, which would contradict its own
@@ -101,10 +101,17 @@ Order of choice (`controller._clearnet_transport`):
    anything non-page) use the same impersonating transport.
 
 With user agent **Mix**, identities that don't use your own browser's user agent, and phones, browse in the app's own
-browsers, so the noise also looks like other machines. The window is **hidden (headless)**; it is never maximised and
-never your real screen size. **Hosts spreading malware are refused inside the noise browser** (`feeds.malware_hosts`, abuse.ch URLhaus data from malware-filter,
+browsers, so the noise also looks like other machines. The window is **hidden (headless)** and never maximised.
+The app's own browsers never have your real screen size. Your own Firefox does, because it is meant to be yours: hidden, it
+gets your screen's size and scaling, dark mode, highlight colour and menu font (`screeninfo.py`). The dashboard learns those when
+you open it in Firefox, they stay on this computer, and until then the system is asked. `navigator.webdriver` is
+false without anything on the page being altered: the browser's own flags for it are switched off (`RealFirefoxTransport._leave_no_trace`). **If it crashes or is closed it
+is started again**; after 3 times in a row without a page, the app's own browsers take over. A page counts as opened once it can be
+read, even if an advert on it never finishes. If a window was asked for and there is no screen for it (a background service), or it
+can't be kept off the screen, it runs hidden and the Dashboard says so. **Geckodriver**, which drives it, is used as installed;
+only when there is none is it fetched once from GitHub, through your proxy, without statistics (`drivers.py`). **Hosts spreading malware are refused inside the noise browser** (`feeds.malware_hosts`, abuse.ch URLhaus data from malware-filter,
 shipped with the app and refreshed weekly if you let the sources refresh themselves; `BrowserTransport._guard_tab`): a page, frame or script from one never loads, which is how
-malicious ads usually arrive (Chromium engine). Ordinary ad and tracker hosts are left alone on purpose, so the noise is
+malicious ads usually arrive (Chromium engine and your own Firefox). Ordinary ad and tracker hosts are left alone on purpose, so the noise is
 still seen by the trackers it is meant for. The app's Firefox keeps Firefox's own cryptominer, fingerprinter and pop-up
 blocking; your own Firefox keeps your add-ons. Downloads are read into memory and thrown away, never saved or opened.
 - **The plain lane looks more like its browser** (`transports.impersonate_for`): the handshake is the newest one the
@@ -409,7 +416,10 @@ entries from the copy. Select the themes you want before you turn rotation back 
   mix: 8 to 11:30 PM). No persona: the general ranges (6 to 11 PM). The hourly amount is unchanged.
 - **Active hours** (off), a **daily data cap** (off), **low-data mode** (off: images, video and fonts skipped).
 - **Polite** (off): at least a minute between visits to the same site.
-- **Nudge the mix** (Dashboard): move one part of the mix up or down 10 points, live. Next to each percentage is what it
+- **Nudge the mix** (Dashboard): move one part of the mix up or down 10 points (5 below 10%), live: nothing is restarted
+  and no visit is cut short (`Runner.steer`), and every press counts however fast they come. Only a kind of visit that was not
+  running yet restarts the noise, in the background. The first row names the browser in use (your Firefox, the app's browsers, or
+  none), and the line below says how much each opened. Next to each percentage is what it
   really was: its share of the pages that loaded in the last hour (`Controller._mix_actual`), with the reason when it differs.
 - **How the mix is kept** (`mixturn.MixTurn`): the mix is the odds for what kind of page visit comes **next**. The kind
   drawn is owed a visit and starts as soon as its lane is free; the others go on alongside until a slow lane owes 3, then
@@ -417,6 +427,9 @@ entries from the copy. Select the themes you want before you turn rotation back 
   (`scheduler._helper_loop`; not with the real Tor Browser). A lane that gets nothing done for 4 to 7 minutes is left out
   until it works again. The odds lean (at most half or double) towards a kind that got less than its share in the last
   hour. DNS lookups, installs and files are not part of the mix: they run alongside, in proportion to the web pages.
+- **Lookups on their own** (`engines.RelatedNames`): about one per web page by default (it was three). A third to two thirds
+  of them, drawn per run, are names found on the pages the noise just opened, and the burst after one comes from the same page.
+  Those names are kept in memory only, for the last 60 pages; Tor pages, adult pages and hosts on the malware list are left out.
 - **Hourly amount**: drawn every hour around your level (day/night, busy and quiet spells). At most 60 onion visits are
   planned an hour; past that the whole amount is held down so the mix still holds.
 - **Test clearnet / Test Tor** (Dashboard): two buttons, one for clearnet and one for Tor. Each sends one noise request
@@ -592,7 +605,7 @@ entries from the copy. Select the themes you want before you turn rotation back 
 ## 9. Running it
 
 - **Dashboard**: `http://127.0.0.1:8765/?t=<token>` (local only, token-protected). Order: the "Protection is on" banner
-  beside the browser line; today's counts; Quick controls; Nudge the mix; hits per minute (web pages, Tor pages, and lookups in their own colour); each route.
+  beside the browser line; today's counts; Quick controls; Nudge the mix; hits per minute (web pages, Tor pages, and lookups in their own colour, with failed pages and failed lookups apart); each route.
   The token is per-install and kept between launches, so a bookmarked link keeps working; a link the server
   rejects is a stale one, and the rejection page says where the current link is (`systemctl status legalprivacy`,
   or `./start-legalprivacy.sh --url`). The update script prints a link only after the server answers it with

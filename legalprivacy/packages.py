@@ -73,6 +73,17 @@ def downloaded_bytes(pip_output: str) -> int:
     return int(sum(float(n) * _UNIT.get(u, 1) for n, u in _DL.findall(pip_output)))
 
 
+def why_failed(out: str) -> str:
+    """The line that says what went wrong. npm ends with where its log is, which helps nobody here."""
+    lines = [ln.strip() for ln in out.strip().splitlines() if ln.strip()]
+    npm = [re.sub(r"^npm (error|ERR!) ?", "", ln) for ln in lines if re.match(r"npm (error|ERR!)", ln)]
+    npm = [ln for ln in npm if ln and not re.match(r"(A complete log|code |errno |syscall |network$|\S+\.log$)", ln)]
+    code = next((ln.split()[-1] for ln in lines if re.match(r"npm (error|ERR!) code ", ln)), "")
+    if npm or code:
+        return ": ".join(x for x in (code, npm[0] if npm else "") if x)
+    return lines[-1] if lines else ""
+
+
 class PackageNoise:
     def __init__(self, base: Path, rng, persona: str = "", proxy: str | None = None,
                  run_fn=None, max_age: float = 86400, max_bytes: int = 600_000_000):
@@ -218,5 +229,5 @@ class PackageNoise:
                     self.run_fn(self.command("uninstall", old), 120)
         if rc == 0 and action == "uninstall" and pkg in self.installed:
             self.installed.remove(pkg)
-        last = next((ln for ln in reversed(out.strip().splitlines()) if ln.strip()), "")
+        last = why_failed(out)
         return {"ok": rc == 0, "label": label, "bytes": nbytes, "error": None if rc == 0 else last[:200]}

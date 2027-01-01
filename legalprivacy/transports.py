@@ -59,6 +59,7 @@ class HitResult:
         self.latency_ms: float | None = None
         self.detail: str | None = None       # e.g. "click, 4 scrolls, 38% depth" from the browser
         self.bytes: int = 0                  # approximate data moved (0 = use len(html))
+        self.via = ""                        # which browser opened it: own | app | plugin ("" = none, or not known)
         self.burst_answers = 0               # extra DNS names answered as part of this one hit
 
     @property

@@ -78,7 +78,8 @@ def test_dns_defaults_to_the_secure_resolvers_and_do_more_lookups():
     from legalprivacy.config import Profile
     p = Profile(name="d")
     assert p.dns.mode == "secure" and p.dns.encrypted and p.dns.system_share == 0.85
-    assert p.engines["dns"].budget_per_day > p.engines["search"].budget_per_day
+    pages = p.engines["search"].budget_per_day + p.engines["crawl"].budget_per_day
+    assert p.engines["dns"].budget_per_day == pages                   # one on its own per page: the pages bring the rest
 
 
 def test_firefox_leads_when_the_engine_is_there_and_nobody_claims_it_when_it_is_not():
@@ -182,7 +183,7 @@ def test_old_defaults_move_to_the_new_ones_once():
     assert p.extras.interest_list == ["Data science", "News"]
     assert p.transports["clearnet"].browser_engine == "mine"
     assert p.identity.ua_mode == "mix" and p.identity.ua_own_share == 0.85
-    assert p.engines["dns"].budget_per_day == 480 and p.traffic.mobile_share == 0.10
+    assert p.engines["dns"].budget_per_day == 200 and p.traffic.mobile_share == 0.10
     assert not any("allowed themes" in change for change in moved)
     assert apply_overrides(Profile(name="x"), {"extras": {"persona": "Ason"}}).extras.persona == Profile(name="d").extras.persona
 
@@ -191,7 +192,7 @@ def test_background_amounts_sit_outside_the_activity_mix():
     from legalprivacy import gui_fields as F
     from legalprivacy.config import Profile
     v = F.profile_values(Profile(name="d"), {})
-    assert "dns" not in v["engines_mix"] and v["dns_amount"] == "3"
+    assert "dns" not in v["engines_mix"] and v["dns_amount"] == "1"
     out = F.build_config_payload({"engines_mix": {"search": 75, "crawl": 25}, "dns_amount": "5", "pkg_amount": "0"})
     assert out["engines"]["dns"] == {"enabled": True, "budget_per_day": 5000}
     assert out["engines"]["packages"]["enabled"] is False

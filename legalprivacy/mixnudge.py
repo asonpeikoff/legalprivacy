@@ -11,7 +11,12 @@ from .config import ConfigError
 
 KINDS = ("browser", "plain", "onion")
 STEP = 10.0          # percentage points per button press
+SMALL_STEP = 5.0     # below 10%, so that the 10% of phones most people have isn't all gone after one press
 FLOOR = 0.0
+
+
+def step_for(pct: float, direction: int) -> float:
+    return SMALL_STEP if (pct <= STEP if direction < 0 else pct < STEP) else STEP
 
 
 def shares(weights: dict[str, float], kinds: tuple[str, ...] = KINDS) -> dict[str, float]:
@@ -22,8 +27,8 @@ def shares(weights: dict[str, float], kinds: tuple[str, ...] = KINDS) -> dict[st
 
 
 def nudge_shares(weights: dict[str, float], kind: str, direction: int,
-                 kinds: tuple[str, ...] = KINDS, step: float = STEP) -> dict[str, float]:
-    """The new percentages after moving `kind` up (direction > 0) or down (direction < 0) by `step` points.
+                 kinds: tuple[str, ...] = KINDS, step: float | None = None) -> dict[str, float]:
+    """The new percentages after moving `kind` up (direction > 0) or down (direction < 0) by one step.
 
     The other kinds absorb the change in proportion to their current share; when they all sit at zero, the
     change goes to the first of them (so "less web browser" with only browser on still has somewhere to go).
@@ -37,6 +42,7 @@ def nudge_shares(weights: dict[str, float], kind: str, direction: int,
     others = [k for k in kinds if k != kind]
     if not others:
         return {kind: 100.0}
+    step = step_for(round(cur[kind], 1), direction) if step is None else step
     delta = step if direction > 0 else -step
     new_kind = min(100.0, max(FLOOR, cur[kind] + delta))
     moved = new_kind - cur[kind]                          # what the others give up (or take back)
@@ -53,7 +59,8 @@ def nudge_shares(weights: dict[str, float], kind: str, direction: int,
     return out
 
 
-def nudge_phones(share: float, direction: int, step: float = STEP) -> float:
+def nudge_phones(share: float, direction: int, step: float | None = None) -> float:
     """The new phone share (0 to 1) after one step."""
+    step = step_for(round(float(share) * 100.0, 1), direction) if step is None else step
     pct = round(float(share) * 100.0 + (step if direction > 0 else -step), 1)
     return round(min(100.0, max(0.0, pct)) / 100.0, 3)

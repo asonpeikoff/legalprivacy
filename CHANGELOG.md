@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Your Firefox keeps browsing.** If it crashed or was closed, it was never started again, and every web visit after that
+  failed until you restarted the app. It now starts again by itself. A page with an advert or script that never finishes
+  also counted as failed; now it counts once it can be read.
+- **Twice as many web pages planned, and fewer lookups on their own.** Most of the ordinary traffic was DNS lookups. Following
+  links now makes up most of the pages, and there is one lone lookup per page instead of three. Amounts you had changed yourself stay.
+- **Lookups that belong together.** About half of them are now names found on the pages just opened, at less even intervals.
+- **A hidden Firefox looks like yours.** It has your screen size, scaling, dark mode, highlight colour and menu font. The
+  flag that tells pages a browser is automated is off inside Firefox itself, instead of being covered up on each page. It also refuses hosts on the malware list, which only the Chromium browser did.
+- **No more visits to GitHub and a statistics site each time Firefox starts.** The tool that drives it is used as installed.
+- **"Visible" on a computer without a screen** (a background service) stays with your Firefox, hidden, and says so, instead of
+  switching to another browser.
+- **The Nudge works at once.** A press no longer restarts the noise or locks the buttons, so you can press as often as
+  you like. Below 10% it moves 5 points. It names the browser in use and shows how much each one really opened.
+- **The phone share is true.** 10% came out as 1.5%, because phones were drawn only from what your own browser left over.
+- **The graph tells failed pages from failed lookups and installs**, and lookups say "answered" instead of "HTTP 200".
+- **A failed npm install says why**, not where its log is.
 - **The Nudge the mix buttons line up.** The phone row has no measured share, so its minus button sat further right than the
   others. Every row now has the same columns, on the web page and in the desktop app.
 - **The Health check no longer shows "0 items" for the malware and Spray and Pray lists.** Both were missing from the lists

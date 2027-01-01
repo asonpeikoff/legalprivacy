@@ -140,7 +140,7 @@ def mix_real_text(m: dict) -> str:
     """The line under Nudge the mix: what the "actual" percentages are, and why they differ from what is set."""
     head = (f"Measured from the {m['pages']} pages that loaded in the last hour. DNS lookups, installs and files run "
             "alongside and are not part of the mix.") if m.get("actual") else ""
-    return " ".join(x for x in (head, m.get("why") or "") if x)
+    return " ".join(x for x in (m.get("served") or "", head, m.get("why") or "") if x)
 
 
 def lanes_rows(state: dict) -> list[tuple]:
@@ -215,7 +215,8 @@ def hit_status(hit: dict) -> tuple[str, str]:
     """(text, tag) with tag in ok | bad | mute."""
     err = hit.get("error") or ""
     if hit.get("ok"):
-        return ("OK" if not hit.get("status") else f"OK ({hit['status']})"), "ok"
+        side = {"dns": "answered", "packages": "done"}.get(hit.get("engine") or "")      # not a web page, so no "200"
+        return side or ("OK" if not hit.get("status") else f"OK ({hit['status']})"), "ok"
     if "offline" in err:
         return "site offline", "mute"
     return (f"HTTP {hit['status']}" if hit.get("status") else (err[:40] or "error")), "bad"
@@ -590,7 +591,7 @@ class Debouncer:
 
 
 NUDGE_PARTS = (("browser", "Web pages in a real browser"), ("plain", "Web pages without a browser (HTTPS)"),
-               ("onion", "Tor .onion sites"), ("phones", "Share that is a phone"))
+               ("onion", "Tor .onion sites"), ("phones", "Web pages opened as a phone"))
 
 
 class LiveApply:
