@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the source archive for the official Debian and Fedora packages: only files a distribution may ship.
 
-    python3 packaging/distro/make_source.py [--ref v2.31.1] [--out dist]
+    python3 packaging/distro/make_source.py [--ref v2.32.0] [--out dist]
 
 Left out: data under terms a distribution can't accept or that we can't document (MS MARCO and GooAQ queries, Google Trends,
 BBC headlines, the Tranco list, the word list of unknown origin, the data-science theme built from MS MARCO), the Easter egg

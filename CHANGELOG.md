@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v2.32.0
+
 - **Your Firefox keeps browsing.** If it crashed or was closed, it was never started again, and every web visit after that
   failed until you restarted the app. It now starts again by itself. A page with an advert or script that never finishes
   also counted as failed; now it counts once it can be read.
